@@ -29,6 +29,36 @@ them off on the menu's Performance page and you have the full 4.4.1 picture agai
 
 Where the borrowed code and art came from is credited in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
+## 2.0 against Boutique
+
+I ran the unmodified Boutique fork and this build on the same save, settings and test script at 17 spots, 3 runs each
+(28 Nov 2026, RX 7900 XTX, no DXVK). "Stock switch" is this build with `Compat.OriginalBehaviour = true`, which turns off
+the added features and the Boutique performance work. Average FPS:
+
+| Spot | Time | Boutique | 2.0 | 2.0 stock switch | 2.0 vs Boutique |
+|---|---|---|---|---|---|
+| Mojave Outpost (save spot) | noon | 54.4 | 68.5 | 65.5 | +14.1 (+26%) |
+| Mojave Outpost (save spot) | night | 52.3 | 67.1 | 66.5 | +14.9 (+28%) |
+| Freeside street | noon | 76.9 | 95.9 | 96.2 | +19.0 (+25%) |
+| Freeside street | night | 66.1 | 92.9 | 92.5 | +26.8 (+41%) |
+| The Strip | noon | 108.0 | 119.9 | 121.7 | +11.9 (+11%) |
+| The Strip | night | 102.4 | 117.7 | 118.6 | +15.3 (+15%) |
+| Desert A | noon | 71.9 | 113.8 | 112.1 | +41.9 (+58%) |
+| Desert A | night | 75.2 | 120.7 | 122.7 | +45.5 (+61%) |
+| Desert B | noon | 65.7 | 141.0 | 129.6 | +75.4 (+115%) |
+| Desert B | night | 66.1 | 144.6 | 135.6 | +78.4 (+119%) |
+| Desert C | noon | 81.8 | 116.2 | 104.5 | +34.3 (+42%) |
+| Desert C | night | 82.8 | 116.4 | 108.0 | +33.6 (+41%) |
+| Sierra Madre fountain | noon | 242.6 | 206.3 | 191.1 | -36.3 (-15%) |
+| Sierra Madre fountain | night | 108.2 | 155.5 | 155.3 | +47.3 (+44%) |
+| Lucky 38 casino floor | - | 53.0 | 73.0 | 58.8 | +19.9 (+38%) |
+| Tops casino | - | 39.2 | 55.3 | 49.0 | +16.1 (+41%) |
+| Gomorrah | - | 46.7 | 59.1 | 53.6 | +12.4 (+27%) |
+
+That's +27.7 FPS on average (+42%). The one place it's slower is the Sierra Madre fountain at noon, where Boutique already
+runs 243 FPS. Run-to-run spread stayed smaller than the gap between builds at every spot. Every run, min/max FPS and the
+GPU profiler numbers are in the [full benchmark sheet](https://docs.google.com/spreadsheets/d/18Br7M_73E9W87thd2yU10Rmup6kSgJCXjlkuSocDEVI/edit?gid=0#gid=0).
+
 ## New in 1.2
 
 - **Menu redone.** Search, Save and Revert sit in a fixed bar at the top, the sidebar resizes, long names don't get cut
