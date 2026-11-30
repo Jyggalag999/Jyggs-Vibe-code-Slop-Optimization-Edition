@@ -18,6 +18,23 @@ namespace GpuProfiler {
 	void	EndFrame(IDirect3DDevice9* Device);	// once per frame, after the last NVR pass
 	void	Release();							// drop all queries (device reset / shutdown)
 
+	// World render by category (Main.Main.Profiler WorldBreakdown): a timestamp on every change of the bound pass's
+	// category, own array, not the Begin/End scopes. No queries and no classification when off.
+	enum WorldCat { WC_Terrain, WC_Objects, WC_POM, WC_Skin, WC_Grass, WC_Water, WC_Sky, WC_Lamp, WC_Other, WC_Count };
+	extern bool	WorldOn;								// inside the first world scene of a frame with the breakdown on
+	void	WorldBegin(IDirect3DDevice9* Device, bool IsFirstPerson);	// RenderWorldSceneGraph start
+	void	WorldEnd(IDirect3DDevice9* Device);			// RenderWorldSceneGraph end
+	extern bool	PreOn;									// between the frame's work start and the first world scene, breakdown on
+	void	PreStack(const char* ShaderName);		// PreOn only: bucket the call stack (game return addresses) of a pre-scene bind, outside NVR scopes
+	int		PreId(const char* ShaderName);				// interns a shader name for PreBind (-1 = none)
+	void	PreBind(IDirect3DDevice9* Device, int Id);	// a pass was bound before the world scene; only call when PreOn
+	void	WorldBind(IDirect3DDevice9* Device, int Category);	// a pass was bound; only call when WorldOn
+
+	// Named GPU items next to the world render (water reflections, occlusion queries...): begin/end timestamps, only with
+	// WorldBreakdown on. Report lines say whether each ran before or inside the first world scene. Names must be literals.
+	int		ItemBegin(IDirect3DDevice9* Device, const char* Name);	// -1 when off
+	void	ItemEnd(IDirect3DDevice9* Device, int Index);
+
 	int		Begin(IDirect3DDevice9* Device, const char* Name);	// -1 when off or ignored
 	void	End(IDirect3DDevice9* Device, int Index);
 
@@ -27,6 +44,17 @@ namespace GpuProfiler {
 	void	AddCpu(const char* Name, LONGLONG StartTick);	// adds CPU time since StartTick to Name
 	void	AddCount(const char* Name, UInt32 Count);		// adds to a counter, reported as avg per frame
 }
+
+class GpuItem {
+public:
+	GpuItem(IDirect3DDevice9* Device, const char* Name) : device(Device), index(GpuProfiler::ItemBegin(Device, Name)) {}
+	~GpuItem() { if (index >= 0) GpuProfiler::ItemEnd(device, index); }
+	GpuItem(const GpuItem&) = delete;
+	GpuItem& operator=(const GpuItem&) = delete;
+private:
+	IDirect3DDevice9*	device;
+	int					index;
+};
 
 class GpuScope {
 public:

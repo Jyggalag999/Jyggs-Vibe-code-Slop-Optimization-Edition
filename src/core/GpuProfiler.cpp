@@ -1,12 +1,15 @@
 #include "GpuProfiler.h"
 #include <algorithm>
+#include "Occlusion/Occlusion.h"
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <windows.h>
 
 namespace {
 	constexpr int		kFrames = 4;		// results are read kFrames - 1 frames after they were issued
 	constexpr size_t	kMaxScopes = 160;	// per frame
+	constexpr size_t	kMaxWorldStamps = 2048;	// per frame
 	constexpr double	kMaxFrameMs = 250.0;	// longer frames (loading, pauses) are left out of the frame averages
 
 	struct Scope {
@@ -24,6 +27,9 @@ namespace {
 	*   stop    issued in EndFrame of this frame
 	* work - start = HUD/menus, Present and the time the GPU waited for the CPU. stop - work = GPU busy on the frame.
 	*/
+	struct Item { const char* name = nullptr; IDirect3DQuery9* b = nullptr; IDirect3DQuery9* e = nullptr; };
+	constexpr size_t kMaxItems = 64;
+
 	struct Frame {
 		IDirect3DQuery9*	disjoint = nullptr;
 		IDirect3DQuery9*	freq = nullptr;
@@ -35,6 +41,16 @@ namespace {
 		bool				open = false;
 		bool				pending = false;	// issued, not read yet
 		bool				workIssued = false;
+		std::vector<IDirect3DQuery9*>	wc;		// world-breakdown timestamps (queries reused)
+		std::vector<UINT8>				wcCat;	// category each timestamp starts; 255 = end marker
+		size_t				wcUsed = 0;
+		UInt32				wcBinds[9] = {};
+		std::vector<Item>	items;
+		size_t				itemsUsed = 0;
+		size_t				wcBegin = (size_t)-1;	// index of the WorldBegin stamp (earlier stamps are pre-scene binds, category 16 + id)
+		bool				wcStarted = false;
+		UInt32				preBinds[256] = {};
+		bool				wcDone = false;		// the first world scene of this frame was handled
 	};
 
 	struct Stat {
@@ -62,6 +78,8 @@ namespace {
 	UInt32		gResolvedFrames = 0;
 	UInt32		gDroppedFrames = 0;
 	UInt32		gCpuFrames = 0;
+	std::vector<float>	gFrameDt;	// frame-to-frame intervals (ms) in this window, for p50/p99/1% low
+	LONGLONG	gLastFrameEnd = 0;
 	LONGLONG	gIntervalStart = 0;
 
 	// Auto A/B benchmark (Main.Main.Profiler AutoBenchmark): flips PerformancePreset every window.
@@ -75,6 +93,32 @@ namespace {
 	constexpr double kSettleSeconds = 3.0;
 	LONGLONG	gRenderStart = 0;
 	double		gQpcToMs = 0.0;
+
+	// World breakdown totals (GPU ms, summed over frames that had it)
+	double		gWcMs[9] = {};
+	double		gWcBinds[9] = {};
+	double		gWcStamps = 0.0, gWcSwitches = 0.0;
+	double		gWcBeforeMs = 0.0, gWcAfterMs = 0.0, gWcNvrBefore = 0.0, gWcNvrIn = 0.0, gWcNvrAfter = 0.0;
+	std::unordered_map<std::string, double> gItemBefore, gItemIn;	// GPU ms summed over frames, per named item
+	double		gPreMs[256] = {}, gPreBinds[256] = {};	// pre-scene binds by shader id (GPU ms net of NVR passes, binds)
+	double		gPreGap = 0.0, gPreStamps = 0.0;
+	std::vector<std::string> gPreNames;
+	std::unordered_map<std::string, int> gPreIds;
+	bool		gPreCapLogged = false;
+	struct StackBucket { UInt32 count = 0; int n = 0; void* addr[12] = {}; std::unordered_map<std::string, UInt32> names; };
+	std::unordered_map<UInt32, StackBucket> gPreStacks;	// pre-scene bind call stacks, keyed by hash of the game-module return addresses
+	constexpr size_t kMaxPreStamps = 1024;
+	double		gWcCpuBefore = 0.0;	// CPU ms, FrameStart -> WorldBegin
+	UInt32		gWcCpuFrames = 0;
+	UInt32		gWcFrames = 0;
+	bool		gWcCapLogged = false;
+	bool		gWcCapHit = false;
+	UInt32		gDbg[6] = {};	// begin, bind, end, resolve with stamps, read failed, wcUsed of the last resolve
+	bool		gWcActive = false;		// between WorldBegin and WorldEnd
+
+	bool WcSetting() {
+		return TheSettingManager && TheSettingManager->SettingsMain.Profiler.Enabled && TheSettingManager->SettingsMain.Profiler.WorldBreakdown;
+	}
 
 	bool Enabled() {
 		return TheSettingManager && TheSettingManager->SettingsMain.Profiler.Enabled;
@@ -105,7 +149,17 @@ namespace {
 		gCounts.clear();
 		gGpuFrameMs = gGpuBusyMs = gNvrMs = gNvrCpuMs = gRenderCpuMs = 0.0;
 		gGpuFrames = gRenderFrames = gResolvedFrames = gDroppedFrames = gCpuFrames = 0;
+		gFrameDt.clear();
 		gIntervalStart = Now();
+		for (int i = 0; i < 9; i++) { gWcMs[i] = 0.0; gWcBinds[i] = 0.0; }
+		gWcStamps = gWcSwitches = 0.0;
+		gWcBeforeMs = gWcAfterMs = gWcNvrBefore = gWcNvrIn = gWcNvrAfter = 0.0;
+		gWcFrames = 0;
+		gWcCpuBefore = 0.0; gWcCpuFrames = 0;
+		gItemBefore.clear(); gItemIn.clear();
+		for (int i = 0; i < 256; i++) { gPreMs[i] = 0.0; gPreBinds[i] = 0.0; }
+		gPreGap = gPreStamps = 0.0;
+		gPreStacks.clear();
 	}
 
 	// Returns false if the device is lost or the queries broke.
@@ -133,6 +187,60 @@ namespace {
 			frame[s.name] += ms;
 			if (s.depth == 0) nvr += ms;
 			if (b && (!work || b < work)) work = b;	// a pass that ran before the Main::Render hook
+		}
+
+		gDbg[5] = (UInt32)f.wcUsed;
+		if (f.wcBegin != (size_t)-1 && f.wcBegin + 1 < f.wcUsed) {
+			gDbg[3]++;
+			bool ok = true;
+			std::vector<UINT64> ts(f.wcUsed);
+			for (size_t i = 0; i < f.wcUsed; i++)
+				if (Read(f.wc[i], ts[i]) != S_OK) { ok = false; gDbg[4]++; break; }
+			if (ok) {
+				// Segments: work -> WorldBegin stamp (before), scene, WorldEnd stamp -> stop (after). NVR top-level scopes are measured so they can be taken out.
+				const UINT64 t0 = ts[f.wcBegin], t1 = ts[f.wcUsed - 1];
+				UINT64 w = work;
+				if (!w || w < start || w > stop) w = start;
+				auto ov = [](UINT64 a, UINT64 b, UINT64 c, UINT64 d) -> UINT64 { const UINT64 lo = a > c ? a : c, hi = b < d ? b : d; return hi > lo ? hi - lo : 0; };
+				std::vector<std::pair<UINT64, UINT64>> nv;	// NVR top-level scopes
+				for (size_t i = 0; i < f.used; i++) {
+					if (f.scopes[i].depth != 0) continue;
+					UINT64 b = 0, e = 0;
+					if (Read(f.scopes[i].begin, b) != S_OK || Read(f.scopes[i].end, e) != S_OK) continue;
+					nv.emplace_back(b, e);
+				}
+				auto nvrIn = [&](UINT64 a, UINT64 b) { UINT64 s = 0; for (const auto& p : nv) s += ov(p.first, p.second, a, b); return s; };
+				const UINT64 nb = nvrIn(w, t0), ni = nvrIn(t0, t1), na = nvrIn(t1, stop);
+
+				double ms[9] = {};
+				double preMs[256] = {};
+				for (size_t i = 0; i + 1 < f.wcUsed; i++) {
+					if (ts[i + 1] <= ts[i]) continue;
+					const UINT8 c = f.wcCat[i];
+					const UINT64 dur = ts[i + 1] - ts[i];
+					if (c < 9) ms[c] += double(dur) * toMs;
+					else if (c >= 16 && c < 250) {
+						const UINT64 n = nvrIn(ts[i], ts[i + 1]);
+						preMs[c - 16] += double(dur > n ? dur - n : 0) * toMs;
+					}
+				}
+				if (ts[0] > w) { const UINT64 g = ts[0] - w, n = nvrIn(w, ts[0]); gPreGap += double(g > n ? g - n : 0) * toMs; }
+				for (int i = 0; i < 256; i++) { gPreMs[i] += preMs[i]; gPreBinds[i] += f.preBinds[i]; }
+				gPreStamps += double(f.wcBegin);
+
+				for (size_t i = 0; i < f.itemsUsed; i++) {
+					UINT64 b = 0, e = 0;
+					if (Read(f.items[i].b, b) != S_OK || Read(f.items[i].e, e) != S_OK || e <= b) continue;
+					(e <= t0 ? gItemBefore : gItemIn)[f.items[i].name] += double(e - b) * toMs;
+				}
+				if (t0 > w) gWcBeforeMs += double(t0 - w) * toMs;
+				if (stop > t1) gWcAfterMs += double(stop - t1) * toMs;
+				gWcNvrBefore += double(nb) * toMs; gWcNvrIn += double(ni) * toMs; gWcNvrAfter += double(na) * toMs;
+				for (int i = 0; i < 9; i++) { gWcMs[i] += ms[i]; gWcBinds[i] += f.wcBinds[i]; }
+				gWcStamps += double(f.wcUsed - f.wcBegin);
+				gWcSwitches += double(f.wcUsed - f.wcBegin - 1);
+				gWcFrames++;
+			}
 		}
 
 		for (auto& it : frame) {
@@ -210,6 +318,15 @@ namespace {
 
 		Logger::Log("[GPU]%s %.1f s, %.1f FPS (%.2f ms per frame). %u frames measured, %u skipped.",
 			gTag, aSeconds, fps, fps > 0.0 ? 1000.0 / fps : 0.0, gResolvedFrames, gDroppedFrames);
+		if (gFrameDt.size() >= 20) {
+			std::vector<float> d = gFrameDt;
+			std::sort(d.begin(), d.end());
+			const size_t n = d.size(), k = (n / 100) > 0 ? (n / 100) : 1;
+			double tail = 0.0;
+			for (size_t i = n - k; i < n; i++) tail += d[i];
+			Logger::Log("[GPU]   Frame times: p50 %.2f ms, p99 %.2f ms, worst %.2f ms; 1%% low %.1f FPS (mean of the slowest %u frames of %u).",
+				d[n / 2], d[(size_t)(n * 0.99) < n ? (size_t)(n * 0.99) : n - 1], d[n - 1], tail > 0.0 ? 1000.0 * k / tail : 0.0, (unsigned)k, (unsigned)n);
+		}
 		// The world render (everything but NVR's passes) is CPU-bound when the GPU finishes it no later than the CPU
 		// finishes sending it: the GPU is drawing as fast as the draw calls arrive. NVR's passes run after it, on the
 		// GPU only, overlapping the CPU's game logic. Idle GPU time left at the end of the frame is the GPU headroom.
@@ -230,6 +347,77 @@ namespace {
 		else
 			verdict = "Mixed. The world render waits on the GPU, but the GPU still idles at the end of the frame";
 		Logger::Log("[GPU]   Verdict: %s. GPU headroom %.2f ms per frame.", verdict, gpuIdle);
+
+		if (WcSetting() && !gWcFrames) Logger::Log("[GPU] World breakdown debug: begin %u, bind %u, end %u, resolved %u, read failed %u, last stamps %u", gDbg[0], gDbg[1], gDbg[2], gDbg[3], gDbg[4], gDbg[5]);
+		if (gWcFrames) {
+			static const char* kNames[9] = { "Terrain", "Objects (PBR)", "Parallax (POM)", "Skin", "Grass", "Water", "Sky", "Lamp passes", "Untagged binds + scene setup" };
+			const double wf = double(gWcFrames);
+			const double pct = worldGpu > 0.0 ? 100.0 / worldGpu : 0.0;
+			// "World render" above = work -> stop (first world scene start to the last NVR pass) minus the NVR passes (shadow maps included).
+			// So shadow maps are NOT in that number; they are taken out of each segment below.
+			double tagged = 0.0;
+			Logger::Log("[GPU]   World render by category (GPU ms/frame, %% of world, binds/frame; %u frames):", gWcFrames);
+			for (int i = 0; i < GpuProfiler::WC_Other; i++) {
+				const double v = gWcMs[i] / wf;
+				tagged += v;
+				Logger::Log("[GPU]     %-30s %7.2f %5.0f%%  %7.0f", kNames[i], v, v * pct, gWcBinds[i] / wf);
+			}
+			double untagged = gWcMs[GpuProfiler::WC_Other] / wf - gWcNvrIn / wf;
+			if (untagged < 0.0) untagged = 0.0;
+			const double before = (gWcBeforeMs - gWcNvrBefore) / wf, after = (gWcAfterMs - gWcNvrAfter) / wf;
+			Logger::Log("[GPU]     %-30s %7.2f %5.0f%%  %7.0f", kNames[GpuProfiler::WC_Other], untagged, untagged * pct, gWcBinds[GpuProfiler::WC_Other] / wf);
+			Logger::Log("[GPU]     %-30s %7.2f %5.0f%%  (frame work start -> first world scene; raw %.2f ms minus NVR passes %.2f ms, e.g. shadow maps, which are listed in the pass table below)",
+				"Before world scene", before, before * pct, gWcBeforeMs / wf, gWcNvrBefore / wf);
+			if (gWcCpuFrames) {
+				const double cpuB = gWcCpuBefore / gWcCpuFrames;
+				const double rawB = gWcBeforeMs / wf;
+				Logger::Log("[GPU]     Before: CPU %.2f ms (frame work start -> first world scene) vs GPU window %.2f ms raw (incl. NVR passes). %s", cpuB, rawB,
+					rawB > cpuB ? "GPU window longer than the CPU span that issued it: the GPU is behind the CPU, real work (not starving)." : "GPU window not longer than the CPU span: possibly waiting for the CPU.");
+			}
+			{
+				double itemSum = 0.0;
+				for (const auto& it : gItemBefore) { itemSum += it.second / wf; Logger::Log("[GPU]       Before, item: %-24s %7.2f ms", it.first.c_str(), it.second / wf); }
+				Logger::Log("[GPU]       Before: other (incl. any idle) %7.2f ms (Before %.2f minus the items above)", before > itemSum ? before - itemSum : 0.0, before);
+				// Pre-scene binds by shader (net of NVR passes). Time between binds with no SetShaders call is charged to the last shader bound.
+				std::vector<std::pair<double, int>> top;
+				double preSum = 0.0;
+				for (int i = 0; i < 256; i++) if (gPreMs[i] > 0.0 || gPreBinds[i] > 0.0) { top.emplace_back(gPreMs[i] / wf, i); preSum += gPreMs[i] / wf; }
+				std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+				Logger::Log("[GPU]       Before, binds by pixel shader (top 8; ms/frame, binds/frame; NVR passes taken out; %.0f pre-scene timestamps/frame):", gPreStamps / wf);
+				double shown = 0.0;
+				for (size_t i = 0; i < top.size() && i < 8; i++) {
+					shown += top[i].first;
+					const int id = top[i].second;
+					Logger::Log("[GPU]         %-28s %7.2f ms %7.0f binds", id < (int)gPreNames.size() ? gPreNames[id].c_str() : "?", top[i].first, gPreBinds[id] / wf);
+				}
+				Logger::Log("[GPU]         %-28s %7.2f ms", "other shaders", preSum - shown);
+				{
+					std::vector<const std::pair<const UInt32, StackBucket>*> sv;
+					for (const auto& kv : gPreStacks) sv.push_back(&kv);
+					std::sort(sv.begin(), sv.end(), [](auto a, auto b) { return a->second.count > b->second.count; });
+					for (size_t i = 0; i < sv.size() && i < 4; i++) {
+						const StackBucket& b = sv[i]->second;
+						std::string nm;
+						std::vector<std::pair<UInt32, std::string>> nv;
+						for (const auto& n : b.names) nv.emplace_back(n.second, n.first);
+						std::sort(nv.rbegin(), nv.rend());
+						for (size_t k = 0; k < nv.size() && k < 5; k++) nm += (k ? ", " : "") + nv[k].second + " x" + std::to_string(nv[k].first);
+						std::string ad;
+						char t[16];
+						for (int k = 0; k < b.n; k++) { sprintf(t, "%s%08X", k ? " " : "", (UInt32)(UINT_PTR)b.addr[k]); ad += t; }
+						Logger::Log("[GPU]       Before, stack #%u: %.1f binds/frame; shaders: %s; game return addrs: %s", (UInt32)i + 1, b.count / wf, nm.c_str(), ad.c_str());
+					}
+				}
+				Logger::Log("[GPU]         %-28s %7.2f ms (before the first pre-scene bind: clears, resolves, non-BSShader draws)", "no bind seen", gPreGap / wf);
+				for (const auto& it : gItemIn) Logger::Log("[GPU]       Inside the scene, item: %-18s %7.2f ms (already counted in the categories above)", it.first.c_str(), it.second / wf);
+			}
+			Logger::Log("[GPU]     %-30s %7.2f %5.0f%%  (end of the first world scene -> last NVR pass; raw %.2f ms minus NVR passes %.2f ms; holds the rest of the game's render, first-person, depth resolves)",
+				"After world scene", after, after * pct, gWcAfterMs / wf, gWcNvrAfter / wf);
+			Logger::Log("[GPU]     NVR passes inside the scene window: %.2f ms (taken out of the untagged line).", gWcNvrIn / wf);
+			const double sum = tagged + untagged + before + after;
+			Logger::Log("[GPU]     Sum %.2f ms of World render %.2f ms (%.0f%%). Category switches per frame: %.0f (timestamps issued: %.0f)%s",
+				sum, worldGpu, sum * pct, gWcSwitches / wf, gWcStamps / wf, gWcCapHit ? " [stamp cap hit]" : "");
+		}
 
 		std::vector<std::pair<std::string, Stat>> rows(gStats.begin(), gStats.end());
 		std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.totalMs + a.second.cpuMs > b.second.totalMs + b.second.cpuMs; });
@@ -280,7 +468,123 @@ namespace {
 
 namespace GpuProfiler {
 
+	bool WorldOn = false;
+	bool PreOn = false;
+
+	int PreId(const char* Name) {
+		if (!Name) return -1;
+		auto it = gPreIds.find(Name);
+		if (it != gPreIds.end()) return it->second;
+		if (gPreNames.size() >= 234) return -1;
+		const int id = (int)gPreNames.size();
+		gPreNames.push_back(Name);
+		gPreIds[Name] = id;
+		return id;
+	}
+
+	void PreStack(const char* Name) {
+		if (!gStack.empty()) return;	// inside an NVR pass scope
+		void* fr[16];
+		const USHORT got = CaptureStackBackTrace(1, 16, fr, NULL);
+		void* game[12];
+		int n = 0;
+		UInt32 hash = 2166136261u;
+		for (USHORT i = 0; i < got && n < 12; i++) {
+			const UINT_PTR a = (UINT_PTR)fr[i];
+			if (a < 0x00400000 || a >= 0x01400000) continue;	// FalloutNV.exe image only, skips our DLL and system frames
+			game[n++] = fr[i];
+			hash = (hash ^ (UInt32)a) * 16777619u;
+		}
+		StackBucket& b = gPreStacks[hash];
+		if (!b.count) { b.n = n; memcpy(b.addr, game, sizeof(void*) * n); }
+		b.count++;
+		if (Name && (b.names.size() < 16 || b.names.count(Name))) b.names[Name]++;
+	}
+
+	void PreBind(IDirect3DDevice9* Device, int Id) {
+		Frame& f = gFrames[gCurrent];
+		if (!f.open || Id < 0 || Id >= 234) return;
+		f.preBinds[Id]++;
+		const UINT8 cat = (UINT8)(16 + Id);
+		if (f.wcUsed && f.wcCat[f.wcUsed - 1] == cat) return;
+		if (f.wcUsed >= kMaxPreStamps) {
+			gWcCapHit = true;
+			if (!gPreCapLogged) { gPreCapLogged = true; Logger::Log("[GPU] World breakdown: %u pre-scene timestamps in one frame, the rest of the pre-scene counts as untagged.", (UInt32)kMaxPreStamps); }
+			return;
+		}
+		if (f.wcUsed == f.wc.size()) { f.wc.push_back(nullptr); f.wcCat.push_back(0); }
+		if (!Create(Device, D3DQUERYTYPE_TIMESTAMP, f.wc[f.wcUsed])) return;
+		f.wc[f.wcUsed]->Issue(D3DISSUE_END);
+		f.wcCat[f.wcUsed] = cat;
+		f.wcUsed++;
+	}
+
 	bool Active() { return Enabled(); }
+
+	void WorldBegin(IDirect3DDevice9* Device, bool IsFirstPerson) {
+		WorldOn = false;
+		if (!Device || gBroken || !WcSetting()) return;	// (IsFirstPerson is really abRenderHands, true for the normal world render)
+		Frame& f = gFrames[gCurrent];
+		if (!f.open || f.wcDone) return;	// only the first world scene of a frame
+		f.wcDone = true;
+		PreOn = false;
+		if (!f.wcStarted) { f.wcUsed = 0; for (UInt32& b : f.wcBinds) b = 0; for (UInt32& b : f.preBinds) b = 0; }
+		f.wcBegin = f.wcUsed;
+		WorldOn = true;
+		gDbg[0]++;
+		if (gRenderStart) { gWcCpuBefore += QpcMs(Now() - gRenderStart); gWcCpuFrames++; }
+		WorldBind(Device, WC_Other);	// stamp before the first bind: scene setup counts as untagged
+		f.wcBinds[WC_Other]--;
+	}
+
+	void WorldBind(IDirect3DDevice9* Device, int Category) {
+		Frame& f = gFrames[gCurrent];
+		if (!f.open || Category < 0 || Category >= WC_Count) return;
+		gDbg[1]++;
+		f.wcBinds[Category]++;
+		if (f.wcUsed && f.wcCat[f.wcUsed - 1] == Category) return;	// same category: no timestamp
+		if (f.wcUsed >= kMaxWorldStamps - 1) {	// keep one slot for the end marker
+			gWcCapHit = true;
+			if (!gWcCapLogged) { gWcCapLogged = true; Logger::Log("[GPU] World breakdown: %u timestamps in one frame, the rest of the frame counts as untagged.", (UInt32)kMaxWorldStamps); }
+			return;
+		}
+		if (f.wcUsed == f.wc.size()) { f.wc.push_back(nullptr); f.wcCat.push_back(0); }
+		if (!Create(Device, D3DQUERYTYPE_TIMESTAMP, f.wc[f.wcUsed])) return;
+		f.wc[f.wcUsed]->Issue(D3DISSUE_END);
+		f.wcCat[f.wcUsed] = (UINT8)Category;
+		f.wcUsed++;
+	}
+
+	int ItemBegin(IDirect3DDevice9* Device, const char* Name) {
+		if (!Device || !Name || gBroken || !WcSetting()) return -1;
+		Frame& f = gFrames[gCurrent];
+		if (!f.open || f.itemsUsed >= kMaxItems) return -1;
+		if (f.itemsUsed == f.items.size()) f.items.emplace_back();
+		Item& it = f.items[f.itemsUsed];
+		if (!Create(Device, D3DQUERYTYPE_TIMESTAMP, it.b) || !Create(Device, D3DQUERYTYPE_TIMESTAMP, it.e)) return -1;
+		it.name = Name;
+		it.b->Issue(D3DISSUE_END);
+		return (int)f.itemsUsed++;
+	}
+
+	void ItemEnd(IDirect3DDevice9* Device, int Index) {
+		Frame& f = gFrames[gCurrent];
+		if (Index < 0 || (size_t)Index >= f.itemsUsed) return;
+		f.items[Index].e->Issue(D3DISSUE_END);
+	}
+
+	void WorldEnd(IDirect3DDevice9* Device) {
+		if (!WorldOn) return;
+		WorldOn = false;
+		gDbg[2]++;
+		Frame& f = gFrames[gCurrent];
+		if (!f.open || !f.wcUsed) return;
+		if (f.wcUsed == f.wc.size()) { f.wc.push_back(nullptr); f.wcCat.push_back(0); }
+		if (!Create(Device, D3DQUERYTYPE_TIMESTAMP, f.wc[f.wcUsed])) return;
+		f.wc[f.wcUsed]->Issue(D3DISSUE_END);
+		f.wcCat[f.wcUsed] = 255;
+		f.wcUsed++;
+	}
 
 	LONGLONG Tick() { return Enabled() ? Now() : 0; }
 
@@ -297,6 +601,10 @@ namespace GpuProfiler {
 	void Release() {
 		for (Frame& f : gFrames) {
 			SafeRelease(f.disjoint); SafeRelease(f.freq); SafeRelease(f.start); SafeRelease(f.work); SafeRelease(f.stop);
+			for (IDirect3DQuery9*& q : f.wc) SafeRelease(q);
+			for (Item& it : f.items) { SafeRelease(it.b); SafeRelease(it.e); }
+			f.items.clear(); f.itemsUsed = 0;
+			f.wc.clear(); f.wcCat.clear(); f.wcUsed = 0; f.wcDone = false; f.wcBegin = (size_t)-1; f.wcStarted = false;
 			for (Scope& s : f.scopes) { SafeRelease(s.begin); SafeRelease(s.end); }
 			f.scopes.clear();
 			f.used = 0; f.open = false; f.pending = false; f.workIssued = false;
@@ -304,9 +612,15 @@ namespace GpuProfiler {
 		gStack.clear();
 		gRenderStart = 0;
 		gBroken = false;
+		WorldOn = false; PreOn = false; gWcActive = false;
 	}
 
+	static int sOccItem = -1;
+	static void OccBegin(void* Device, const char* Name) { sOccItem = ItemBegin((IDirect3DDevice9*)Device, Name); }
+	static void OccEnd(void* Device) { ItemEnd((IDirect3DDevice9*)Device, sOccItem); sOccItem = -1; }
+
 	void FrameStart(IDirect3DDevice9* Device) {
+		if (!GpuItemBegin) { GpuItemBegin = &OccBegin; GpuItemEnd = &OccEnd; }
 		if (!Device || gBroken || !Enabled()) return;
 		Frame& f = gFrames[gCurrent];
 		if (!f.open || f.workIssued) return;	// only the first world render of a frame counts
@@ -314,6 +628,12 @@ namespace GpuProfiler {
 		f.work->Issue(D3DISSUE_END);
 		f.workIssued = true;
 		gRenderStart = Now();
+		if (WcSetting()) {
+			f.wcUsed = 0; f.wcBegin = (size_t)-1; f.wcStarted = true;
+			for (UInt32& b : f.wcBinds) b = 0;
+			for (UInt32& b : f.preBinds) b = 0;
+			PreOn = true;
+		}
 	}
 
 	int Begin(IDirect3DDevice9* Device, const char* Name) {
@@ -349,6 +669,7 @@ namespace GpuProfiler {
 
 	void EndFrame(IDirect3DDevice9* Device) {
 		if (!Device) return;
+		PreOn = false;
 		if (!Enabled()) {
 			if (gFrames[0].disjoint || gFrames[1].disjoint) { Release(); ResetStats(); }
 			return;
@@ -373,6 +694,7 @@ namespace GpuProfiler {
 			gRenderStart = 0;
 		}
 		gCpuFrames++;
+		{ const LONGLONG t = Now(); if (gLastFrameEnd) { const double dt = QpcMs(t - gLastFrameEnd); if (dt < kMaxFrameMs && gFrameDt.size() < 20000) gFrameDt.push_back((float)dt); } gLastFrameEnd = t; }
 
 		gCurrent = (gCurrent + 1) % kFrames;
 		Frame& f = gFrames[gCurrent];
@@ -388,6 +710,11 @@ namespace GpuProfiler {
 		f.start->Issue(D3DISSUE_END);
 		f.used = 0;
 		f.workIssued = false;
+		f.wcUsed = 0;
+		f.wcBegin = (size_t)-1;
+		f.wcStarted = false;
+		f.itemsUsed = 0;
+		f.wcDone = false;
 		f.open = true;
 
 		if (gHw.empty()) FillHw(Device);

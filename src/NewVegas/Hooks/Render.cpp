@@ -1,6 +1,15 @@
 #pragma once
 #include "../../core/GpuProfiler.h"
 #include "../../core/HiddenObjectCulling.h"
+#include "../../core/ConstantFilter.h"
+#include "../../core/BoneUploadBatch.h"
+#ifdef NVR_DEV
+#include "../../core/BenchFrame.h"
+#include "../../core/TestRunner.h"	// dev build only
+#endif
+#include "../../core/MaterialRules.h"
+#include <fstream>
+#include <sstream>
 
 void (__thiscall* Render)(Main*, BSRenderedTexture*, int, int) = (void (__thiscall*)(Main*, BSRenderedTexture*, int, int))Hooks::Render;
 void __fastcall RenderHook(Main* This, UInt32 edx, BSRenderedTexture* RenderedTexture, int Arg2, int Arg3) {
@@ -8,7 +17,12 @@ void __fastcall RenderHook(Main* This, UInt32 edx, BSRenderedTexture* RenderedTe
 	SettingsMainStruct* SettingsMain = &TheSettingManager->SettingsMain;
 
 	GpuProfiler::FrameStart(TheRenderManager->device);
+	ConstantFilter::BeginFrame(TheRenderManager->device);
+	BoneUploadBatch::FlushCounters();
 	HiddenObjectCulling::BeginFrame(TheRenderManager->device);	// Vegas Shaders port, off unless installed
+#ifdef NVR_DEV
+	Bench::OnFrame();
+#endif
 	TheFrameRateManager->UpdatePerformance();
 	TheCameraManager->SetSceneGraph();
 	TheRenderManager->UpdateSceneCameraData();
@@ -16,8 +30,129 @@ void __fastcall RenderHook(Main* This, UInt32 edx, BSRenderedTexture* RenderedTe
 
 	TheShaderManager->UpdateConstants();
 	//if (SettingsMain->Develop.TraceShaders && InterfaceManager->IsActive(Menu::MenuType::kMenuType_None) && Global->OnKeyDown(SettingsMain->Develop.TraceShaders) && DWNode::Get() == NULL) DWNode::Create();
+	// Another mod's SKYTEX without TESR_CloudsHide wins: hide the game's flat clouds by culling their layers instead
+	VolumetricCloudsEffect* clouds = TheShaderManager->Effects.VolumetricClouds;
+	if (clouds) clouds->CullGameClouds();
 	(*Render)(This, RenderedTexture, Arg2, Arg3);
+	if (clouds) clouds->RestoreGameClouds();
 
+}
+
+// World breakdown (GpuProfiler WorldBreakdown): pixel shader -> category, cached per shader. Reuses SetShaders, no new hook.
+static int ClassifyWorldPass(NiD3DPixelShaderEx* Shader) {
+	using namespace GpuProfiler;
+	if (!Shader || !Shader->Name) return WC_Other;
+	if (HiddenObjectCulling::BoundLamp) return WC_Lamp;
+	static std::unordered_map<const void*, int> sCache;
+	auto it = sCache.find(Shader);
+	if (it != sCache.end()) return it->second;
+	int cat = WC_Other;
+	const char* n = Shader->Name;
+	if (!strncmp(n, "SKIN", 4)) cat = WC_Skin;
+	else if (ShaderCollection* c = TheShaderManager->GetShaderCollection(n)) {
+		const auto& S = TheShaderManager->Shaders;
+		if (c == S.Terrain) cat = WC_Terrain;
+		else if (c == S.PBR) cat = WC_Objects;
+		else if (c == S.POM) cat = WC_POM;
+		else if (c == S.Grass) cat = WC_Grass;
+		else if (c == S.Water) cat = WC_Water;
+		else if (c == S.Sky) cat = WC_Sky;
+	}
+	sCache[Shader] = cat;
+	return cat;
+}
+
+static int PreShaderId(NiD3DPixelShaderEx* Pixel, NiD3DVertexShaderEx* Vertex) {
+	static std::unordered_map<const void*, int> sCache;
+	const void* key = Pixel ? (const void*)Pixel : (const void*)Vertex;
+	if (!key) return -1;
+	auto it = sCache.find(key);
+	if (it != sCache.end()) return it->second;
+	const char* name = Pixel && Pixel->Name ? Pixel->Name : (Vertex ? Vertex->Name : nullptr);
+	const int id = GpuProfiler::PreId(name);
+	sCache[key] = id;
+	return id;
+}
+
+// Material rules (core/MaterialRules.h, from NVR Unofficial Optimized p84, GPL): per object, the diffuse texture's path picks a class from
+// NewVegasReloaded.dll.materials.txt; its values go to pixel shader constants c197-c199 for the object shaders. Called from SetShadersHook
+// (no new hook). Does nothing unless [Shaders.PBR.MaterialRules] Enabled and PBR on.
+namespace MaterialRulesDraw {
+	static MaterialRules::Table Table;
+	static bool Loaded = false;
+	struct Entry { std::string Path; int Rule; };
+	static std::unordered_map<const NiSourceTexture*, Entry> ByTexture;
+	static float Current[12] = {};
+	static bool Active = false;
+
+	static void Load() {
+		Loaded = true;
+		char path[MAX_PATH] = {};
+		HMODULE module = nullptr;
+		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&Load, &module);
+		GetModuleFileNameA(module, path, MAX_PATH);
+		char* ext = strrchr(path, '.');
+		if (ext) strcpy_s(ext, path + MAX_PATH - ext, ".dll.materials.txt");
+		std::ifstream file(path, std::ios::binary);
+		if (!file) { Logger::Log("MaterialRules: %s not found, no rules.", path); return; }
+		std::stringstream text;
+		text << file.rdbuf();
+		std::string errors;
+		if (!Table.Load(text.str(), errors)) Logger::Log("MaterialRules: lines skipped in %s: %s", path, errors.c_str());
+		Logger::Log("MaterialRules: %d classes read from %s.", Table.Count() - 1, path);
+	}
+
+	static int RuleFor(NiGeometry* geometry, bool log) {
+		BSShaderProperty* property = (BSShaderProperty*)geometry->GetProperty(NiProperty::PropertyType::kType_Shade);
+		if (!property) return 0;
+		const UInt32 vtable = *(UInt32*)property;
+		if (vtable != 0x10AE0D0 && vtable != 0x10B9910) return 0;	// BSShaderPPLightingProperty and its subclass
+		if (property->ulFlags[0] & BSShaderProperty::Landscape) return 0;
+		BSShaderPPLightingProperty* lighting = (BSShaderPPLightingProperty*)property;
+		const NiSourceTexture* diffuse = lighting->ppTextures[0] ? lighting->ppTextures[0][0] : nullptr;
+		if (!diffuse || !diffuse->ddsPath1 || !diffuse->ddsPath1[0]) return 0;
+		auto known = ByTexture.find(diffuse);
+		if (known != ByTexture.end() && known->second.Path == diffuse->ddsPath1) return known->second.Rule;
+		const int rule = Table.Match(MaterialRules::Normalize(diffuse->ddsPath1));
+		ByTexture[diffuse] = { std::string(diffuse->ddsPath1), rule };
+		if (log && rule) Logger::Log("[MaterialRules] %s -> %s", diffuse->ddsPath1, Table.Get(rule).Name.c_str());
+		return rule;
+	}
+
+	static void ForObject(NiGeometry* geometry) {
+		PBRShaders* pbr = TheShaderManager->Shaders.PBR;
+		if (!pbr || !pbr->Enabled || !pbr->MaterialRulesSettings.Enabled) {
+			if (Active && pbr) {
+				TheRenderManager->device->SetPixelShaderConstantF(197, (const float*)&pbr->MaterialRule, 1);
+				TheRenderManager->device->SetPixelShaderConstantF(198, (const float*)&pbr->MaterialRough, 1);
+			}
+			Active = false;
+			return;
+		}
+		if (!Loaded) Load();
+		const int index = geometry ? RuleFor(geometry, pbr->MaterialRulesSettings.LogMatches) : 0;
+		float values[12] = {
+			0.0f, 0.0f, 0.0f, 1.0f,
+			-1.0f, -1.0f, pbr->MaterialRough.z, 0.0f,
+			0.0f, 0.0f, 0.0f, 0.0f };
+		if (index) {
+			const MaterialRules::Rule& rule = Table.Get(index);
+			const bool metal = pbr->MaterialRulesSettings.MetalOn && rule.Metal != MaterialRules::MetalOff;
+			values[0] = 1.0f;
+			values[1] = metal ? rule.Strength : 0.0f;
+			values[2] = rule.Metal == MaterialRules::MetalFull ? 2.0f : 0.0f;
+			values[3] = rule.Reflections;
+			values[4] = rule.RoughMin;
+			values[5] = rule.RoughMax;
+			values[8] = rule.Tint[0];
+			values[9] = rule.Tint[1];
+			values[10] = rule.Tint[2];
+		}
+		if (Active && !memcmp(values, Current, sizeof(values))) return;
+		memcpy(Current, values, sizeof(values));
+		Active = true;
+		TheRenderManager->device->SetPixelShaderConstantF(197, Current, 3);
+	}
 }
 
 void (__thiscall* SetShaders)(BSShader*, UInt32) = (void (__thiscall*)(BSShader*, UInt32))Hooks::SetShaders;
@@ -29,6 +164,13 @@ void __fastcall SetShadersHook(BSShader* This, UInt32 edx, UInt32 PassIndex) {
 	NiD3DPixelShaderEx* PixelShader = (NiD3DPixelShaderEx*)Pass->PixelShader;
 	IDirect3DVertexShader9* VertexShader2 = TheRenderManager->renderState->GetVertexShader();
 	IDirect3DPixelShader9* PixelShader2 = TheRenderManager->renderState->GetPixelShader();
+
+	// Volumetric clouds: the game's cloud layers (SKYTEX.pso TESR_CloudsHide) are hidden in the main view while the clouds
+	// draw; set before the shader's constants are uploaded below. Reflections and other plugins' cubemaps keep them.
+	if (VolumetricCloudsEffect* clouds = TheShaderManager->Effects.VolumetricClouds) {
+		clouds->Constants.Hide.x = clouds->HideForCurrentDraw(PixelShader);
+		if (VolumetricCloudsEffect::InReflections > 0) clouds->CaptureReflection(TheRenderManager->device);	// first bind of the reflection pass
+	}
 
 	if (VertexShader) {
 		VertexShader->SetupShader(VertexShader2);
@@ -55,6 +197,10 @@ void __fastcall SetShadersHook(BSShader* This, UInt32 edx, UInt32 PassIndex) {
 	}
 	(*SetShaders)(This, PassIndex);
 	HiddenObjectCulling::OnBind(PixelShader);	// Vegas Shaders port: only lamp-only passes may be skipped
+	if (GpuProfiler::PreOn) GpuProfiler::PreStack(PixelShader ? PixelShader->Name : (VertexShader ? VertexShader->Name : NULL));
+	if (GpuProfiler::PreOn) GpuProfiler::PreBind(TheRenderManager->device, PreShaderId(PixelShader, VertexShader));
+	MaterialRulesDraw::ForObject(Geometry);
+	if (GpuProfiler::WorldOn) GpuProfiler::WorldBind(TheRenderManager->device, ClassifyWorldPass(PixelShader));
 
 }
 
@@ -74,9 +220,16 @@ HRESULT __fastcall SetSamplerStateHook(NiDX9RenderState* This, UInt32 edx, UInt3
 
 void (__thiscall* RenderWorldSceneGraph)(Main*, Sun*, UInt8, UInt8, UInt8) = (void (__thiscall*)(Main*, Sun*, UInt8, UInt8, UInt8))Hooks::RenderWorldSceneGraph;
 void __fastcall RenderWorldSceneGraphHook(Main* This, UInt32 edx, Sun* SkySun, UInt8 IsFirstPerson, UInt8 WireFrame, UInt8 Arg4) {
+	TAAEffect* TAA = TheShaderManager->Effects.TAA;
+	if (TAA) TAA->BeginJitter(true);
 	HiddenObjectCulling::BeginWorld();
+	GpuProfiler::WorldBegin(TheRenderManager->device, IsFirstPerson != 0);
+	TerrainShaders::BeginWorldScene();
 	(*RenderWorldSceneGraph)(This, SkySun, IsFirstPerson, WireFrame, Arg4);
+	TerrainShaders::EndWorldScene();
+	GpuProfiler::WorldEnd(TheRenderManager->device);
 	HiddenObjectCulling::EndWorld();
+	if (TAA) TAA->EndJitter();
 
 	const bool bPipBoyOpen = InterfaceManager->IsPipBoyOpen();
 	const bool bPipBoyLive = (TheGameMenuManager->IsLiveMenu && TheGameMenuManager->IsLiveMenu(Menu::kMenuType_BigFour, false, false) == GameMenuManager::MenuPauseState::MENU_LIVE);
@@ -155,7 +308,14 @@ void __fastcall RenderReflectionsHook(WaterManager* This, UInt32 edx, NiCamera* 
 	TerrainParallaxData->x = 0;
 	{
 		HiddenObjectCulling::Suspend notWorld;	// reflection passes are not the main view
+		struct CloudsReflection { CloudsReflection() { ++VolumetricCloudsEffect::InReflections; } ~CloudsReflection() { --VolumetricCloudsEffect::InReflections; } } cloudsReflection;
+		GpuItem reflectionsItem(TheRenderManager->device, "Water reflections");
+		VolumetricCloudsEffect* clouds = TheShaderManager->Effects.VolumetricClouds;
+		// the flat clouds stay in the water's reflection, unless the volumetric ones are drawn into it (then they stay culled)
+		if (clouds && !clouds->ReflectionWanted()) clouds->RestoreGameClouds();
 		(*RenderReflections)(This, Camera, SceneNode);
+		if (clouds) clouds->EndReflectionPass(TheRenderManager->device);
+		if (clouds) clouds->CullGameClouds();
 	}
 	ShadowData->x = ShadowDataBackup;
 	TerrainParallaxData->x = TerrainParallaxBackup;
@@ -263,6 +423,9 @@ void __cdecl ProcessImageSpaceShadersHook(NiDX9Renderer* Renderer, BSRenderedTex
 		if (!TheSettingManager->SettingsMain.Main.RenderPreTonemapping) TheShaderManager->RenderEffectsPreTonemapping(OutputSurface);
 		TheShaderManager->RenderEffects(OutputSurface);
 		TheRenderManager->CheckAndTakeScreenShot(OutputSurface, TheSettingManager->SettingsMain.Main.HDRScreenshot);
+#ifdef NVR_DEV
+		TestRunner::OnFrameRendered(OutputSurface);
+#endif
 	}
 
 	if (GameSurface) GameSurface->Release();

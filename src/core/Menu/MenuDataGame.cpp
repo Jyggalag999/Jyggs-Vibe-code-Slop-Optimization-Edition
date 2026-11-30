@@ -111,10 +111,10 @@ namespace {
 
 		bool IsPresetOverridden(const char* section, const char* key) override { return TheSettingManager->IsPresetOverridden(section, key); }
 
-		void SetSetting(const MenuNode& node) override { ConfigNode n = ToConfig(node); TheSettingManager->SetSetting(&n); }
+		void SetSetting(const MenuNode& node) override { TheSettingManager->Config.MenuWritten.insert(std::string(node.Section) + "|" + node.Key); ConfigNode n = ToConfig(node); TheSettingManager->SetSetting(&n); }
 		void SetPresetSetting(const MenuNode& node) override { ConfigNode n = ToConfig(node); TheSettingManager->SetPresetSetting(&n); }
 		void RemovePresetSetting(const char* section, const char* key) override { TheSettingManager->RemovePresetSetting(section, key); }
-		void SetBool(const char* section, const char* key, bool value) override { TheSettingManager->SetSetting(section, key, value); }
+		void SetBool(const char* section, const char* key, bool value) override { TheSettingManager->Config.MenuWritten.insert(std::string(section) + "|" + key); TheSettingManager->SetSetting(section, key, value); }
 
 		void ApplyChanges() override {
 			TheSettingManager->LoadSettings();
@@ -166,6 +166,56 @@ namespace {
 			TESWeather* weather = (TESWeather*)DataHandler->GetFormByName(name.c_str(), TESForm::FormType::kFormType_Weather);
 			if (weather && Tes && Tes->sky) Tes->sky->ForceWeather(weather);
 		}
+		std::string CurrentWeather() override {
+			const char* id = (Tes && Tes->sky && Tes->sky->firstWeather) ? ((TESForm*)Tes->sky->firstWeather)->GetEditorName() : nullptr;
+			return id ? id : "";
+		}
+		bool SaveWeatherPreset(const std::string& weather, const std::string& slot, bool worldspace, std::string& message) override { return TheLocationManager->SaveWeatherPreset(weather, slot, worldspace, message); }
+		std::string WeatherPresetPath(const std::string& weather, const std::string& slot, bool worldspace) override { return TheLocationManager->WeatherPresetPath(weather, slot, worldspace); }
+		std::string WeatherFileName(const std::string& weather, const std::string& slot, bool worldspace) override { return TheLocationManager->WeatherFileName(weather, slot, worldspace); }
+		void SetSlotPreview(const std::string& slot) override { TheLocationManager->SetSlotPreview(slot); }
+		bool TimeSlotsEnabled() override { return TheSettingManager->SettingsMain.WeatherPresets.TimeSlots; }
+		std::vector<std::string> LutFiles() override {
+			std::vector<std::string> out;
+			WIN32_FIND_DATAA fd;
+			HANDLE h = FindFirstFileA((std::string(LutEffect::Folder()) + "*.dds").c_str(), &fd);
+			if (h == INVALID_HANDLE_VALUE) return out;
+			do { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) out.push_back(fd.cFileName); } while (FindNextFileA(h, &fd));
+			FindClose(h);
+			std::sort(out.begin(), out.end());
+			return out;
+		}
+		std::string LutFile() override { char v[80]; TheSettingManager->GetSettingS("Shaders.Lut.Main", "File", v); return v[0] == '"' ? std::string() : std::string(v); }
+		void SetLutFile(const std::string& file) override { if (file.size() < 80) { TheSettingManager->Config.MenuWritten.insert("Shaders.Lut.Main|File"); std::string c = file; TheSettingManager->SetSettingS("Shaders.Lut.Main", "File", &c[0]); } }
+		bool SaveLutToWeatherPreset(std::string& message) override { return TheLocationManager->SaveLutToWeatherPreset(message); }
+		bool BakeLut(const std::string& name, std::string& message) override {
+			if (!TheShaderManager->Effects.Lut) { message = "The Lut effect is not loaded."; return false; }
+			return TheShaderManager->Effects.Lut->Bake(name, message);
+		}
+		void ResetLutGrade() override { if (TheShaderManager->Effects.Lut) TheShaderManager->Effects.Lut->ResetGrade(); }
+		bool WeatherPresetsEnabled() override { return TheSettingManager->SettingsMain.WeatherPresets.Enabled; }
+		bool DumpWeathers(std::string& message) override { return TheLocationManager->DumpWeathers(message); }
+		void CloudLooks(MenuCloudLooks& out) override {
+			VolumetricCloudsEffect* c = TheShaderManager->Effects.VolumetricClouds;
+			if (!c) return;
+			VolumetricCloudsEffect::LooksStatus s; c->GetLooksStatus(s);
+			out.loaded = s.loaded; out.enabled = s.enabled; out.a = s.a; out.b = s.b; out.forced = s.forced; out.t = s.t; out.names = s.names;
+		}
+		void CloudLooksNext() override { if (TheShaderManager->Effects.VolumetricClouds) TheShaderManager->Effects.VolumetricClouds->RequestNextLook(); }
+		void SetForceLook(const std::string& name) override {
+			if (name.size() >= 160) return;
+			TheSettingManager->Config.MenuWritten.insert("Shaders.VolumetricClouds.Main|ForceLook");
+			std::string c = name.empty() ? std::string("\"\"") : name;
+			TheSettingManager->SetSettingS("Shaders.VolumetricClouds.Main", "ForceLook", &c[0]);
+			if (TheShaderManager->Effects.VolumetricClouds) TheShaderManager->Effects.VolumetricClouds->Settings.ForceLook = name;
+		}
+		std::string WeatherLookPool(const std::string& weatherEditorId, std::vector<std::string>& pool) override {
+			VolumetricCloudsEffect* c = TheShaderManager->Effects.VolumetricClouds;
+			TESWeather* weather = (TESWeather*)DataHandler->GetFormByName(weatherEditorId.c_str(), TESForm::FormType::kFormType_Weather);
+			std::string source;
+			if (c && weather) c->PoolFor(weather, pool, source);
+			return source;
+		}
 
 		void StyleRgb(const char* key, unsigned char out[3]) override {
 			const auto& m = TheSettingManager->SettingsMain.Menu;
@@ -180,6 +230,7 @@ namespace {
 		bool CursorMatchesAccent() override { return TheSettingManager->SettingsMain.Menu.CursorMatchesAccent; }
 
 		void CloseMenu() override { TheGameMenuManager->Enabled = false; }
+		void OpenLocationsWindow() override { TheGameMenuManager->ActiveWindow = GameMenuManager::Window::Locations; }
 		std::string KeyName(int scancode) override { return TheGameMenuManager->GetKeyName(scancode); }
 		void BeginKeyCapture() override { MenuInput::BeginKeyCapture(); }
 		void CancelKeyCapture() override { MenuInput::CancelKeyCapture(); }

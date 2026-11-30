@@ -3,9 +3,12 @@ NVR Unofficial Jyggs Vibecoded Slop - third-party notices
 The program as a whole is GPL-3.0 with the additional terms in License.md (New Vegas Reloaded / TESReloaded).
 These parts come from other projects and keep their own licenses:
 
-- New Vegas Reloaded / TESReloaded 4.4.1 and the UNOFFICIAL Boutique fork: GPL-3.0 + License.md terms.
+- New Vegas Reloaded / TESReloaded and the UNOFFICIAL Boutique fork: GPL-3.0 + License.md terms.
 - Vegas Shaders by adeesababa (https://github.com/adeesababa/VegasShaders): same license as NVR (GPL-3.0 + License.md terms).
   Used: terrain SkipEmptyLayers / IsoHeightTaps / ParallaxLite, src/core/HiddenObjectCulling.h.
+  Volumetric clouds, their shadows and water reflection (commit 2bf51104): src/effects/VolumetricClouds.*, Effects/VolumetricClouds.fx.hlsl, the TESR_CloudsHide
+  early-out in SKYTEX.pso, Textures/Effects/CloudShape/CloudDetail/CloudWeather/NoiseVolume.dds and their generator
+  tools/CloudNoise/cloud_noise.cpp.
 - Occlusion Culling 1.2.3 by Conor / mrfury97 (https://github.com/mrfury97/FNV-Occlusion-Culling): GPL-3.0 (COPYING.txt).
   Used: src/core/Occlusion/. These files are plain GPL-3.0; the extra permissions and terms in License.md do not apply to them.
 - Dear ImGui (lib/imgui): MIT, text below.
@@ -173,3 +176,49 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+================================================================================
+NVR Unofficial Optimized (p84) - code ported into this build (GPL)
+================================================================================
+Parts of the look features come from the NVR fork "NVR Unofficial Optimized (p84)", itself based on New Vegas Reloaded (GPL):
+ambient light (half-resolution GTAO occlusion), the physical sky table, volumetric light (sun shafts), the metal look and
+per-texture material rules (MaterialRules.h, NewVegasReloaded.dll.materials.txt), HueSafeClip in the tonemapper, the
+sandstorm effect, terrain variation (after Deliot and Heitz 2019), terrain blending (after Community Shaders), the modern
+fog model, TAA, heat haze, sky dither and sky tint, the LUT night/interior slots and the bloom look. The sandstorm effect in
+that fork is a port of Physically-Based-Reloaded; credit goes to both. The source
+files keep their notes on where the code came from. These parts stay under the GPL, like the rest of the build.
+
+================================================================================
+Thunder sound effects (Lightning effect, Data\Sound\fx\NVR\Thunder\) - CC0 1.0
+================================================================================
+The near_NN / mid_NN / far_NN files are cut, de-noised, low-passed, levelled and re-encoded (mono Ogg Vorbis) from these Freesound
+recordings. All are released under Creative Commons Zero 1.0 (public domain dedication, https://creativecommons.org/publicdomain/zero/1.0/).
+Credit is not required; it is given anyway. Made with Source Code\tools\Thunder\make_thunder.py.
+
+  "thunder5.wav" by nednednerb - https://freesound.org/s/38248/ - CC0 1.0 (used in near_03.ogg, near_11.ogg, far_02.ogg)
+  "102610_distant_thunder_01.wav" by moxobna - https://freesound.org/s/107518/ - CC0 1.0 (used in near_08.ogg, mid_03.ogg)
+  "Thunder Clap OWB KY 441x16.wav" by Dave Welsh - https://freesound.org/s/194364/ - CC0 1.0 (used in near_07.ogg, far_03.ogg)
+  "thunder-rain-middle-distance.wav" by ragamuffin - https://freesound.org/s/197738/ - CC0 1.0 (used in mid_05.ogg)
+  "Distant Thunder" by richwise - https://freesound.org/s/361401/ - CC0 1.0 (used in mid_08.ogg, far_05.ogg)
+  "sfx_thunder blast.wav" by bajko - https://freesound.org/s/399656/ - CC0 1.0 (used in near_06.ogg, mid_04.ogg, far_07.ogg)
+  "Heavy Thunder Strike - no Rain - QUADRO.wav" by BlueDelta - https://freesound.org/s/446753/ - CC0 1.0 (used in far_09.ogg)
+  "thunder.rumble.ogg" by xUMR - https://freesound.org/s/486557/ - CC0 1.0 (used in mid_10.ogg, far_06.ogg)
+  "Loud Thunderclap" by JPBILLINGSLEYJR - https://freesound.org/s/570351/ - CC0 1.0 (used in near_04.ogg, near_09.ogg)
+  "Thunder, dry distant rolling, field, NOTL, 2011" by TRP - https://freesound.org/s/577317/ - CC0 1.0 (used in mid_13.ogg, far_01.ogg)
+  "230405 Thunder DRY rolling distant low rumbles" by TRP - https://freesound.org/s/717845/ - CC0 1.0 (used in mid_14.ogg, far_14.ogg)
+  "230626 Thunder, med cracks dry" by TRP - https://freesound.org/s/717860/ - CC0 1.0 (used in mid_12.ogg, far_08.ogg)
+  "230812 Thunder, med crack, rain stops dry rolling" by TRP - https://freesound.org/s/717888/ - CC0 1.0 (used in mid_01.ogg, far_10.ogg)
+  "230823 Thunder, dry distant rolling" by TRP - https://freesound.org/s/717890/ - CC0 1.0 (used in mid_11.ogg, far_11.ogg)
+  "230724 Thunder, close crack light rain" by TRP - https://freesound.org/s/717909/ - CC0 1.0 (used in near_01.ogg, mid_02.ogg)
+  "Lightning Thunder Crack" by Infinita08 - https://freesound.org/s/729539/ - CC0 1.0 (used in near_02.ogg, near_10.ogg)
+  "Thunder 08" by Emulius - https://freesound.org/s/744723/ - CC0 1.0 (used in near_05.ogg, mid_07.ogg, far_13.ogg)
+  "Closeup Thunder Strike 01" by loganzsound - https://freesound.org/s/840628/ - CC0 1.0 (used in mid_06.ogg)
+  "Extreme Thunder Impact - Munich Trudering" by TSP-Talk - https://freesound.org/s/844420/ - CC0 1.0 (used in mid_09.ogg, far_12.ogg)
+  "26.08.03- Spectacular thunder clap" by Valerie-Vivegnis - https://freesound.org/s/865693/ - CC0 1.0 (used in far_04.ogg)
+================================================================================
+Lightning bolt textures (Lightning effect, Data/Lightning/Bolt_NN.dds) - Resource Boy
+================================================================================
+The bolt shapes (Bolt_NN.dds, converted to distance-field textures by Source Code/tools/Bolts/make_bolts.py) come from "Lightning Bolt Textures"
+by Resource Boy - https://www.resourceboy.com/ . Resource Boy's licence allows use and modification inside a work and asks for no credit;
+it is given anyway. The original PNG files are not included in this repository or in the mod.

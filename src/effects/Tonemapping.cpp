@@ -6,11 +6,18 @@ void TonemappingShaders::RegisterConstants() {
 	TheShaderManager->RegisterConstant("TESR_HDRData", &Constants.HDRData);
 	TheShaderManager->RegisterConstant("TESR_LotteData", &Constants.LotteData);
 	TheShaderManager->RegisterConstant("TESR_ToneMapping", &Constants.ToneMapping);
+	TheShaderManager->RegisterConstant("TESR_ToneMappingClip", &Constants.Clip);
 }
 
 
 void TonemappingShaders::UpdateConstants() {
 	bool isExterior = TheShaderManager->GameState.isExterior;
+	Constants.Clip.x = TheSettingManager->GetSettingI(isExterior ? "Shaders.Tonemapping.Main" : "Shaders.Tonemapping.Interiors", "HueSafeClip") && !TheSettingManager->Original() ? 1.0f : 0.0f;
+	// SkyDither AtToneMap (p84): noise inside the tonemap shader, where the HDR picture is rounded to 8 bits
+	SkyDitherEffect* dither = TheShaderManager->Effects.SkyDither;
+	const bool toneMapDither = dither && dither->Enabled && dither->Settings.AtToneMap && !TheSettingManager->Original();
+	Constants.Clip.y = toneMapDither ? dither->Settings.Strength / 255.0f : 0.0f;
+	Constants.Clip.z = (dither && dither->Settings.Pattern == 1) ? 0.0f : (float)(((int)Constants.Clip.z + 1) % 64);
 	float transitionCurve = TheShaderManager->GameState.transitionCurve;
 
 	if (TheSettingManager->SettingsChanged || TheShaderManager->GameState.isDayTimeChanged) {

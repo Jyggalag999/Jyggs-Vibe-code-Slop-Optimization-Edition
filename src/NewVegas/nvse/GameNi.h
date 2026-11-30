@@ -3224,3 +3224,25 @@ public:
 	UInt8								pad1FD[3];			// 1FD
 };
 assert(sizeof(ShadowSceneNode) == 0x200);
+
+// Room/portal graph, read only (PortalLights). Plain structs: lists are NiTListBase (head, tail, count; nodes next, prev, element).
+struct NiListNodeRaw { NiListNodeRaw* next; NiListNodeRaw* prev; void* element; };
+struct NiListBaseRaw { NiListNodeRaw* head; NiListNodeRaw* tail; UInt32 count; };
+class BSPortalGraph {
+public:
+	UInt32			vtbl;							// 00
+	UInt32			refCount;						// 04
+	NiListBaseRaw	kOccludersList;					// 08
+	NiListBaseRaw	kPortalList;					// 14 BSPortal*
+	NiListBaseRaw	kMultiBoundRooms;				// 20 BSMultiBoundRoom*
+	void*			spRoomRoot;						// 2C BSMultiBoundRoom* the camera is in (null = none)
+	NiListBaseRaw	kMultiBoundRoomAccumList;		// 30 rooms visible this frame
+};
+static_assert(sizeof(NiListBaseRaw) == 0xC, "NiListBaseRaw");
+static_assert(offsetof(BSPortalGraph, kPortalList) == 0x14, "BSPortalGraph::kPortalList");
+static_assert(offsetof(BSPortalGraph, kMultiBoundRooms) == 0x20, "BSPortalGraph::kMultiBoundRooms");
+static_assert(offsetof(BSPortalGraph, spRoomRoot) == 0x2C, "BSPortalGraph::spRoomRoot");
+static_assert(offsetof(BSPortalGraph, kMultiBoundRoomAccumList) == 0x30, "BSPortalGraph::kMultiBoundRoomAccumList");
+// BSPortal : BSOcclusionPlane : NiObject (IDB): kCenter 08 (NiPoint3), kHalfExtents 14 (NiPoint2), kRotation 1C, eCullResult 40,
+// kCachedPlanes 44 (6 planes + count = 0x64), kCachedVertices A8, kViewPoint D8, flags E4..EB, pLinkedPlanes EC, pMultiBoundRoom[2] FC.
+// PortalLights.h reads those offsets raw (BSOcclusionPlane offset 0xEB UnkEB is named in the IDB and matches this sum).

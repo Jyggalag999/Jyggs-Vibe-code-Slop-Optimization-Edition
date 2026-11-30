@@ -15,4 +15,22 @@ struct LocationStatus {
 	bool Applied[Locations::FeatureCount] = {};					// the feature wrote something for the current target
 	std::string LightingNote;			// why interior lighting is not applied (excluded cell, behave as exterior...), empty if applied
 	unsigned ConfigLoadMs = 0;
+
+	// Weather layer (WeatherPresets.Enabled): the weather the NVR presets were resolved for.
+	bool WeatherLayerOn = false;			// layer enabled and the target is an exterior
+	std::string Weather;				// editor ID of the sky's current weather, empty if none / layer off
+	std::string WeatherPlugin;			// file that created the weather ("?" if unknown)
+	std::vector<std::string> WeatherPresets;	// weather presets added to the NVR stack, empty = none for this weather
+	bool WeatherBlending = false;		// a weather blend is running
+	bool WeatherFollowsGame = false;	// the blend follows the sky's transition (else BlendSeconds)
+	float WeatherBlendT = 1.0f;			// blend progress 0..1
+
+	// Time slots (WeatherPresets.TimeSlots): NVR floats follow the time of day between two slot presets.
+	bool TimeSlotsOn = false;			// the slot track drives the NVR values now
+	std::vector<std::string> SlotNames;	// slots in use, in hour order (Dawn, Day, ...)
+	std::vector<float> SlotStarts;		// their start hours
+	std::string SlotA, SlotB;			// the time is between the centers of these two slots
+	float TimeT = 0.0f;					// 0 = center of SlotA, 1 = center of SlotB
+	std::vector<std::string> SlotPresetsA, SlotPresetsB;	// slot presets found for them (empty = the weather presets only)
+	std::string Preview;				// slot shown while the menu is open ("Plain" = weather presets only), empty = none
 };

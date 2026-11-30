@@ -1,6 +1,7 @@
 #include "CellProfiler.h"
 #define RESZ_CODE 0x7FA05000
 #include "GpuProfiler.h"
+#include "PortalLights.h"
 
 /**
 * Initializes the Shader Manager Singleton.
@@ -43,6 +44,11 @@ void ShaderManager::Initialize() {
 	// initializing the list of effect names
 	TheShaderManager->RegisterEffect<AvgLumaEffect>(&TheShaderManager->Effects.AvgLuma);
 	TheShaderManager->RegisterEffect<AmbientOcclusionEffect>(&TheShaderManager->Effects.AmbientOcclusion);
+	TheShaderManager->RegisterEffect<AmbientLightEffect>(&TheShaderManager->Effects.AmbientLight);
+	TheShaderManager->RegisterEffect<SkyViewEffect>(&TheShaderManager->Effects.SkyView);
+	TheShaderManager->RegisterEffect<VolumetricLightEffect>(&TheShaderManager->Effects.VolumetricLight);
+	TheShaderManager->RegisterEffect<SandstormEffect>(&TheShaderManager->Effects.Sandstorm);
+	TheShaderManager->RegisterEffect<LightningEffect>(&TheShaderManager->Effects.Lightning);
 	TheShaderManager->RegisterEffect<BloodLensEffect>(&TheShaderManager->Effects.BloodLens);
 	TheShaderManager->RegisterEffect<BloomEffect>(&TheShaderManager->Effects.Bloom);
 	TheShaderManager->RegisterEffect<BloomLegacyEffect>(&TheShaderManager->Effects.BloomLegacy);
@@ -57,10 +63,15 @@ void ShaderManager::Initialize() {
 	TheShaderManager->RegisterEffect<ImageAdjustEffect>(&TheShaderManager->Effects.ImageAdjust);
 	TheShaderManager->RegisterEffect<LensEffect>(&TheShaderManager->Effects.Lens);
 	TheShaderManager->RegisterEffect<LowHFEffect>(&TheShaderManager->Effects.LowHF);
+	TheShaderManager->RegisterEffect<LutEffect>(&TheShaderManager->Effects.Lut);
+	TheShaderManager->RegisterEffect<VolumetricCloudsEffect>(&TheShaderManager->Effects.VolumetricClouds);
 	TheShaderManager->RegisterEffect<MotionBlurEffect>(&TheShaderManager->Effects.MotionBlur);
 	TheShaderManager->RegisterEffect<NormalsEffect>(&TheShaderManager->Effects.Normals);
 	TheShaderManager->RegisterEffect<RainEffect>(&TheShaderManager->Effects.Rain);
 	TheShaderManager->RegisterEffect<SharpeningEffect>(&TheShaderManager->Effects.Sharpening);
+	TheShaderManager->RegisterEffect<HeatHazeEffect>(&TheShaderManager->Effects.HeatHaze);
+	TheShaderManager->RegisterEffect<TAAEffect>(&TheShaderManager->Effects.TAA);
+	TheShaderManager->RegisterEffect<SkyDitherEffect>(&TheShaderManager->Effects.SkyDither);
 	TheShaderManager->RegisterEffect<ShadowsExteriorEffect>(&TheShaderManager->Effects.ShadowsExteriors);
 	TheShaderManager->RegisterEffect<ShadowsInteriorsEffect>(&TheShaderManager->Effects.ShadowsInteriors);
 	TheShaderManager->RegisterEffect<PointShadowsEffect>(&TheShaderManager->Effects.PointShadows);
@@ -248,6 +259,9 @@ void ShaderManager::UpdateConstants() {
 
 	GameState.isUnderwater = Tes->sky->GetIsUnderWater();
 	GameState.isRainy = currentWeather?currentWeather->GetWeatherType() == TESWeather::WeatherType::kType_Rainy : false;
+#ifdef NVR_DEV
+	if (TheSettingManager->GetSettingI("Main.Develop.Main", "ForceRainy") != 0) GameState.isRainy = true; // dev build: rain effects without a rainy weather
+#endif
 	GameState.isSnow = currentWeather?currentWeather->GetWeatherType() == TESWeather::WeatherType::kType_Snow : false;
 
 	TimeGlobals* GameTimeGlobals = TimeGlobals::Get();
@@ -328,6 +342,16 @@ void ShaderManager::UpdateConstants() {
 		ShaderConst.sunDiskColor = ShaderConst.sunColor; // override with the color of the lighting
 	}
 
+	// the weather-coloured sun disk always takes the weather's own Sun Color (the toggle is Constants.SunDiskTint.w)
+	Shaders.Sky->Constants.SunDiskTint.x = WorldSky->SunColor.r;
+	Shaders.Sky->Constants.SunDiskTint.y = WorldSky->SunColor.g;
+	Shaders.Sky->Constants.SunDiskTint.z = WorldSky->SunColor.b;
+	if (Shaders.Sky->sunDiskForce) {	// SunDiskForce: this colour in place of the weather's, for the disk only
+		Shaders.Sky->Constants.SunDiskTint.x = Shaders.Sky->sunDiskForceColor.x;
+		Shaders.Sky->Constants.SunDiskTint.y = Shaders.Sky->sunDiskForceColor.y;
+		Shaders.Sky->Constants.SunDiskTint.z = Shaders.Sky->sunDiskForceColor.z;
+	}
+
 	ShaderConst.windSpeed = WorldSky->windSpeed;
 
 	ShaderConst.fogColor.x = WorldSky->fogColor.r;
@@ -377,6 +401,7 @@ void ShaderManager::UpdateConstants() {
 	timer.LogTime("ShaderManager::UpdateConstants for generic constants");
 
 	if (TheSettingManager->SettingsChanged) {
+		auto settingsTimer = TimeLogger();
 		TheGameMenuManager->UpdateSettings();
 
 		// update settings
@@ -390,6 +415,10 @@ void ShaderManager::UpdateConstants() {
 		// sky settings are used in several shaders whether the shader is active or not
 		ShaderConst.SunAmount.w = TheSettingManager->GetSettingF("Shaders.Sky.Main", "GlareStrength");
 		timer.LogTime("ShaderManager::UpdateSettings for shaders & effects");
+		const float updateMs = settingsTimer.LogTime("ShaderManager::UpdateSettings pass");	// Locations blend cost log
+		TheSettingManager->UpdateCount++;
+		TheSettingManager->UpdateMsTotal += updateMs;
+		if (updateMs > TheSettingManager->UpdateMsMax) TheSettingManager->UpdateMsMax = updateMs;
 	}
 
 	// update Constants
@@ -530,11 +559,17 @@ void ShaderManager::GetNearbyLights(ShadowSceneLight* ShadowLightsList[], NiPoin
 	auto timer = TimeLogger();
 
 	// create a map of all nearby valid lights and sort them per distance to player
-	std::map<int, ShadowSceneLight*> SceneLights;
+	// key = tier (PortalLights, 0 when off) in the high bits, distance * 10000 below
+	std::map<long long, ShadowSceneLight*> SceneLights;
 	NiTList<ShadowSceneLight>::Entry* Entry = SceneNode->lights.start;
 
 	ShadowsExteriorEffect::InteriorsStruct* Settings = &Effects.ShadowsExteriors->Settings.Interiors;
 	ShadowsExteriorEffect::ShadowStruct* ShadowsConstants = &Effects.ShadowsExteriors->Constants;
+
+	// Interiors with a room/portal graph: rank lights by what the camera can see first (PortalLights.h), live setting
+	const bool UsePortals = !GameState.isExterior && TheSettingManager->SettingsMain.Main.PortalLightPriority &&
+		PortalLights::BeginFrame(SceneNode, Player->parentCell, Player->parentCell ? Player->parentCell->GetEditorName() : nullptr, TheRenderManager->CameraPosition);
+	const bool CullUnshadowed = UsePortals && TheSettingManager->SettingsMain.Main.PortalCullUnshadowed;
 
 	// Creating list of lights in order of distance to the player
 	while (Entry) {
@@ -558,7 +593,10 @@ void ShaderManager::GetNearbyLights(ShadowSceneLight* ShadowLightsList[], NiPoin
 		// TODO: handle using frustum check
 		float drawDistance = 8000;//TheShaderManager->GameState.isExterior ? TheSettingManager->SettingsShadows.Exteriors.ShadowMapRadius[TheShadowManager->ShadowMapTypeEnum::MapLod] : TheSettingManager->SettingsShadows.Interiors.DrawDistance;
 		if ((inFront || Distance < radius) && (Distance + radius) < drawDistance) {
-			SceneLights[(int)(Distance * 10000)] = Entry->data; // multiplying distance (used as key) before conversion to avoid overwriting in case of similar values
+			int Tier = 0;
+			if (UsePortals) Tier = PortalLights::TierOf(Entry->data, LightPosition.x, LightPosition.y, LightPosition.z, radius);
+			if (!(Tier == 2 && CullUnshadowed))
+				SceneLights[((long long)Tier << 32) | (UInt32)(int)(Distance * 10000)] = Entry->data; // multiplying distance (used as key) before conversion to avoid overwriting in case of similar values
 		}
 
 		Entry = Entry->next;
@@ -606,7 +644,7 @@ void ShaderManager::GetNearbyLights(ShadowSceneLight* ShadowLightsList[], NiPoin
 		TheShaderManager->SpotLightColor[0] = Empty;
 	}
 
-	std::map<int, ShadowSceneLight*>::iterator v = SceneLights.begin();
+	std::map<long long, ShadowSceneLight*>::iterator v = SceneLights.begin();
 	for (int i = 0; i < TrackedLightsMax + ShadowCubeMapsMax; i++) {
 		// set null values if we reached the end of lights in the scene and current index is lower than max amount
 		if (v == SceneLights.end()) {
@@ -650,6 +688,7 @@ void ShaderManager::GetNearbyLights(ShadowSceneLight* ShadowLightsList[], NiPoin
 			D3DXVECTOR4 LightPos = Light->m_worldTransform.pos.toD3DXVEC4();
 			LightPos.w = radius;
 
+			if (v->first >> 32 == 2) CastShadow = false;	// PortalLights tier 2 (behind walls): no shadow slot
 			if (CastShadow && ShadowIndex < ShadowCubeMapsMax && radius > 10) {
 				// add found light to list of lights that cast shadows
 				ShadowLightsList[ShadowIndex] = v->second;
@@ -672,6 +711,15 @@ void ShaderManager::GetNearbyLights(ShadowSceneLight* ShadowLightsList[], NiPoin
 		v++;
 	}
 
+	// valid light counts for WetWorld's light loop (lights are packed from index 0; the tails are zeroed)
+	{
+		int shadowCount = 0, plainCount = 0;
+		for (int n = 0; n < ShadowCubeMapsMax; n++) if (ShadowsConstants->ShadowLightPosition[n].w > 0.0f) shadowCount = n + 1;
+		for (int n = 0; n < TrackedLightsMax; n++) if (LightPosition[n].w > 0.0f) plainCount = n + 1;
+		Effects.WetWorld->Constants.Lights = D3DXVECTOR4((float)shadowCount, (float)plainCount, 0.0f, 0.0f);
+	}
+
+	if (UsePortals) PortalLights::EndFrame(TheShadowManager->PointLightsNum);
 	timer.LogTime("ShaderManager::GetNearbyLights");
 }
 
@@ -724,7 +772,10 @@ void ShaderManager::RenderEffectsPreTonemapping(IDirect3DSurface9* RenderTarget)
 		const bool mergedPointShadows = mergedTechnique && mergedTechnique == Effects.PointShadows->Effect->GetTechnique(1);
 		RenderEffectToRT(pointShadowSurface, Effects.PointShadows, true, mergedPointShadows ? 1 : 0);
 		if (morePointLights && !mergedPointShadows) RenderEffectToRT(pointShadowSurface, Effects.PointShadows2, false);
-		if (GameState.isExterior) RenderEffectToRT(Effects.ShadowsExteriors->Textures.ShadowPassSurface, Effects.SunShadows, false);
+		if (GameState.isExterior) {
+			Effects.VolumetricClouds->RenderShadowMap(Device);	// the clouds' shadow, read by SunShadows
+			RenderEffectToRT(Effects.ShadowsExteriors->Textures.ShadowPassSurface, Effects.SunShadows, false);
+		}
 	}
 
 	Device->SetRenderTarget(0, RenderTarget);
@@ -733,14 +784,28 @@ void ShaderManager::RenderEffectsPreTonemapping(IDirect3DSurface9* RenderTarget)
 	if (!Chain.Begin(RenderTarget))
 		Device->StretchRect(RenderTarget, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 
+	// physical sky table (read by SKY.pso in the next scene render)
+	if (Effects.SkyView && Effects.SkyView->ShouldRender()) Effects.SkyView->RenderTable(Device, RenderTarget);
+
+	// volumetric clouds first, so shadows, AO and fog apply on top (march and temporal into their own targets, then the composite)
+	Effects.VolumetricClouds->RenderClouds(Device, RenderTarget, TheTextureManager->RenderedSurface, SourceSurface);
+
 	auto wouldRender = [](EffectRecord* effect) { return effect && effect->Enabled && effect->Effect && effect->ShouldRender(); };
 	AmbientOcclusionEffect* AO = Effects.AmbientOcclusion;
 	VolumetricFogEffect* Fog = Effects.VolumetricFog;
 	const bool shadowApplies = GameState.isExterior && wouldRender(Effects.ShadowsExteriors);
 	const bool aoApplies = wouldRender(AO);
-	const bool effectsBetween = wouldRender(Effects.SnowAccumulation) || wouldRender(Effects.WetWorld) ||
+	const bool otherBetween = wouldRender(Effects.SnowAccumulation) ||
 		wouldRender(Effects.Flashlight) || wouldRender(Effects.Specular) || wouldRender(Effects.Underwater);
+	const bool wetBetween = wouldRender(Effects.WetWorld);
+	// WetWorld only darkens (a multiply) and adds specular already masked by its own shadow term, so it can run before the fused
+	// shadow/AO/fog composite (KeepComposite, default on). Off = old path: WetWorld forces the separate shadow/AO passes.
+	const bool effectsBetween = otherBetween || (wetBetween && !Effects.WetWorld->keepComposite);
 	bool composite = (shadowApplies || aoApplies) && !effectsBetween && Fog->CanComposite() && (!aoApplies || AO->CanDedicate());
+	if (wetBetween && !Effects.WetWorld->keepComposite && !otherBetween && (shadowApplies || aoApplies) && Fog->CanComposite() && (!aoApplies || AO->CanDedicate())) {
+		// Phase 0 measurement: frames where only WetWorld stopped the fused shadow/AO/fog composite
+		GpuProfiler::AddCount("WetWorld broke composite", 1);
+	}
 	AO->deferredReady = false;
 
 	if (GameState.isExterior) {
@@ -761,6 +826,9 @@ void ShaderManager::RenderEffectsPreTonemapping(IDirect3DSurface9* RenderTarget)
 			Effects.ShadowsExteriors->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 		AO->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 	}
+
+	// ambient light replaces the ambient occlusion while it is on (AmbientOcclusionEffect::ShouldRender checks it)
+	Effects.AmbientLight->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 
 	Effects.WetWorld->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 	Effects.Flashlight->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, Effects.Flashlight->selectedPass, true, SourceSurface);
@@ -786,10 +854,24 @@ void ShaderManager::RenderEffectsPreTonemapping(IDirect3DSurface9* RenderTarget)
 	}
 	AO->deferredReady = false;
 
+	// volumetric light (sun shafts shaded by the sun shadow maps), after the fog so the shafts sit in it
+	if (wouldRender(Effects.VolumetricLight)) {
+		Effects.VolumetricLight->RenderBuffers(Device);
+		Device->SetRenderTarget(0, RenderTarget);
+		Effects.VolumetricLight->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
+	}
+
+	// sandstorm (weather-driven dust), before the god rays
+	if (wouldRender(Effects.Sandstorm))
+		Effects.Sandstorm->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
+
+	// lightning (our own strikes: the bolt and the light it throws), over the finished scene, before the glow effects and the exposure
+	Effects.Lightning->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
+
 	Effects.GodRays->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, true, SourceSurface);
 
-	// calculate average luma for use by shaders
-	if (avglumaRequired) {
+	// calculate average luma for use by shaders (held while a lightning flash is bright: the eye does not adapt to a tenth of a second)
+	if (avglumaRequired && !Effects.Lightning->FreezesExposure()) {
 		RenderEffectToRT(Effects.AvgLuma->Textures.AvgLumaSurface, Effects.AvgLuma, NULL);
 		Device->SetRenderTarget(0, RenderTarget); 	// restore device used for effects
 	}
@@ -833,14 +915,17 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 
 	{
 		EffectRecord* const order[] = {
-			Effects.Rain, Effects.Snow, Effects.BloomLegacy, Effects.Coloring, Effects.DepthOfField,
+			Effects.TAA, Effects.Rain, Effects.Snow, Effects.BloomLegacy, Effects.HeatHaze, Effects.Coloring, Effects.Lut, Effects.DepthOfField,
 			Effects.MotionBlur, Effects.BloodLens, Effects.WaterLens, Effects.LowHF,
-			Effects.SMAA, Effects.Sharpening, Effects.Cinema, Effects.ImageAdjust, Effects.Debug };
+			Effects.SMAA, Effects.Sharpening, Effects.Cinema, Effects.ImageAdjust, Effects.SkyDither, Effects.Debug };
 		EffectRecord* last = nullptr;
 		for (EffectRecord* effect : order)
 			if (effect && effect->Enabled && effect->Effect && effect->ShouldRender()) last = effect;
 		Chain.SetFinalEffect(last);
 	}
+
+	// temporal anti-aliasing (p84 port, off by default): first, on the raw scene, before any colour effect
+	Effects.TAA->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 
 	Effects.Rain->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 	Effects.Snow->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
@@ -848,8 +933,12 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	//Effects.Linearization->Render(Device, RenderTarget, RenderedSurface, 0, false, SourceSurface);
 	Effects.BloomLegacy->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 
+	// heat haze (p84 port, off by default): ripples the distant ground before the colour effects
+	Effects.HeatHaze->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
+
 	// screenspace coloring/blurring effects get rendered last
 	Effects.Coloring->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
+	Effects.Lut->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);	// LUT grading right after Coloring
 	Effects.DepthOfField->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 	Effects.MotionBlur->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 
@@ -867,6 +956,9 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 
 	// final adjustments
 	Effects.ImageAdjust->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
+
+	// sky dither (p84 port, off by default): last, so nothing re-quantises the noise
+	Effects.SkyDither->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 
 	// debug shader allows to display some of the buffers
 	Effects.Debug->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);

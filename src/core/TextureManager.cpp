@@ -24,6 +24,17 @@ void TextureManager::Initialize() {
 	NvAPI_D3D9_RegisterResource(TheTextureManager->DepthTexture);
 	NvAPI_D3D9_RegisterResource(TheTextureManager->DepthTextureViewModel);
 
+	if (!TheSettingManager->Original() && TheSettingManager->GetSettingI("Shaders.Terrain.Blending", "Enabled")) {
+		if (SUCCEEDED(Device->CreateTexture(Width, Height, 1, D3DUSAGE_DEPTHSTENCIL, (D3DFORMAT)MAKEFOURCC('I', 'N', 'T', 'Z'), D3DPOOL_DEFAULT, &TheTextureManager->TerrainBlendDepthTexture, NULL))) {
+			TheTextureManager->RegisterTexture("TESR_TerrainBlendDepth", (IDirect3DBaseTexture9**)&TheTextureManager->TerrainBlendDepthTexture);
+			NvAPI_D3D9_RegisterResource(TheTextureManager->TerrainBlendDepthTexture);
+		}
+		else {
+			TheTextureManager->TerrainBlendDepthTexture = nullptr;
+			Logger::Log("[ERROR] Terrain blending: could not create its depth texture; blending stays off");
+		}
+	}
+
 	TheTextureManager->RegisterTexture(WordWaterHeightMapBuffer, &TheTextureManager->WaterHeightMapB);
 	TheTextureManager->RegisterTexture(WordWaterReflectionMapBuffer, &TheTextureManager->WaterReflectionMapB);
 
@@ -94,6 +105,32 @@ IDirect3DBaseTexture9* TextureManager::GetTextureByName(std::string& Name) {
 
 
 /*
+* Creates a file texture in D3DPOOL_DEFAULT (VRAM, no RAM copy: the NVTF bUseDefaultPoolForTextures way).
+* Size, mips and format come from the file. Not lockable: anything the CPU reads needs its own SYSTEMMEM/SCRATCH load.
+*/
+static IDirect3DBaseTexture9* LoadFileTextureDefaultPool(const std::string& Path, TextureRecord::TextureRecordType Type) {
+	IDirect3DBaseTexture9* Texture = nullptr;
+	IDirect3DDevice9* Device = TheRenderManager->device;
+	switch (Type) {
+	case TextureRecord::TextureRecordType::PlanarBuffer:
+		D3DXCreateTextureFromFileExA(Device, Path.c_str(), D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_DEFAULT,
+			D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL, (IDirect3DTexture9**)&Texture);
+		break;
+	case TextureRecord::TextureRecordType::VolumeBuffer:
+		D3DXCreateVolumeTextureFromFileExA(Device, Path.c_str(), D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_DEFAULT,
+			D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL, (IDirect3DVolumeTexture9**)&Texture);
+		break;
+	case TextureRecord::TextureRecordType::CubeBuffer:
+		D3DXCreateCubeTextureFromFileExA(Device, Path.c_str(), D3DX_DEFAULT, D3DX_DEFAULT, 0, D3DFMT_UNKNOWN, D3DPOOL_DEFAULT,
+			D3DX_DEFAULT, D3DX_DEFAULT, 0, NULL, NULL, (IDirect3DCubeTexture9**)&Texture);
+		break;
+	default:
+		Logger::Log("[ERROR] : Invalid texture type %i for %s", (int)Type, Path.c_str());
+	}
+	return Texture;
+}
+
+/*
 * Loads the actual texture file or get it from cache based on type/Name
 */
 IDirect3DBaseTexture9* TextureManager::GetFileTexture(std::string TexturePath, TextureRecord::TextureRecordType Type) {
@@ -101,28 +138,18 @@ IDirect3DBaseTexture9* TextureManager::GetFileTexture(std::string TexturePath, T
 	IDirect3DBaseTexture9* Texture = GetCachedTexture(TexturePath);
 	if (Texture) return Texture;
 
-	switch (Type) {
-	case TextureRecord::TextureRecordType::PlanarBuffer:
-		D3DXCreateTextureFromFileA(TheRenderManager->device, TexturePath.data(), (IDirect3DTexture9**)&Texture);
-		break;
-	case TextureRecord::TextureRecordType::VolumeBuffer:
-		D3DXCreateVolumeTextureFromFileA(TheRenderManager->device, TexturePath.data(), (IDirect3DVolumeTexture9**)&Texture);
-		break;
-	case TextureRecord::TextureRecordType::CubeBuffer:
-		D3DXCreateCubeTextureFromFileA(TheRenderManager->device, TexturePath.data(), (IDirect3DCubeTexture9**)&Texture);
-		break;
-	default:
-		Logger::Log("[ERROR] : Invalid texture type %i for %s", Type, TexturePath);
-	}
+	Texture = LoadFileTextureDefaultPool(TexturePath, Type);
 
-	if (!Texture) Logger::Log("[ERROR] : Couldn't load texture file %s", TexturePath);
-	else Logger::Log("Loaded texture file %s", TexturePath);
+	if (!Texture) Logger::Log("[ERROR] : Couldn't load texture file %s", TexturePath.c_str());
+	else {
+		DefaultPoolFileTextures++;
+		Logger::Log("Loaded texture file %s (D3DPOOL_DEFAULT, %u total)", TexturePath.c_str(), DefaultPoolFileTextures);
+	}
 
 	// add texture to cache
 	TextureCache[TexturePath] = Texture;
 	return Texture;
 }
-
 
 void TextureManager::SetWaterHeightMap(IDirect3DBaseTexture9* WaterHeightMap) {
     if (WaterHeightMapB == WaterHeightMap) return;

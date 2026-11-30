@@ -23,6 +23,7 @@ void RainEffect::UpdateSettings() {
 	Constants.Aspect.x = TheSettingManager->GetSettingF("Shaders.Precipitations.Main", "Refraction");
 	Constants.Aspect.y = TheSettingManager->GetSettingF("Shaders.Precipitations.Main", "Coloring");
 	Constants.Aspect.z = TheSettingManager->GetSettingF("Shaders.Precipitations.Main", "Bloom");
+	hideDrops = TheSettingManager->GetSettingI("Shaders.Precipitations.Main", "HideDrops") != 0;	// testing switch
 }
 
 void RainEffect::RegisterConstants() {
@@ -31,7 +32,7 @@ void RainEffect::RegisterConstants() {
 }
 
 bool RainEffect::ShouldRender() {
-	return Constants.Data.x > 0.0f &&
+	return !hideDrops && Constants.Data.x > 0.0f &&
 		TheShaderManager->GameState.isExterior &&
 		!TheShaderManager->GameState.isUnderwater;
 };

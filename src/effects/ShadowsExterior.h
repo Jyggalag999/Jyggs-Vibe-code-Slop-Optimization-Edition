@@ -105,7 +105,7 @@ public:
 	struct OrthoStruct {
 		int					Resolution;
 		float				Distance;
-		bool				LimitFrequency;
+		int					LimitFrequency;	// 0 every frame, 1 one in four, 2 when the camera moved or after a number of frames
 	};
 
 	struct ExteriorsStruct {
@@ -141,6 +141,7 @@ public:
 	struct SunSmoothingStruct {
 		bool				SmoothSun;
 		bool				QuantizeSun;
+		float				SmoothingTime;
 		float				SmoothingFactor;
 		float				YawStepSize;
 		float				PitchStepSize;
@@ -191,6 +192,7 @@ public:
 	void		RecreateTextures(bool cascades, bool ortho, bool cubemaps);
 
 	D3DXVECTOR3	CalculateSmoothedSunDir();
+	D3DXVECTOR3	SteppedSunDir = D3DXVECTOR3(0.0f, 0.0f, 1.0f);	// quantized sun of the last CalculateSmoothedSunDir (LOD cascade)
 
 	void		GetCascadeDepths();
 	D3DXMATRIX	GetCascadeViewProj(ShadowMapSettings* ShadowMap, D3DXVECTOR3* SunDir);

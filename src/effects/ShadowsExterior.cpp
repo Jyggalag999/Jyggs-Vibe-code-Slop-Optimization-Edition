@@ -249,6 +249,7 @@ void ShadowsExteriorEffect::UpdateSettings() {
 	// Sun smoothing settings.
 	Settings.SunSmoothing.SmoothSun = TheSettingManager->GetSettingI("Shaders.ShadowsExteriors.SunSmoothing", "SmoothSun");
 	Settings.SunSmoothing.QuantizeSun = TheSettingManager->GetSettingI("Shaders.ShadowsExteriors.SunSmoothing", "QuantizeSun");
+	Settings.SunSmoothing.SmoothingTime = std::clamp(TheSettingManager->GetSettingF("Shaders.ShadowsExteriors.SunSmoothing", "SmoothingTime"), 0.0f, 60.0f);
 	Settings.SunSmoothing.SmoothingFactor = std::clamp(TheSettingManager->GetSettingF("Shaders.ShadowsExteriors.SunSmoothing", "SmoothingFactor"), 0.0f, 1.0f);
 	Settings.SunSmoothing.YawStepSize = std::clamp(TheSettingManager->GetSettingF("Shaders.ShadowsExteriors.SunSmoothing", "YawStepSize"), 0.0f, 15.0f);
 	Settings.SunSmoothing.PitchStepSize = std::clamp(TheSettingManager->GetSettingF("Shaders.ShadowsExteriors.SunSmoothing", "PitchStepSize"), 0.0f, 15.0f);
@@ -512,7 +513,23 @@ D3DXVECTOR3 ShadowsExteriorEffect::CalculateSmoothedSunDir() {
 	const float maxJumpAngle = D3DXToRadian(Settings.SunSmoothing.MaxJumpAngle);	// if sun moves more than setting, apply instantly
 
 	const bool quantizeSun = Settings.SunSmoothing.QuantizeSun && yawStepSize > 0.0f && pitchStepSize > 0.0f;
-	const bool smoothSun = Settings.SunSmoothing.SmoothSun && smoothingFactor > 0.0f;
+	const float smoothingTime = Settings.SunSmoothing.SmoothingTime;				// seconds; > 0 = time-based glide, <= 0 = old per-frame factor
+	const bool smoothSun = Settings.SunSmoothing.SmoothSun && (smoothingTime > 0.0f || smoothingFactor > 0.0f);
+
+	// Frame delta from our own timer (the engine MPF is not set every frame). Large gaps (loading, pause) snap.
+	static LARGE_INTEGER lastTick = {};
+	static LARGE_INTEGER freq = {};
+	static TESObjectCELL* lastCell = NULL;
+	if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+	LARGE_INTEGER nowTick;
+	QueryPerformanceCounter(&nowTick);
+	float dt = lastTick.QuadPart ? (float)((double)(nowTick.QuadPart - lastTick.QuadPart) / (double)freq.QuadPart) : 1.0f;
+	lastTick = nowTick;
+	bool resetSmoothing = dt > 0.25f;
+	dt = std::clamp(dt, 0.0f, 0.25f);
+	TESObjectCELL* curCell = (Player && Player->parentCell) ? Player->parentCell : NULL;
+	if (curCell != lastCell) { lastCell = curCell; resetSmoothing = true; }	// new cell/load: don't glide in from a stale angle
+	if (Constants.SmoothedSunDir.x == 0.0f && Constants.SmoothedSunDir.y == 0.0f && Constants.SmoothedSunDir.z == 0.0f) resetSmoothing = true;
 
 	D3DXVECTOR3 SunDir(TheShaderManager->ShaderConst.SunDir);
 
@@ -529,9 +546,13 @@ D3DXVECTOR3 ShadowsExteriorEffect::CalculateSmoothedSunDir() {
 		D3DXVec3Normalize(&SunDir, &SunDir);
 	}
 
+	// The stepped (quantized, not smoothed) direction: the LOD cascade uses it. That cascade is redrawn only one frame in
+	// four (LimitFrequency) with big texels, so following the glide made distant shadow edges step ~15 times a second.
+	SteppedSunDir = SunDir;
+
 	D3DXVECTOR3 SmoothedSunDir(Constants.SmoothedSunDir);
 
-	if (smoothSun) {
+	if (smoothSun && !resetSmoothing) {
 		// Compute angle difference between smoothed and new direction
 		float dotProduct = D3DXVec3Dot(&SunDir, &SmoothedSunDir);
 		dotProduct = max(-1.0f, min(1.0f, dotProduct)); // Clamp to avoid NaN
@@ -539,7 +560,10 @@ D3DXVECTOR3 ShadowsExteriorEffect::CalculateSmoothedSunDir() {
 
 		// Apply smoothing only if the change is small
 		if (angleDifference < maxJumpAngle) {
-			D3DXVec3Lerp(&SmoothedSunDir, &SmoothedSunDir, &SunDir, smoothingFactor);
+			// Time-based: covers the same share of the gap per second at any FPS; overlapping quantize steps blend into steady motion.
+			float alpha = smoothingTime > 0.0f ? 1.0f - expf(-dt / smoothingTime) : smoothingFactor;
+			D3DXVec3Lerp(&SmoothedSunDir, &SmoothedSunDir, &SunDir, alpha);
+			D3DXVec3Normalize(&SmoothedSunDir, &SmoothedSunDir);
 		}
 		else {
 			SmoothedSunDir = SunDir;

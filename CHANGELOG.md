@@ -1,6 +1,41 @@
 # Changelog
 
-NVR Unofficial Jyggs Vibecoded Slop, newest first. Dates are YYYY-MM-DD.
+Jyggs NVR Unofficial Vibecode Slop (Optimization Edition), newest first. Dates are YYYY-MM-DD.
+
+## 2.0 (2026-11-30)
+
+The first release under version 2.0, and the name changes again: the DLL and the menu now say **Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)**. Measured against the unmodified Boutique fork on the same save and settings, this build averages 27.7 FPS more (+42%), and the Outpost save spot holds 67-68 FPS.
+
+**Speed**
+- **SkipRedundantConstants**: shader constants that did not change are not sent again. In the test scenes about 82% of the pixel and 48% of the vertex uploads were skipped.
+- **BatchBoneUploads**: skinned meshes send their bone matrices in one call per partition.
+- **PortalLightPriority** (off by default): in interiors, shadow slots go to the lamps in visible rooms first.
+- Ortho map redraws can be limited (`LimitFrequency`), and the WetWorld pass runs before the fused composite instead of breaking it.
+
+**New looks** (all off by default; most come from the P84 fork and are credited in the third-party notices)
+- Volumetric clouds, with cloud shadows on the sunlight and in the water reflection, and smooth weather transitions. Each weather type picks from its own set of cloud looks: heaped clouds in fair weather, flat grey layers and dark storm skies in rain. A weather counts as rainy when it has rain particles or lightning, whatever its type says.
+- Lightning: strikes 2 km away or further, drawn from 30 bolt textures made from the Resource Boy lightning pack, with thunder from CC0 recordings. There are no close strikes.
+- Physical sky, VolumetricFog, VolumetricLight, Sandstorm, HeatHaze, TAA, the P84 bloom look and half-resolution GTAO (AmbientLight).
+- Terrain Variation and Terrain Blending (restart needed), HueSafeClip tonemapping and a Parallax night-shadow switch.
+- Tonemapper 11, Khronos PBR Neutral: texture colours stay as they are and only the brightest parts roll off to white.
+- LUT: night and interior slots, PNG and 2-D strip LUTs, an in-game grade editor and bake, and a drag-and-drop converter in `tools`.
+- **PBR Mode** switch: 0 original NVR, 1 our PBR (hemisphere ambient, specular from the specular mask, roughness from gloss), 2 original shaders with the P84 metal look and per-texture material rules. Restart to apply.
+- Sun: disk colour forcing, a Sun page with a colour picker, and sun shadows that glide instead of stepping (`SmoothingTime`, default 4 s; 0 gives the old per-frame behaviour).
+
+**Menu**
+- A **New features** page, with Look, Effects, PBR and Performance tabs, has a switch for every feature this build adds. A Weather page holds all weather controls.
+- The menu header and the line on the main menu use the colour you pick on the Style page.
+- Every number setting has a box to type the value into.
+- The LUT switch and the other p84-named switches now read and write the same setting.
+- Version info and texts no longer carry the upstream version number. `Compat.OriginalBehaviour` still switches back to stock NVR behaviour, and existing tomls keep working.
+
+**Fixes**
+- With PBR on, objects no longer get brighter or darker as the camera turns. The sky reflection is now kept for metals, and sunlight on a surface no longer depends on where you look from.
+- The PBR metal look stays off by default: it judged metal by colour and turned sandbags and other dull tan or grey surfaces gold.
+
+**Other**
+- The test runner, the `[Bench]` frame logger and the location tests are no longer in the release DLL; they are built only in the developer configuration.
+- Locations settings are written without a full settings rebuild.
 
 ## v1.2 (2026-11-23)
 

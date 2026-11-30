@@ -80,6 +80,12 @@
       <AdditionalDependencies>dxguid.lib;version.lib;$(SolutionDir)lib\Nvidia\x86\nvapi.lib;$(SolutionDir)lib\Bink\binkw32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
+  <!-- Developer build: msbuild /p:Configuration=Release /p:NvrDev=1 adds NVR_DEV (TestRunner, [Bench] frame logger, LocationTests). Plain Release has none of it. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32' And '$(NvrDev)'=='1'">
+    <ClCompile>
+      <PreprocessorDefinitions>NVR_DEV;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <ClCompile>
       <PrecompiledHeader>
@@ -124,6 +130,8 @@
     <ClCompile Include="..\src\core\FrameRateManager.cpp" />
     <ClCompile Include="..\src\core\GameEventManager.cpp" />
     <ClCompile Include="..\src\core\GameMenuManager.cpp" />
+    <ClCompile Include="..\src\core\TestRunner.cpp" />
+    <ClCompile Include="..\src\core\Locations\LocationTests.cpp" />
     <ClCompile Include="..\lib\imgui\imgui.cpp">
       <ForcedIncludeFiles></ForcedIncludeFiles>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
@@ -160,6 +168,8 @@
     <ClCompile Include="..\src\core\Menu\MenuUI.cpp" />
     <ClCompile Include="..\src\core\Menu\MenuWidgets.cpp" />
     <ClCompile Include="..\src\core\Menu\MenuDataGame.cpp" />
+    <ClCompile Include="..\src\core\OurFeatures.cpp" />
+    <ClCompile Include="..\src\core\OurFeaturesGame.cpp" />
     <ClCompile Include="..\src\core\Menu\PresetsPage.cpp" />
     <ClCompile Include="..\src\core\Menu\LocationsWindow.cpp" />
     <ClCompile Include="..\src\core\GpuProfiler.cpp" />
@@ -183,6 +193,11 @@
     <ClCompile Include="..\src\core\TextureManager.cpp" />
     <ClCompile Include="..\src\core\TextureRecord.cpp" />
     <ClCompile Include="..\src\effects\AmbientOcclusion.cpp" />
+    <ClCompile Include="..\src\effects\Sandstorm.cpp" />
+    <ClCompile Include="..\src\effects\Lightning.cpp" />
+    <ClCompile Include="..\src\effects\VolumetricLight.cpp" />
+    <ClCompile Include="..\src\effects\SkyView.cpp" />
+    <ClCompile Include="..\src\effects\AmbientLight.cpp" />
     <ClCompile Include="..\src\effects\Animator.cpp" />
     <ClCompile Include="..\src\effects\AvgLuma.cpp" />
     <ClCompile Include="..\src\effects\BloodLens.cpp" />
@@ -208,6 +223,11 @@
     <ClCompile Include="..\src\effects\SMAA.cpp" />
     <ClCompile Include="..\src\effects\ShadowsExterior.cpp" />
     <ClCompile Include="..\src\effects\ShadowsInteriors.cpp" />
+    <ClCompile Include="..\src\effects\Lut.cpp" />
+    <ClCompile Include="..\src\effects\SkyDither.cpp" />
+    <ClCompile Include="..\src\effects\HeatHaze.cpp" />
+    <ClCompile Include="..\src\effects\TAA.cpp" />
+    <ClCompile Include="..\src\effects\VolumetricClouds.cpp" />
     <ClCompile Include="..\src\effects\Sharpening.cpp" />
     <ClCompile Include="..\src\effects\Skin.cpp" />
     <ClCompile Include="..\src\effects\Sky.cpp" />
@@ -248,9 +268,12 @@
     <ClInclude Include="..\src\core\Device\Hook.h" />
     <ClInclude Include="..\src\core\EffectRecord.h" />
     <ClInclude Include="..\src\core\FrameRateManager.h" />
+    <ClInclude Include="..\src\core\OurFeatures.h" />
     <ClInclude Include="..\src\core\GameEventManager.h" />
     <ClInclude Include="..\src\core\CellProfiler.h" />
     <ClInclude Include="..\src\core\GameMenuManager.h" />
+    <ClInclude Include="..\src\core\BenchFrame.h" />
+    <ClInclude Include="..\src\core\TestRunner.h" />
     <ClInclude Include="..\src\core\Menu\MenuBackend.h" />
     <ClInclude Include="..\src\core\Menu\MenuInput.h" />
     <ClInclude Include="..\src\core\Menu\MenuTheme.h" />
@@ -284,6 +307,11 @@
     <ClInclude Include="..\src\core\TextureManager.h" />
     <ClInclude Include="..\src\core\TextureRecord.h" />
     <ClInclude Include="..\src\effects\AmbientOcclusion.h" />
+    <ClInclude Include="..\src\effects\Sandstorm.h" />
+    <ClInclude Include="..\src\effects\Lightning.h" />
+    <ClInclude Include="..\src\effects\VolumetricLight.h" />
+    <ClInclude Include="..\src\effects\SkyView.h" />
+    <ClInclude Include="..\src\effects\AmbientLight.h" />
     <ClInclude Include="..\src\effects\Animator.h" />
     <ClInclude Include="..\src\effects\AvgLuma.h" />
     <ClInclude Include="..\src\effects\BloodLens.h" />
@@ -312,6 +340,11 @@
     <ClInclude Include="..\src\effects\SMAA.h" />
     <ClInclude Include="..\src\effects\ShadowsExterior.h" />
     <ClInclude Include="..\src\effects\ShadowsInteriors.h" />
+    <ClInclude Include="..\src\effects\Lut.h" />
+    <ClInclude Include="..\src\effects\SkyDither.h" />
+    <ClInclude Include="..\src\effects\HeatHaze.h" />
+    <ClInclude Include="..\src\effects\TAA.h" />
+    <ClInclude Include="..\src\effects\VolumetricClouds.h" />
     <ClInclude Include="..\src\effects\Sharpening.h" />
     <ClInclude Include="..\src\effects\Skin.h" />
     <ClInclude Include="..\src\effects\Sky.h" />

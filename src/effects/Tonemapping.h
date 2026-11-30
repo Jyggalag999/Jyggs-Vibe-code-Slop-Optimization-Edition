@@ -38,6 +38,7 @@ public:
 		D3DXVECTOR4		SkyData;
 		D3DXVECTOR4		HDRData;
 		D3DXVECTOR4		LotteData;
+		D3DXVECTOR4		Clip;		// x: HueSafeClip (from NVR Unofficial Optimized p84)
 		float			PointLightMult;
 	};
 	TonemappingStruct Constants;

@@ -12,6 +12,9 @@ public:
 		D3DXVECTOR4		Blend;
 		D3DXVECTOR4		Height;
 		D3DXVECTOR4		Data;
+		D3DXVECTOR4		Scatter;	// scatter height fog: x amount (0 = off), y density, z height falloff, w base height
+		D3DXVECTOR4		Scatter2;	// x sun scatter, y anisotropy, z start distance
+		D3DXVECTOR4		Modern[6];	// p84 fog model (Modern = true), see the shader
 	};
 	VolumetricFogStruct	Constants;
 

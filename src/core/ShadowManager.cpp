@@ -2,6 +2,15 @@
 #include "ShadowFaceCull.h"
 #include "GpuProfiler.h"
 
+static bool sAccumLand = false;			// inside AccumChildren of a land node (near land, not LOD)
+static float SunLandDropScale = 0.0f;	// Terrain Blending ShadowDrop: fades out as the sun gets low (a vertical drop shifts a low sun's shadow)
+
+static float ShadowMapLandDrop() {
+	TerrainShaders* terrain = TheShaderManager->Shaders.Terrain;
+	const bool drop = terrain && terrain->BlendingSettings.Enabled && TheTextureManager->TerrainBlendDepthTexture;
+	return drop ? terrain->BlendingSettings.BlendDistance * terrain->BlendingSettings.ShadowDrop * SunLandDropScale : 0.0f;
+}
+
 static int sLodPartFilter = -1;	// >= 0: only accumulate geometries whose hash falls in this quarter (SpreadLod)
 static UInt32 sAccumObjects = 0;	// geometries accumulated since last reset (profiler count)
 
@@ -164,7 +173,7 @@ void ShadowManager::AccumObject(std::stack<NiAVObject*>* containersAccum, NiAVOb
 	else if (speedTreePass->AccumObject(geo)) {}
 	else if (Forms->Lod && isLODLand && terrainLODPass->AccumObject(geo)) {}
 	else if (Forms->AlphaEnabled && alphaPass->AccumObject(geo)) {}
-	else geometryPass->AccumObject(geo);
+	else if (geometryPass->AccumObject(geo) && sAccumLand && RenderPass::LandDrop > 0.0f) RenderPass::LandSet.insert(geo);
 
 	//timelog.LogTime("ShadowManager::AccumObject");
 }
@@ -174,6 +183,7 @@ void ShadowManager::AccumObject(std::stack<NiAVObject*>* containersAccum, NiAVOb
 void ShadowManager::AccumChildren(NiAVObject* NiObject, ShadowsExteriorEffect::FormsStruct* Forms, bool isLand, bool isLOD, NiFrustumPlanes *arPlanes) {
 	if (!NiObject) return;
 
+	struct LandFlag { bool saved = sAccumLand; LandFlag(bool on) { sAccumLand = on; } ~LandFlag() { sAccumLand = saved; } } landFlag(isLand && !isLOD);
 	std::stack<NiAVObject*> containers;
 	NiAVObject* child;
 	NiAVObject* object;
@@ -425,6 +435,8 @@ void ShadowManager::RenderShadowMap(ShadowsExteriorEffect::ShadowMapSettings* Sh
 
 	const LONGLONG walkStart = WalkName ? GpuProfiler::Tick() : 0;
 	sAccumObjects = 0;
+	RenderPass::LandDrop = ShadowMapLandDrop();
+	RenderPass::LandSet.clear();
 
 	if (ShadowMap->Forms.Lod) {
 		AccumChildren(BGSTerrainManager::GetRootLandLODNode(), &ShadowMap->Forms, true, true, &ShadowMap->ShadowMapFrustumPlanes);
@@ -468,6 +480,8 @@ void ShadowManager::RenderShadowMap(ShadowsExteriorEffect::ShadowMapSettings* Sh
 	}
 
 	RenderAccums();
+	RenderPass::LandDrop = 0.0f;
+	RenderPass::LandSet.clear();
 }
 
 
@@ -892,6 +906,10 @@ void ShadowManager::RenderShadowMaps() {
 
 	// Quantize sun direction angle to reduce shimmer by a large factor.
 	D3DXVECTOR3 SunDir = Shadows->CalculateSmoothedSunDir();
+	SunLandDropScale = (std::min)(1.0f, 2.0f * (std::max)(SunDir.z, 0.0f));
+	// LOD cascade: redrawn only one frame in four with LimitFrequency, so it takes the stepped sun instead of the glide
+	// (each redraw at a new glide angle made distant shadow edges flicker). Every frame without LimitFrequency: no change.
+	D3DXVECTOR3 LodSunDir = Shadows->Settings.ShadowMaps.LimitFrequency ? Shadows->SteppedSunDir : SunDir;
 
 	if (isExterior && (ExteriorEnabled || TheShaderManager->orthoRequired)) {
 
@@ -935,8 +953,24 @@ void ShadowManager::RenderShadowMaps() {
 
 			bool lodRendered = false;
 			bool lodSwap = false;
+			// StaggeredSunShadows (p84 port, default off, lossy): middle cascade redrawn one frame in 4, far one in 8; between redraws their
+			// part of the MSAA atlas keeps the old picture (as the LOD cascade does) and the sampled matrix follows the camera. Needs the MSAA
+			// atlas (without it the in-place blur would stack up) and a warm, unchanged atlas, else everything is drawn.
+			static unsigned staggerCounter = 0;
+			staggerCounter++;
 			const bool prefilterNow = Shadows->Settings.ShadowMaps.Prefilter;
 			const bool spreadWanted = Shadows->Settings.ShadowMaps.LimitFrequency && Shadows->Settings.ShadowMaps.SpreadLod && !lodSpreadBroken;
+			const bool staggerOn = TheSettingManager->SettingsMain.Main.StaggeredSunShadows && atlasWasWarm && Shadows->ShadowAtlasSurfaceMSAA &&
+				Shadows->ShadowAtlasSurface == SunAtlasSurfaceSeen && Shadows->ShadowAtlasSurfaceMSAA == SunAtlasMsaaSeen && prefilterNow == SunAtlasPrefilter;
+			{
+				static int loggedStagger = -1;
+				const int state = !TheSettingManager->SettingsMain.Main.StaggeredSunShadows ? 0 : staggerOn ? 1 : 2;
+				if (state != loggedStagger) {
+					loggedStagger = state;
+					Logger::Log("[Stagger] StaggeredSunShadows %s (warm %d, msaa surface %d, surfaces same %d, prefilter same %d)", state == 0 ? "off" : state == 1 ? "ACTIVE" : "on but waiting",
+						(int)atlasWasWarm, Shadows->ShadowAtlasSurfaceMSAA ? 1 : 0, (int)(Shadows->ShadowAtlasSurface == SunAtlasSurfaceSeen), (int)(prefilterNow == SunAtlasPrefilter));
+				}
+			}
 			bool spreadMode = spreadWanted && atlasWasWarm && Shadows->ShadowAtlasSurface == SunAtlasSurfaceSeen &&
 				Shadows->ShadowAtlasSurfaceMSAA == SunAtlasMsaaSeen && prefilterNow == SunAtlasPrefilter;
 			if (spreadMode && !EnsureLodTarget()) spreadMode = false;
@@ -948,14 +982,15 @@ void ShadowManager::RenderShadowMaps() {
 				ShadowsExteriorEffect::ShadowMapSettings* ShadowMap = &Shadows->ShadowMaps[i];
 
 				if (i == MapLod && spreadMode) {
-					lodSwap = RenderSpreadLodPart(Shadows, ShadowMap, &SunDir);
+					lodSwap = RenderSpreadLodPart(Shadows, ShadowMap, &LodSunDir);
 				}
-				else if (!Shadows->Settings.ShadowMaps.LimitFrequency || i != MapLod || !(FrameCounter % 4) || forceLod) {
+				else if (!(staggerOn && ((i == MapMiddle && (staggerCounter % 4) != 1) || (i == MapFar && (staggerCounter % 8) != 3))) &&
+					(!Shadows->Settings.ShadowMaps.LimitFrequency || i != MapLod || !(FrameCounter % 4) || forceLod)) {
 					static const char* const scopeNames[] = { "Sun: near", "Sun: middle", "Sun: far", "Sun: lod" };
 					static const char* const walkNames[] = { "Sun walk: near", "Sun walk: middle", "Sun walk: far", "Sun walk: lod" };
 					static const char* const countNames[] = { "Sun objects: near", "Sun objects: middle", "Sun objects: far", "Sun objects: lod" };
 					GpuScope cascadeScope(TheRenderManager->device, scopeNames[i]);
-					Shadows->Constants.ShadowViewProj = Shadows->GetCascadeViewProj(ShadowMap, &SunDir);
+					Shadows->Constants.ShadowViewProj = Shadows->GetCascadeViewProj(ShadowMap, (i == MapLod || (staggerOn && i != MapNear)) ? &LodSunDir : &SunDir);
 					RenderShadowMap(ShadowMap, &Shadows->Constants.ShadowViewProj, walkNames[i], countNames[i]);
 					if (i == MapLod) lodRendered = true;
 				}
@@ -968,7 +1003,7 @@ void ShadowManager::RenderShadowMaps() {
 					ShadowMap->ShadowCameraToLight = translationMatrix * ShadowMap->ShadowCameraToLight;
 					ShadowMap->CameraTranslation = newCameraTranslation;
 					
-					Shadows->Constants.ShadowBlur.y = Shadows->ShadowAtlasSurfaceMSAA ? 1.0f : 0.0f; // Disable blur for last cascade if MSAA is off.
+					if (i == MapLod) Shadows->Constants.ShadowBlur.y = Shadows->ShadowAtlasSurfaceMSAA ? 1.0f : 0.0f; // Disable blur for last cascade if MSAA is off.
 				}
 			}
 
@@ -1044,7 +1079,24 @@ void ShadowManager::RenderShadowMaps() {
 
 			ShadowsExteriorEffect::ShadowMapSettings* ShadowMap = &Shadows->ShadowMaps[MapOrtho];
 
-			if (!Shadows->Settings.OrthoMap.LimitFrequency || !((FrameCounter + 2) % 4)) {
+			GpuProfiler::AddCount("Ortho frames", 1);
+			bool orthoRedraw;
+			const int orthoLimit = Shadows->Settings.OrthoMap.LimitFrequency;
+			if (orthoLimit == 2) {
+				// the ortho map is static terrain/objects seen from above: redraw only when the camera left the area it was drawn around
+				// (10% of the ortho distance), when the map was resized, or after 120 frames as a safety net
+				D3DXVECTOR3 camPos = WorldSceneGraph->camera->m_worldTransform.pos.toD3DXVEC3();
+				D3DXVECTOR3 moved = camPos - OrthoRedrawPos;
+				orthoRedraw = OrthoRedrawCount == 0 || OrthoResSeen != Shadows->Settings.OrthoMap.Resolution ||
+					D3DXVec3Length(&moved) > Shadows->Settings.OrthoMap.Distance * 0.1f || ++OrthoFramesSince >= 120;
+				if (orthoRedraw) {
+					OrthoRedrawPos = camPos;
+					OrthoFramesSince = 0;
+					OrthoResSeen = Shadows->Settings.OrthoMap.Resolution;
+				}
+			}
+			else orthoRedraw = !orthoLimit || !((FrameCounter + 2) % 4);
+			if (orthoRedraw) {
 				Device->SetRenderTarget(0, Shadows->ShadowMapOrthoSurface);
 				Device->SetDepthStencilSurface(Shadows->ShadowMapOrthoDepthSurface);
 
@@ -1053,6 +1105,8 @@ void ShadowManager::RenderShadowMaps() {
 				Shadows->Constants.ShadowViewProj = Shadows->GetCascadeViewProj(ShadowMap, &OrthoDir);
 
 				RenderShadowMap(ShadowMap, &Shadows->Constants.ShadowViewProj);
+				OrthoRedrawCount++;
+				GpuProfiler::AddCount("Ortho redraws", 1);
 			}
 			else {
 				D3DXVECTOR3 newCameraTranslation = WorldSceneGraph->camera->m_worldTransform.pos.toD3DXVEC3();

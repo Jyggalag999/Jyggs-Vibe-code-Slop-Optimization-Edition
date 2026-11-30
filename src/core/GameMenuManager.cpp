@@ -1,3 +1,6 @@
+#ifdef NVR_DEV
+#include "TestRunner.h"
+#endif
 #include "Menu/MenuBackend.h"
 #include "Menu/MenuInput.h"
 #include "Menu/MenuUI.h"
@@ -58,13 +61,14 @@ void GameMenuManager::MainMenuMessage() {
 
 	if (!MenuBackend::BeginFrame(false)) return;
 
-	const std::string message = std::string(PluginVersion::VersionString) + " - Open the Config Menu by pressing the key " + GetKeyName(MenuSettings.KeyEnable);
-	const ImVec2 size = ImGui::CalcTextSize(message.c_str());
+	const char* message = "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)";
+	const ImVec2 size = ImGui::CalcTextSize(message);
 	const ImGuiIO& io = ImGui::GetIO();
 	const ImVec2 pos((io.DisplaySize.x - size.x) * 0.5f, io.DisplaySize.y - size.y - 10.0f * MenuBackend::Scale());
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
-	dl->AddText(ImVec2(pos.x + 1.0f, pos.y + 1.0f), IM_COL32(0, 0, 0, 200), message.c_str());
-	dl->AddText(pos, IM_COL32(215, 218, 224, 255), message.c_str());
+	const UInt8* accent = TheSettingManager->SettingsMain.Menu.AccentColor;	// the menu's accent colour
+	dl->AddText(ImVec2(pos.x + 1.0f, pos.y + 1.0f), IM_COL32(0, 0, 0, 200), message);
+	dl->AddText(pos, IM_COL32(accent[0], accent[1], accent[2], 255), message);
 
 	MenuBackend::EndFrame();
 }
@@ -100,5 +104,8 @@ void GameMenuManager::Render() {
 	if (ActiveWindow == Window::Locations) LocationsWindow::Draw();
 	else MenuUI::Draw();
 	MenuBackend::EndFrame();
+#ifdef NVR_DEV
+	TestRunner::OnUIRendered();	// dev build only
+#endif
 	if (!Enabled) { wasDrawn = false; MenuInput::OnToggled(false); } // closed with Escape
 }

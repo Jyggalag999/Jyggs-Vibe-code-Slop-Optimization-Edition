@@ -19,6 +19,8 @@ float4 TESR_SunPosition : register(c14);
 float4 TESR_SunsetColor : register(c15);
 float4 TESR_HDRBloomData : register(c16);
 float4 TESR_SunDiskColor : register(c17);
+float4 TESR_SunDiskTint : register(c18);  // xyz: the weather's Sun Color, w: 1 = the disk is tinted with this colour (SunDiskWeatherColor or SunDiskForce)
+float4 TESR_CloudsHide : register(c23);  // x: 1 = NVR's volumetric clouds replace these layers (VolumetricClouds.cpp, set per draw by SetShadersHook)
 
 
 // Registers:
@@ -58,6 +60,7 @@ struct SunValues {
     float sunHeight;
     float sunInfluence;
     float3 sunColor;
+    float3 sunDiskColor;
     float3 sunDir;
     float isDayTime;
 };
@@ -107,8 +110,14 @@ float4 ShadeSun(SunValues Sun, float4 texColor, float4 vertexColor){
 
     if (isSun){
         float isSunset = smoothstep(0.3, 0.0, Sun.sunHeight);
-        texColor.rgb += isSunset * Sun.sunColor;
-        texColor.rgb += Sun.sunColor * TESR_SunAmount.w;
+        if (TESR_SunDiskTint.w > 0.5) {
+            // weather-coloured sun disk: the Sun Color (or the forced colour) tints the disk
+            float3 diskTint = lerp(white.rgb, Sun.sunDiskColor, saturate(isSunset + TESR_SunAmount.w));
+            texColor.rgb = diskTint * luma(texColor.rgb);
+        } else {
+            texColor.rgb += isSunset * Sun.sunColor;
+            texColor.rgb += Sun.sunColor * TESR_SunAmount.w;
+        }
         texColor.a *= Sun.isDayTime; // force alpha 1 for sun disk in the daytime
     }else{
         texColor.rgb *= vertexColor.rgb * Params.y * lerp(TESR_SunAmount.w, 1, isMoon); // vertex color (animated by the engine)
@@ -177,6 +186,7 @@ VS_OUTPUT main(VS_INPUT IN) {
     Sun.athmosphere = pows(1 - verticality, 8) * TESR_SkyData.x;
     Sun.sunInfluence = pows(Sun.sunDir, SUNINFLUENCE);
     Sun.isDayTime = smoothstep(0, 0.5, TESR_SunAmount.x);
+    Sun.sunDiskColor = linearize(TESR_SunDiskTint.rgb);
     Sun.sunColor = GetSunColor(Sun.sunHeight, TESR_SkyData.x, TESR_SunAmount.x, TESR_SunColor.rgb, TESR_SunsetColor.rgb);
 
     float cloudsPower = Params.x;
@@ -191,6 +201,8 @@ VS_OUTPUT main(VS_INPUT IN) {
         OUT.color_0 = ShadeSun(Sun, finalColor, color);
         return OUT;
     } else {
+        // the volumetric clouds draw the clouds: the layer adds nothing (blended by its alpha)
+        if (TESR_CloudsHide.x > 0.5) { OUT.color_0 = float4(0.0, 0.0, 0.0, 0.0); return OUT; }
         float3 skyColor = GetSkyColor(verticality, Sun.athmosphere, Sun.sunHeight, Sun.sunInfluence, TESR_SkyData.z, TESR_SkyColor.rgb, TESR_SkyLowColor.rgb, TESR_HorizonColor.rgb, Sun.sunColor);
         OUT.color_0 = ShadeClouds(finalColor, color, skyColor, Sun, eyeDir);
         return OUT;

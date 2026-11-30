@@ -59,6 +59,11 @@ namespace Occlusion {
 	void Install(const Occ::Config& config);
 	// Settings changed (menu, toml reload): every field but `enabled` and `devTools` takes effect at once.
 	void Reload(const Occ::Config& config);
+	void SetCulling(bool on);   // test runner (dev builds): hiding on/off, as the hotkey
 	State GetState();
 	const char* StatusText();
 }
+
+// Set by the GPU profiler: times a named span on the GPU (no-ops when its world breakdown is off).
+extern void (*GpuItemBegin)(void* device, const char* name);
+extern void (*GpuItemEnd)(void* device);

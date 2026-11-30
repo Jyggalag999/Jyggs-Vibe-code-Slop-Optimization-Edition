@@ -25,6 +25,8 @@ DebugVar2 = 0.0         # Custom variable used when developing shaders.
 DebugVar3 = 0.0         # Custom variable used when developing shaders.
 DebugVar4 = 0.0         # Custom variable used when developing shaders.
 TraceShaders = 25       # Keyboard shortcut to print used shaders list to the log.
+ForceRainy = 0          # Developer build only (needs the NVR_DEV build, ignored otherwise): 1 = treat the weather as rainy (Rain/WetWorld run) whatever the weather type is. Test use only.
+TestScript = ""         # Developer build only (needs the NVR_DEV build, ignored otherwise): test script in Data\NVR_Tests to run once, 5 s after a save loads. Empty = off.
 
 [_Main.FlyCam.Main]
 Enabled = true
@@ -56,6 +58,9 @@ ReplaceIntro = false        # Controls rendering of the main menu custom video.
 ScreenshotKey = 87          # Keycode for custom screenshot hotkey (removes HUD and saves as jpg).
 HDRScreenshot = false       # Save screenshots in fbx (use with DXVK HDR)
 
+[_Main.Main.Compat]
+OriginalBehaviour = false  # true = stock NVR behaviour: every feature we added (the New features switches and the performance items) is forced off, whatever its own setting says. Restart to be safe.
+
 [_Main.Main.Performance]
 FrameChain = true           # Same picture, faster: effects hand the image to the next effect without copying the whole frame after every pass. false = the original copies.
 ChainUsesGameTexture = true # Same picture: the game's own HDR image is one of the two buffers the effects alternate between (saves a full-frame copy). false = two separate buffers.
@@ -66,21 +71,26 @@ MergedPointShadows = true   # Same picture up to rounding: the shadows of all tw
 CubeMapFaceCulling = true   # Same picture: when drawing a lamp's shadow map, objects that cannot reach a side of it are skipped for that side.
 SkipUnusedCubeMap = true    # Same picture: the 12th lamp's shadow map is never used by the shaders, so it is not drawn.
 CubeMapCameraCulling = true # Same picture: a side of a lamp's shadow map that no pixel on screen can read this frame (it faces away from the view) is not drawn.
+StaggeredSunShadows = false # CHANGES THE PICTURE (default off, live). Middle sun-shadow cascade redrawn 1 frame in 4, far cascade 1 in 8 (needs MSAA shadow atlas; LOD cascade unchanged). Distant shadows can lag or pop, moving characters in the middle cascade can flicker.
+SkipRedundantConstants = false # Same picture (default off, live). Shader-constant uploads that set exactly what the graphics device already holds are skipped (the game sends many repeats). Saves CPU in busy interiors, nothing where the GPU is the limit. A CONSTANT FILTER line in the log (with the profiler on) shows how many were skipped. Turn off if anything ever renders wrong.
 PartialShadowAtlasUpdate = true # Same picture: on frames where the far (LOD) sun shadow cascade is not redrawn (LimitFrequency), only the other three cascades are resolved and blurred; the LOD one already holds its blurred result from the last update.
-BatchScriptSettings = true  # Same picture: scripts that set many NVR values on a cell change (Cartographer.esp) cost one settings rebuild per frame instead of one per value. false = the 4.4.1 behavior (rebuild on every call).
+BatchScriptSettings = true  # Same picture: scripts that set many NVR values on a cell change (Cartographer.esp) cost one settings rebuild per frame instead of one per value. false = the original behavior (rebuild on every call).
 SharedShadowWalk = true     # Same picture: the sun shadow cascades share one pass over the cells' objects (their scene-graph nodes and form checks) instead of each redoing it. false = the original path.
-PerformancePreset = true    # ON (default) = trades small picture losses for FPS (smaller/shorter sun and lamp shadows, see [_Preset.Performance.*] below). Your own values are not touched: turn it off for the full 4.4.1 picture and they are back. Overridden rows are greyed out in the menu.
-SkipEmptyLayers = true      # Same picture (identical up to rounding): terrain layers whose blend weight is exactly 0 skip their texture lookups. Port of Vegas Shaders (adeesababa).
-IsoHeightTaps = true        # Picture: parallax height lookups on terrain use one isotropic footprint instead of the real gradients (fewer taps; a little more flicker below the frame). On by default. Port of Vegas Shaders (adeesababa).
-ParallaxLite = true         # Picture: cheaper parallax on terrain and objects (fewer steps, a secant step instead of the contact refinement, two shadow taps instead of four, a smoother fade-out). On by default. Port of Vegas Shaders (adeesababa).
-HiddenObjectCulling = true  # Picture: the extra lamp-only passes of objects that drew 0 pixels a few frames ago are skipped (they can show up a few frames late when turning a corner). Fewer draw calls in lamp-lit interiors; adds little when [_Main.Main.Occlusion] is on. Needs a restart to switch on. Port of Vegas Shaders (adeesababa).
+PerformancePreset = true    # ON (default) = trades small picture losses for FPS (smaller/shorter sun and lamp shadows, see [_Preset.Performance.*] below). Your own values are not touched: turn it off for the full stock picture and they are back. Overridden rows are greyed out in the menu.
+SkipEmptyLayers = true      # Same picture (identical up to rounding): terrain layers whose blend weight is exactly 0 skip their texture lookups.
+IsoHeightTaps = true        # Picture: parallax height lookups on terrain use one isotropic footprint instead of the real gradients (fewer taps; a little more flicker below the frame). On by default.
+ParallaxLite = true         # Picture: cheaper parallax on terrain and objects (fewer steps, a secant step instead of the contact refinement, two shadow taps instead of four, a smoother fade-out). On by default.
+BatchBoneUploads = true     # Same picture: skinned meshes (NPCs, creatures, arms) upload their bone matrices to the GPU in one call per mesh part instead of one per bone. Fewer device calls in crowds. Needs a restart to switch on; after that the setting can be flipped live for A/B tests.
+PortalLightPriority = false # Picture: in interiors with a room/portal graph, shadow-casting lamp slots go to lamps in the rooms you can see (or at a doorway into them), not to lamps behind walls. Fewer lamp shadow cubemaps where hidden lamps used to take slots. Which lamps cast shadows changes, so it is off until you have looked at it. Cells without rooms are unchanged.
+PortalCullUnshadowed = false # Only with PortalLightPriority: lamps behind walls also stay out of the unshadowed tracked lights.
+HiddenObjectCulling = true  # Picture: the extra lamp-only passes of objects that drew 0 pixels a few frames ago are skipped (they can show up a few frames late when turning a corner). Fewer draw calls in lamp-lit interiors; adds little when [_Main.Main.Occlusion] is on. Needs a restart to switch on.
 HiddenObjectCullingMaxAge = 4 # Oldest occlusion answer, in frames (1-7), that may still count for HiddenObjectCulling.
 DedicatedGodRays = true     # Same picture: god rays work in their own half-resolution buffers (the resolution they always used) instead of a corner of full-size ones, without the copies. false = the original path.
 
 [_Main.Main.Occlusion]
-Enabled = true              # Built-in occlusion culling (port of Conor's Occlusion Culling plugin, mrfury97, GPL-3.0). Big objects, land, grass, trees, NPCs and doors that the graphics card proves are fully covered by what is already drawn are not drawn in the main view: fewer draw calls. Shadows, reflections and the HUD maps are never touched. Needs a restart. Skipped (and logged) when the standalone OcclusionCulling.dll is loaded.
+Enabled = true              # Built-in occlusion culling. Big objects, land, grass, trees, NPCs and doors that the graphics card proves are fully covered by what is already drawn are not drawn in the main view: fewer draw calls. Shadows, reflections and the HUD maps are never touched. Needs a restart. Skipped (and logged) when the standalone OcclusionCulling.dll is loaded.
 Culling = true              # Start with hiding on (false = measuring only). ToggleKey switches it while you play.
-ToggleKey = 210             # On/off key while playing, DirectInput scancode: 210 = Insert, 199 = Home, 207 = End (our menu key), 211 = Delete (our Locations key), 0 = none. A message in the corner says ON or OFF.
+ToggleKey = 210             # Only with DevTools: on/off key while playing, DirectInput scancode: 210 = Insert, 199 = Home, 207 = End (our menu key), 211 = Delete (our Locations key), 0 = none. A message in the corner says ON or OFF.
 AnimThrottle = false        # Picture/behaviour: NPCs the main view does not draw (behind cover or outside the view, 512+ units away) update their bone positions every 2nd frame (AnimInterval). Animations, AI and movement still run every frame; their shadows can lag a frame. Off here (the original plugin has it on).
 ParticleThrottle = false    # Behaviour: particle systems (fire, smoke, steam) on objects behind cover or outside the view, 512+ units away, are stepped every 3rd frame (ParticleInterval); the skipped time is caught up. Off here (the original plugin has it on).
 MaxQueriesPerFrame = 500    # Occlusion tests issued per frame at most. More = hides faster, a little more GPU work.
@@ -129,14 +139,28 @@ RemoveUnderwater = false    # Disables fog underwater. Not compatible with custo
 [_Main.Main.Locations]
 Enabled = false         # Built-in Cartographer (off by default; turn on if you use Cartographer INIs without Cartographer.esp): picks NVR / lighting / fog / game settings presets for the current cell or worldspace from Data\Config\Cartographer. Stays off when Cartographer.esp is loaded.
 BlendSeconds = 0.0      # Seconds to blend numeric values when presets change without a load (menu edits, reload). 0 = instant. Loads always switch instantly.
+BlendHz = 10.0          # How often a blend writes NVR values per second (each write rebuilds all settings once). 0 = every frame. When a blend ends, the log says how many rebuilds it cost and their ms.
 DebugLog = true         # Log what Locations picks and applies.
 PresetEditor = true     # Show the Presets page in the menu: create, edit, save and delete the Cartographer preset INIs, see where each is used and go to those locations.
+
+[_Main.Main.WeatherPresets]
+Enabled = false              # Weather layer on top of Locations (needs Locations Enabled): in exteriors the NVR preset Weather_<weather editor ID> (NVRPresets folder) is added after the location presets, so it wins. Save one from a weather page with "Save NVR preset for this weather". Interiors have no weather and skip it.
+FollowGameTransition = true  # Blend with the sky's own weather transition (follows mods that change its speed). False = blend over BlendSeconds.
+BlendSeconds = 10.0          # Blend time when FollowGameTransition is false or the game changes the weather without a transition. 0 = instant. Write rate is Locations BlendHz. Bools and whole numbers switch at the start of the blend (turning an effect on can hitch once).
+TimeSlots = false            # NVR values also follow the time of day: presets Weather_<id>_<slot> (Dawn, Day, Dusk, Night, plus Midday/LateNight if set) blend from one slot's center to the next. A weather with no slot presets looks the same as with this off. Save slot presets from the weather page (slot picker).
+DawnStart = -1.0             # Hour the Dawn slot starts. -1 = the climate's sunrise begin.
+DayStart = -1.0              # Hour the Day slot starts. -1 = the climate's sunrise end.
+MiddayStart = -1.0           # Hour the optional Midday slot starts. -1 = no Midday slot.
+DuskStart = -1.0             # Hour the Dusk slot starts. -1 = the climate's sunset begin.
+NightStart = -1.0            # Hour the Night slot starts. -1 = the climate's sunset end.
+LateNightStart = -1.0        # Hour the optional LateNight slot starts (e.g. 1.0). -1 = no LateNight slot.
 
 [_Main.Main.Profiler]
 Enabled = false         # Log how much GPU time each effect and shadow map pass costs, sorted by cost, to NewVegasReloaded.log.
 IntervalSeconds = 10.0  # Seconds between two profiler reports.
 AutoBenchmark = false   # Tooling: flips the Performance preset off/on every AutoBenchmarkSeconds, tags each report [preset ON/OFF] and appends a row per window to NewVegasReloaded.benchmark.csv. Your toml is not changed; turning this off restores your own PerformancePreset value. Needs Enabled = true.
 AutoBenchmarkSeconds = 20.0  # Length of each measured window (a 3 s settling period after every flip is discarded).
+WorldBreakdown = false   # Tooling: add a per-category GPU breakdown of the world render (Terrain, Objects, Parallax, Skin, Grass, Water, Sky, Lamp passes, Other) to each report. Costs a few GPU timestamps per frame; off = no queries. Needs Enabled = true.
 CellChangeTiming = false # After every change of cell or worldspace, measure the next 300 frames (frame times, script setting calls, settings reloads, shader switches, Locations apply) and log one [CellChange] line.
 StartupLog = false      # Debug: log each startup step ([Startup] lines, with timestamps) plus Windows/game/d3d9 (DXVK) versions and every loaded plugin DLL. Turn on when the game will not reach the main menu and send NewVegasReloaded.log.
 
@@ -218,18 +242,27 @@ Blending = 0.04                         # Blending between the base and bloom. L
 Strength = 1.0                          # Scales the bloom. Works for NVR and vanilla.
 Passes = 8                              # Passes to apply, 2-8.
 PassBlending = 0.0                      # 0: Use additive blending, 0-1: Linear blending coefficient.
+Spread = 0.0                            # UNOFFICIAL: 0 = as before. Higher = bigger, wider glows (each wider blur level counts 1 + Spread times as much as the one before; try 0.3-1); below 0 = tighter. Only with PassBlending 0.
+GlowBoost = 0.0                         # UNOFFICIAL: 0 = as before. Extra glow from bright lights (neon, lamps, fire): they count up to 1 + GlowBoost times as much as the rest of the image (try 2-6).
+GlowLightLevel = 1.5                    # UNOFFICIAL, all times of day: what gets GlowBoost: brighter than this many times a white surface lit by the scene's own light. Lower = more things glow (1-3).
+LinearLight = false                     # UNOFFICIAL, all times of day: blur the light the way a lens spreads it: bright lights on a dark background keep more glow. Off = as before.
+AntiFlicker = false                     # UNOFFICIAL, all times of day: steadier glow where tiny bright highlights flicker (small glints count less). Off = as before.
 
 [_Shaders.Bloom.Night]
 Blending = 0.04                         # Blending between the base and bloom. Low values are preferable. Works for NVR and vanilla.
 Strength = 1.0                          # Scales the bloom. Works for NVR and vanilla.
 Passes = 8                              # Passes to apply, 2-8.
 PassBlending = 0.0                      # 0: Use additive blending, 0-1: Linear blending coefficient.
+Spread = 0.0                            # UNOFFICIAL: 0 = as before. Higher = bigger, wider glows (each wider blur level counts 1 + Spread times as much as the one before; try 0.3-1); below 0 = tighter. Only with PassBlending 0.
+GlowBoost = 0.0                         # UNOFFICIAL: 0 = as before. Extra glow from bright lights (neon, lamps, fire): they count up to 1 + GlowBoost times as much as the rest of the image (try 2-6).
 
 [_Shaders.Bloom.Interiors]
 Blending = 0.04                         # Blending between the base and bloom. Low values are preferable. Works for NVR and vanilla.
 Strength = 1.0                          # Scales the bloom. Works for NVR and vanilla.
 Passes = 8                              # Passes to apply, 2-8.
 PassBlending = 0.0                      # 0: Use additive blending, 0-1: Linear blending coefficient.
+Spread = 0.0                            # UNOFFICIAL: 0 = as before. Higher = bigger, wider glows (each wider blur level counts 1 + Spread times as much as the one before; try 0.3-1); below 0 = tighter. Only with PassBlending 0.
+GlowBoost = 0.0                         # UNOFFICIAL: 0 = as before. Extra glow from bright lights (neon, lamps, fire): they count up to 1 + GlowBoost times as much as the rest of the image (try 2-6).
 
 [_Shaders.Bloom.Status]
 Enabled = true                          # Replace the vanilla bloom. Requires tonemapping shader to be applied. Also impacts Dirt Lens and Rain shaders
@@ -382,6 +415,122 @@ MaxDistance = 0
 [_Shaders.Grass.Status]
 Enabled = false                       # Not currently used. Replaces grass shaders and game options.  
 
+[_Shaders.AmbientLight.Main]
+Radius = 250.0                      # How far the occlusion reaches, in world units.
+OcclusionStrength = 2.5             # [0-4] How dark creases, corners and the ground under things get.
+DrawDistance = 6000.0               # Distance from the camera where the effect has faded out.
+DarkestOcclusion = 0.25             # [0-1] The darkest the occlusion may make a pixel.
+BrightnessFade = 0.7                # Bright surfaces keep their light: the occlusion fades out above this brightness.
+BlurRadius = 1.0                    # [0.5-4] Smoothing of the grain, in half-resolution pixels per step.
+NormalSmoothing = 36                # [0-64] Smooths the surface directions the occlusion reads (taps; 0 = off).
+NormalSmoothingWorld = 0.0          # [0-64] Optional: smoothing reach in world units.
+HorizonBias = 0.0                   # [0-45] Degrees a neighbouring surface must rise before it occludes.
+NoEdgeOutline = true                # No thin light outline round things.
+Temporal = true                     # Keeps the occlusion from frame to frame (follows the camera) to hide grain.
+DebugView = 0                       # 0 off, 1 the occlusion alone, 3 normals, 4 depth, 11 edge mask.
+
+[_Shaders.AmbientLight.Status]
+Enabled = false                     # Ambient light: half-resolution occlusion (GTAO) that replaces Ambient Occlusion while on.
+
+[_Shaders.VolumetricLight.Main]
+Strength = 0.3                       # [0-3] By day: how much sunlight the lit air adds (sun shafts).
+Darken = 0.4                         # [0-1] By day: how much the shaded air dims what is behind it.
+Density = 0.02                       # [0-2] By day: how thick the air is, per 1000 game units. Higher gives stronger, hazier shafts over a shorter reach.
+MaxDistance = 5000.0                 # [500-15000] By day: how far from the eye the shafts are worked out (game units).
+Steps = 16                           # [4-48] Shadow samples per pixel along the view (at half resolution). Fewer is cheaper but coarser.
+Temporal = 0.9                       # [0-0.95] How much of last frame's light each frame keeps (hides the sampling grain).
+BlurRadius = 4.0                     # [0-8] How wide the edge-aware smoothing is, in half-resolution pixels each way.
+Anisotropy = 0.5                     # [0-0.9] By day: forward scattering: higher concentrates the light around the sun.
+RainStrength = 0.5                   # [0-1] Share of the strength in rain.
+
+[_Shaders.VolumetricLight.Night]
+Strength = 0.09                      # [0-3] By moonlight: how much light the lit air adds.
+Darken = 0.12                        # [0-1] By night: how much the shaded air dims what is behind it.
+Density = 0.02                       # [0-2] By night: how thick the air is, per 1000 game units.
+MaxDistance = 5000.0                 # [500-15000] By night: how far from the eye the shafts are worked out (game units).
+Anisotropy = 0.5                     # [0-0.9] By night: forward scattering, how much the light gathers round the moon.
+
+[_Shaders.VolumetricLight.Status]
+Enabled = false                      # Volumetric light: sun shafts through the air, shaded by the sun's shadow maps. Outdoors only, needs exterior sun shadows on. Does not replace God Rays.
+
+[_Shaders.HeatHaze.Main]
+Strength = 2.5                         # [0.0-8.0] How far the haze displaces the image at its hottest, in pixels (at 1080p). It follows the heat: zero at night, building from sunrise to PeakHour, fading to zero by sunset; full in clear weather, CloudyScale of it when cloudy, none in rain or snow or while the ground is still wet.
+StartDistance = 1500.0                 # [0-20000] No haze nearer than this (game units), so nearby things never waver.
+FullDistance = 12000.0                 # [1000-60000] Full haze from this distance on.
+HorizonBand = 0.25                     # [0.05-1.0] How far above and below the horizon the haze reaches (the sine of the view angle): it lives along the horizon, where the line of sight runs longest through hot air.
+NoiseScale = 40.0                      # [5-200] Ripple size: higher makes finer, busier ripples.
+Speed = 0.6                            # [0.0-3.0] How fast the ripples rise.
+PeakHour = 14.5                        # [10.0-17.0] The hottest hour of the day, when the haze is strongest.
+CloudyScale = 0.35                     # [0.0-1.0] Heat in cloudy weather, as a share of a clear day's.
+
+[_Shaders.HeatHaze.Status]
+Enabled = false                        # Heat haze: distant ground shimmers in the hot air near the horizon, strongest on clear afternoons, gone at night and in rain or snow.
+
+[_Shaders.TAA.Main]
+HistoryWeight = 0.9                    # [0.5-0.97] How much of each frame is last frame's result carried forward (0.9 averages roughly the last ten frames). Higher is smoother but moving NPCs (only camera motion is tracked) linger longer; lower responds faster and stabilises less.
+ClipGamma = 1.0                        # [0.5-2.5] How far last frame's colour may stray from the 3x3 neighbourhood now before it is pulled back (standard deviations). The main defence against ghosting: lower = fewer trails but more flicker, higher = steadier but moving objects leave trails.
+WeaponTAA = 1.0                        # [0.0-1.0] How much TAA applies to the first-person weapon and hands (a scale on HistoryWeight for those pixels). The weapon is not jittered, so this only steadies it. 0 leaves the weapon exactly as rendered.
+Jitter = true                          # Shift the world render by a different fraction of a pixel each frame (8-frame Halton pattern) so a still image is anti-aliased too, not just edges in motion. Only the world scene is jittered; shadow maps, the weapon and every NVR effect see the steady camera. Off gives stabilisation in motion only.
+Sharpness = 0.5                        # [0.0-1.0] Sharpening of TAA's output, clamped to each pixel's neighbours (no halos). Only the picture is sharpened, never the history. 0 off. With this on, leave the separate Sharpening effect off.
+MipBias = -0.5                         # [-1.5-0.0] Texture mip bias while the jittered world draws: sharper mips, the detail averaging would otherwise soften. Needs Jitter. 0 off; below -1 textures start to crawl.
+
+[_Shaders.TAA.Status]
+Enabled = false                        # Temporal anti-aliasing (native D3D9 path; no FSR, DLSS or upscaling): blends each frame with the last, reprojected for camera motion, with sub-pixel jitter. Dithered shapes (terrain blending, LOD fades) are smoothed by it.
+
+[_Shaders.Sandstorm.Main]
+Keyword = "sandstorm,duststorm"      # A weather whose editor ID holds one of these words (separated by commas), in any case (vanilla HVDustStorm holds "duststorm"), counts as a sandstorm.
+Visibility = 2200.0                  # [200-30000] How far one sees through the full storm, in game units (a cell is 4096).
+HeightFalloff = 2500.0               # [200-50000] The dust thins with height above the camera over about this many units.
+Billowing = 0.7                      # [0-1] How much the dust gathers into rolling clouds: 0 an even haze, 1 thick clouds with clearer gaps.
+NoiseScale = 900.0                   # [100-10000] Size of the dust clouds, in game units.
+WindSpeed = 2000.0                   # [0-5000] The dust's speed at the weather's full wind, in units per second.
+MinWindSpeed = 700.0                 # [0-5000] The dust's speed when the weather has no wind.
+StreakStrength = 1.0                 # [0-4] Thin streaks of sand blown past the camera. 0 off.
+DustColorR = 0.86                    # [0-1] The dust's colour (red), lit by the weather's fog colour, its ambient light and the sun.
+DustColorG = 0.68                    # [0-1] The dust's colour (green).
+DustColorB = 0.48                    # [0-1] The dust's colour (blue).
+SunScattering = 1.5                  # [0-10] How much brighter the dust glows looking toward the sun.
+Brightness = 1.0                     # [0-10] Overall light on the dust.
+FadeSpeed = 0.25                     # [0.01-10] How fast the storm builds and settles, as a share per second.
+LightScattering = 1.0                # [0-20] How strongly lamps, fires and signs glow through the dust.
+EmissiveThreshold = 3.0              # [0-50] Glowing effects drawn without depth show through the dust above this brightness.
+EmissiveDistance = 400.0             # [0-5000] How much dust, in game units, such a glowing pixel is still seen through.
+ForceStorm = 0                       # [0-1] Debugging: 1 shows the full storm outdoors in any weather.
+Steps = 12                           # [4-12] How many steps the dust is marched in near you (the main cost). Fewer is faster and grainier.
+Octaves = 3                          # [1-3] Detail layers in the dust clouds. Fewer is faster and smoother.
+SoftEdges = 1                        # [0-1] 1 blends the dust at the edges of hair, foliage and fences over a few pixels (9 depth reads per pixel).
+FineShelter = 1                      # [0-1] 1 tests 8 points upwind for each sand streak (walls and rocks stop them); 0 tests 4.
+FixedTime = -1.0                     # [-1-3600] Testing: 0 or more holds the dust still at that many seconds of its clock; -1 lets it blow.
+
+[_Shaders.Sandstorm.Status]
+Enabled = false                      # Sandstorm: while the weather is a sandstorm (its editor ID holds Keyword), wind-driven dust fills the air. Needs exterior sun shadows for the shelter test.
+
+[_Shaders.Lightning.Main]
+Quality = 1                          # [0-1] Detail of the bolt and its light. 0: fewer segments and branches, 8 light points. 1: full (more branches, 16 light points).
+Rate = 1.0                           # [0-10] Multiplies how often strikes come (a storm level 2 gives about 5 a minute, level 3 about 12, level 1 about 1.5).
+Brightness = 1.0                     # [0-10] Brightness of the bolt, the flash and the sky glow.
+LightStrength = 1.0                  # [0-10] How strongly a strike lights the ground, walls and people around it.
+MinDistance = 2000.0                 # [1500-20000] The nearest a strike lands, in metres (strikes are always distant).
+MaxDistance = 10000.0                # [100-40000] The farthest a strike lands, in metres (far ones are more common than near ones).
+ThunderVolume = 1.0                  # [0-2] Volume of the thunder (it follows the game's sound volumes too). Needs the files in Data\Sound\fx\NVR\Thunder.
+YieldToWeatherMods = 0               # [0-1] 1: no strikes of ours while the weather brings its own lightning (a thunder sound and a lightning frequency, as Nevada Skies weathers do), the engine's flash is left alone. 0: ours run in every storm and the engine's flash is switched off so nothing flashes twice.
+StormOverride = -1                   # [-1-3] Testing: 0-3 runs the random strikes at that storminess in any weather (1 rare and far, 2 normal, 3 heavy). -1 follows the weather and the cloud look.
+MaxBoltAngle = 24.0                  # [5-80] How high above the horizon the top of a bolt reaches, in degrees (lower = smaller bolts, the top fades into the cloud).
+ForceDistance = 4000.0               # [50-40000] Testing: how far ahead (metres) ForceStrike strikes.
+ForceStrike = ""                     # Testing: a kind (single, forked, branched, multistroke, blue, positive, cloudtocloud, spider, sheet, heat) or "random": one strike straight ahead at ForceDistance, then this is cleared.
+HoldStroke = 0.0                    # [0-10] Testing: seconds the first return stroke stands still at its peak, so a screenshot catches the flash. 0 off.
+HaloPx = 28.0                        # [4-200] Testing: the bolt's halo width in screen pixels (any distance).
+HaloGain = 10.0                      # [0-100] Testing: strength of the bolt halo.
+NightFlashCap = 0.55                 # [0-1] How much of the strike's light and sky flash is left in the dark (the eye adaptation boosts the night picture, so a full flash blows out). 1 = no cap.
+ExposureFreeze = 1                   # [0-1] 1 holds the eye adaptation (auto exposure) while a strike is bright, so the picture does not dim after the flash.
+InCloud = 1                          # [0-1] 1: strikes (also forced ones) only start where the cloud look has cover; the bolt hangs from inside the cloud layer. 0: anywhere.
+ForceStorm = 0.0                    # [0-600] Testing: seconds between strikes straight ahead of the camera, with the storm cloud look forced (StormLook). 0 off.
+StormLook = "overcast_low"          # Testing: the cloud look ForceStorm shows.
+StormKind = "random"                # Testing: the kind ForceStorm strikes (a kind name or "random").
+
+[_Shaders.Lightning.Status]
+Enabled = false                      # Lightning: our own strikes (ten kinds of bolt, the light they throw on the scene, thunder after the sound delay). Storm cloud looks and rainy weathers bring them. Outdoors only.
+
 [_Shaders.GodRays.Main]
 DayMultiplier = 1.0                   # Strength of godrays during the day.
 LightShaftPasses = 8                  # Not used.
@@ -406,7 +555,8 @@ Enabled = true                        # Screenspace godrays/volumetric rays.
 
 
 [_Shaders.Tonemapping.Main]
-TonemappingMode = 2                   # Tonemapping Algorithm -  0:None (vanilla - DXVK HDR), 1:VTLottes (default), 2:NVRLottes, 3:Reinhard, 4:Reinhard Jodie, 5:ACES Filmic, 6:ACES Fitted, 7:Uncharted 2, 8:Uchimura (GT), 9:AGX, 10:DICE
+HueSafeClip = false                  # Over-bright colours keep their hue instead of clipping toward white. Pairs well with DICE (mode 10)
+TonemappingMode = 2                   # Tonemapping Algorithm -  0:None (vanilla - DXVK HDR), 1:VTLottes (default), 2:NVRLottes, 3:Reinhard, 4:Reinhard Jodie, 5:ACES Filmic, 6:ACES Fitted, 7:Uncharted 2, 8:Uchimura (GT), 9:AGX, 10:DICE, 11:PBR Neutral (Khronos; keeps texture colours, only rolls off highlights)
 Exposure = 1.5                        # Scales the engine lighting strength/brightness range before tonemap, useful for HDR rendering
 Gamma = 2.2                           # Gamma modifier to be applied after tonemapping, delinearises output. If placed at 1.0, outputs at linear space for HDR (UI unaffected)
 Linearization = 2.2                   # Converts image to corrected linear space before tonemapping. 1.0 is non-linear, if so place Gamma at 1.0 as well
@@ -425,7 +575,8 @@ PointLightMultiplier = 1.0            # Experimental - modifies the strength of 
 
 
 [_Shaders.Tonemapping.Interiors]
-TonemappingMode = 1                   # Tonemapping Algorithm -  0:None (vanilla - DXVK HDR), 1:VTLottes (default), 2:NVRLottes, 3:Reinhard, 4:Reinhard Jodie, 5:ACES Filmic, 6:ACES Fitted, 7:Uncharted 2, 8:Uchimura (GT), 9:AGX, 10:DICE
+HueSafeClip = false                  # Over-bright colours keep their hue instead of clipping toward white. Pairs well with DICE (mode 10)
+TonemappingMode = 1                   # Tonemapping Algorithm -  0:None (vanilla - DXVK HDR), 1:VTLottes (default), 2:NVRLottes, 3:Reinhard, 4:Reinhard Jodie, 5:ACES Filmic, 6:ACES Fitted, 7:Uncharted 2, 8:Uchimura (GT), 9:AGX, 10:DICE, 11:PBR Neutral (Khronos; keeps texture colours, only rolls off highlights)
 Exposure = 1.3                        # Scales the engine lighting strength/brightness range before tonemap, useful for HDR rendering
 Gamma = 2.2                           # Gamma modifier to be applied after tonemapping, delinearises output. If placed at 1.0, outputs at linear space for HDR (UI unaffected)
 Linearization = 2.2                   # Converts image to corrected linear space before tonemapping. 1.0 is non-linear, if so place Gamma at 1.0 as well
@@ -541,6 +692,31 @@ VignetteMultiplier = 1.0
 [_Shaders.LowHF.Status]
 Enabled = false                       # Screen and sound effects when the player health is low.
 
+[_Shaders.Lut.Main]
+File = "neutral_32.dds"               # LUT file in Data\Textures\Effects\LUT (a 3-D volume DDS, e.g. 32x32x32, or a strip image N*N wide and N high, e.g. a 1024x32 .png). neutral_32.dds changes nothing. Can be set per location, weather or time slot in an NVR preset ([Shaders.Lut.Main] File=...).
+Strength = 1.0                        # [0.0-1.0] How much of the graded color is used. Blends with presets.
+NightFile = ""                        # Optional LUT for night (same formats as File). "" = File is used at night too. Exteriors blend File (day) and NightFile by the time of day. Other presets: NightLUT is read when this key is absent.
+InteriorFile = ""                     # Optional LUT for interiors. "" = File is used there too. Other presets: InteriorLUT is read when this key is absent.
+HDRCompat = false                     # Bright pixels are scaled down by their largest channel before the lookup and scaled back after, so an SDR LUT doesn't clip highlights. Alternate name, same meaning.
+FadeSeconds = 2.0                     # [0.0-30.0] Crossfade time when File changes (e.g. a weather preset with another LUT). 0 = switch instantly.
+
+[_Shaders.Lut.Grade]
+Exposure = 0.0                        # [-2.0-2.0] In-game grade on top of File, in stops. All Grade values blend through presets per location/weather/time. "Bake" on the Lut page saves File + grade as a new LUT file.
+Temperature = 0.0                     # [-1.0-1.0] Cooler (-) or warmer (+).
+Tint = 0.0                            # [-1.0-1.0] Greener (-) or more magenta (+).
+Contrast = 1.0                        # [0.5-2.0] S-curve around mid gray; 1 = none.
+Saturation = 1.0                      # [0.0-2.0] 1 = none.
+Vibrance = 0.0                        # [-1.0-1.0] Saturation that mostly affects muted colors.
+Fade = 0.0                            # [0.0-0.3] Lifts the black level (washed-out look).
+ShadowHue = 200.0                     # [0.0-360.0] Color added to the shadows (200 = teal).
+ShadowAmount = 0.0                    # [0.0-1.0] How much of ShadowHue.
+HighlightHue = 35.0                   # [0.0-360.0] Color added to the highlights (35 = orange).
+HighlightAmount = 0.0                 # [0.0-1.0] How much of HighlightHue.
+SplitBalance = 0.0                    # [-1.0-1.0] Moves the line between shadows and highlights.
+
+[_Shaders.Lut.Status]
+Enabled = false                       # Color grading with a 3-D lookup table, right after Coloring. Off by default.
+
 [_Shaders.MotionBlur.FirstPersonView]
 BlurCutOff = 15.0
 BlurOffsetMax = 24.0
@@ -559,11 +735,18 @@ GaussianWeight = 6.0
 Enabled = false                      # Blur in direction of the camera when turning. 
 
 [_Shaders.PBR.Main]
-Roughness = 1.0                      # Roughness scale.
+Mode = 0                             # PBR look, restart to apply. 0 = original NVR, 1 = ours (no sky tint on ambient, darken-only hemisphere, specular-masked sky reflection, specular AA), 2 = metal look: original NVR shaders with [Shaders.PBR.Metal] MetalOn and [Shaders.PBR.MaterialRules] Enabled forced on (preset key names in those two sections and the weather PBR sections read as they are; preset keys we do not have are ignored: Metal FirstPerson FadeDistance SharpSky CubeReflections DebugView, EnvMaps, Linear, Rmaos, Skylighting*, LampFalloff). Compat OriginalBehaviour forces 0. Mode 1 reads the HemisphereStrength keys as darken-only.
+Roughness = 1.0                     # Roughness scale.
 Metallicness = 0.0                   # Metalicness scale - unused, no metalic maps yet.
 AmbientScale = 1.0                   # Ambient lighting scale.
 LightingScale = 1.0                  # Directional and point light scale.
 Saturation = 1.0                     # Color saturation.
+HemisphereStrength = 0.5              # Ambient sky/ground split: ground gets (1 - this), sky gets (1 + this) of the flat ambient, average unchanged. 0 = flat like vanilla.
+AmbientSpecular = 1.0                 # Scale of the sky/ambient reflection on shiny surfaces. 0 = off.
+DebugView = 0                        # Debug output, 0 = off, 1 = roughness, 2 = specular level (F0), 3 = metallic, 4 = normal, 5 = ambient only, 6 = direct light only.
+LinearLighting = 0                   # 1 = do the PBR math in linear colour (gamma = Tonemapping Linearization), output converted back. Approximate with several light passes. Look changes a lot.
+SpecularLevel = 2.0                  # Dielectric specular level: F0 = 0.04 * specular mask (normal map alpha) * this, at least 0.02.
+GlossInfluence = 1.0                # 0 = roughness from the normal map alpha only (old rule), 1 = from the mesh gloss exponent.
 
 [_Shaders.PBR.Rain]
 Roughness = 1.0                      # Roughness scale.
@@ -571,6 +754,8 @@ Metallicness = 0.0                   # Metalicness scale - unused, no metalic ma
 AmbientScale = 1.0                   # Ambient lighting scale.
 LightingScale = 1.0                  # Directional and point light scale.
 Saturation = 1.0                     # Color saturation.
+HemisphereStrength = 0.5              # Ambient sky/ground split: ground gets (1 - this), sky gets (1 + this) of the flat ambient, average unchanged. 0 = flat like vanilla.
+AmbientSpecular = 1.0                 # Scale of the sky/ambient reflection on shiny surfaces. 0 = off.
 
 [_Shaders.PBR.Night]
 Roughness = 1.0                      # Roughness scale.
@@ -578,6 +763,8 @@ Metallicness = 0.0                   # Metalicness scale - unused, no metalic ma
 AmbientScale = 1.0                   # Ambient lighting scale.
 LightingScale = 1.0                  # Directional and point light scale.
 Saturation = 1.0                     # Color saturation.
+HemisphereStrength = 0.3              # Ambient sky/ground split: ground gets (1 - this), sky gets (1 + this) of the flat ambient, average unchanged. 0 = flat like vanilla.
+AmbientSpecular = 0.25                # Scale of the sky/ambient reflection on shiny surfaces. 0 = off.
 
 [_Shaders.PBR.NightRain]
 Roughness = 1.0                      # Roughness scale.
@@ -585,6 +772,8 @@ Metallicness = 0.0                   # Metalicness scale - unused, no metalic ma
 AmbientScale = 1.0                   # Ambient lighting scale.
 LightingScale = 1.0                  # Directional and point light scale.
 Saturation = 1.0                     # Color saturation.
+HemisphereStrength = 0.3              # Ambient sky/ground split: ground gets (1 - this), sky gets (1 + this) of the flat ambient, average unchanged. 0 = flat like vanilla.
+AmbientSpecular = 0.25                # Scale of the sky/ambient reflection on shiny surfaces. 0 = off.
 
 [_Shaders.PBR.Interiors]
 Roughness = 1.0                      # Roughness scale.
@@ -592,6 +781,23 @@ Metallicness = 0.0                   # Metalicness scale - unused, no metalic ma
 AmbientScale = 1.0                   # Ambient lighting scale.
 LightingScale = 1.0                  # Directional and point light scale.
 Saturation = 1.0                     # Color saturation.
+HemisphereStrength = 0.3              # Ambient sky/ground split: ground gets (1 - this), sky gets (1 + this) of the flat ambient, average unchanged. 0 = flat like vanilla.
+AmbientSpecular = 0.4                 # Scale of the sky/ambient reflection on shiny surfaces. 0 = off.
+
+[_Shaders.PBR.Metal]
+MetalOn = false                      # Metal look: metal is guessed from the texture's colour and highlight mask, so guns and tools stop looking like plastic. Restart to apply (the shaders are compiled with it).
+World = 0.5                          # [0-1] How metal a guessed surface can get on textures no material rule covers (0 = exactly as before).
+GreyMetal = 0.5                      # [0-1] How metal a grey part is where the shininess mask is bare. The painted mask always makes it fully metal.
+ColourStart = 0.25                   # [0-1] Colour saturation from which a part starts to count as painted or plastic instead of metal...
+ColourEnd = 0.55                     # [0-1] ...and from which it never counts as metal.
+Roughness = 0.3                      # [0.05-1] Finish of bare metal: 0.05 mirror, 0.5 satin, 1 rough cast.
+PolishedRoughness = 0.65             # [0.05-1] Finish where the shininess mask is painted fully (edges, worn spots).
+Reflections = 0.6                    # [0-4] Strength of what metal reflects from its surroundings (the sky and the ambient light).
+
+[_Shaders.PBR.MaterialRules]
+Enabled = false                      # Per-texture material classes (guns, glass, wood, rock...) from NewVegasReloaded.dll.materials.txt next to the DLL: which surfaces may look like metal and how rough or polished each kind is. Needs PBR on. Restart to apply.
+DebugView = false                    # Shows each class in its own colour over a dim grey picture; textures without a rule stay grey.
+LogMatches = false                   # Writes each texture's class to the log the first time it is drawn.
 
 [_Shaders.PBR.Status]
 Enabled = false                      # Adds PBR specular formula to object shaders
@@ -609,6 +815,7 @@ Opacity = 1.0                        # Opacity of the drops.
 Refraction = 1.0                     # Distance of the refraction of the screen image by the droplets.
 Speed = 3.0                          # Multiplier for the rain speed.
 VerticalScale = 1.6                  # Multiplier for the length of the drops/streaks.
+HideDrops = 0                        # [0-1] Testing: 1 hides the whole screen rain effect (the drops on the camera), so screenshots of the sky and lightning are clear.
 
 [_Shaders.Precipitations.Status]
 Enabled = true                       # Rain effect that is blocked by objects above and refracts light.
@@ -626,7 +833,8 @@ UsePointShadowsNight = false         # Whether to cast shadows from point lights
 [_Shaders.ShadowsExteriors.SunSmoothing]
 SmoothSun = 1						 # Smooth the sun rotation by interpolating between positions.
 QuantizeSun = 1						 # Quantize the sun rotation by making sure the sun moves in constant size increments, instead of constantly.
-SmoothingFactor = 0.1				 # [0.0-1.0] Lower number means slower smoothing between positions, higher means more instantenous.
+SmoothingTime = 4.0					 # [0.0-60.0] Seconds the smoothed sun takes to catch up with the quantized sun (time-based, same at any FPS). 0 = use SmoothingFactor instead.
+SmoothingFactor = 0.1				 # [0.0-1.0] Old per-frame smoothing, only used when SmoothingTime = 0 (kept for compatibility). Lower = slower, higher = more instantaneous.
 YawStepSize = 1.0					 # [0.0-15.0] Step size for changes in the horizontal rotation of the sun, angle in degrees.
 PitchStepSize = 0.25				 # [0.0-15.0] Step size for changes in the vertical rotation of the sun, angle in degrees.
 MaxJumpAngle = 5.0					 # [5.0-30.0] A maximum angle difference for which smoothing works, if higher the jump is instaneous. Required for time jumps / waiting.
@@ -733,7 +941,7 @@ SpreadLod = false					 # Needs LimitFrequency. Instead of drawing the whole furt
 [_Shaders.ShadowsExteriors.Ortho]
 Resolution = 2						 # Resolution of the texture used to store the ortho map. 0: 128, 1: 256, 2: 512, 3: 1024, 4: 2048
 Distance = 3000                      # Distance to render ortho for. The unit is the same as the game uses for i.e. fog values.
-LimitFrequency = true				 # Limit the update frequency of the ortho map (one per four frames).
+LimitFrequency = 1				 # Update frequency of the ortho map. 0 (or false): every frame. 1 (or true): one frame in four. 2: only when the camera moved 10% of Distance (or every 120 frames); cheapest, the map can be off-centre by up to 10% of Distance while moving.
 
 [_Shaders.ShadowsExteriors.Status]
 Enabled = true                       # Post process sun and pointlights shadows in exteriors.
@@ -785,6 +993,15 @@ SpecularPower = 0.78
 Enabled = false                     # Not currently used. Replaces the skin shader.
 
 
+[_Shaders.Sky.Physical]
+Enabled = false                      # Physical sky: the sky's colour comes from an atmosphere model (blue overhead, pale horizon, sun glow, red/gold sunsets) instead of the weather's painted gradient. Needs the Sky shader. Restart to apply (the shader is compiled with it). Night keeps the game's own sky.
+Brightness = 1.0                     # [0-4] Brightness of the physical sky against the game's sky (1 = same average brightness).
+WeatherTint = 0.35                   # [0-1] How much of the weather's own sky colour is kept (hue only).
+Haze = 1.0                           # [0-10] Amount of haze (dust and mist) in the air: more haze = paler, warmer horizon.
+
+[_Shaders.SkyView.Status]
+Enabled = true                       # Internal: draws the physical sky's table when Sky > Physical is on. Leave on.
+
 [_Shaders.Sky.Main]
 AthmosphereThickness = 2.0          # Determins the height of the athmosphere on the horizon
 SunInfluence = 1.0                  # How wide a side of the athmosphere will the sky lit up.
@@ -792,10 +1009,22 @@ SunStrength = 1.0                   # How strong is the sun brighness when refle
 GlareStrength = 1.0                 # How much influence does the Sun have over Glare, inversed
 StarStrength = 1.0                  # Multiplier for stars brightness
 UseSunDiskColor = false             # Uses the color from the sun disk from the game weather to calculate the sky tint. Otherwise uses the sun lighting
+SunDiskForce = false                # Forces the sun disk colour to SunDiskForceR/G/B whatever the weather says. Only changes the disk (not the sky tint or lighting). Can be set per weather
+SunDiskForceR = 255                 # Forced sun disk colour (Red, 0-255)
+SunDiskForceG = 255                 # Forced sun disk colour (Green, 0-255)
+SunDiskForceB = 255                 # Forced sun disk colour (Blue, 0-255)
+SunDiskWeatherColor = false         # false = NVR's sun disk (sunset colour added to the disk). true = the disk takes the weather's own Sun Color, whatever UseSunDiskColor says
 SunsetR = 0.5                       # Color boost for sunset/sunrise sun color (Red)
 SunsetG = 0.0                       # Color boost for sunset/sunrise sun color (Green)
 SunsetB = 0.03                      # Color boost for sunset/sunrise sun color (Blue)
 StarTwinkle = 1.0                   # Speed of the star twinkling
+TintDayR = 1.0                      # [0-4] Sky tint by day: the sky colour is multiplied by this (1,1,1 = none). Off with OriginalBehaviour.
+TintDayG = 1.0                      # [0-4] Sky tint by day (green)
+TintDayB = 1.0                      # [0-4] Sky tint by day (blue)
+TintNightR = 1.0                    # [0-4] Sky tint by night (red)
+TintNightG = 1.0                    # [0-4] Sky tint by night (green)
+TintNightB = 1.0                    # [0-4] Sky tint by night (blue)
+TintKeepsBrightness = true          # The tint changes the colour only, not the brightness of the sky.
 
 
 [_Shaders.Sky.Clouds]
@@ -806,6 +1035,15 @@ Brightness = 0.9                    # Clouds base brightness
 
 [_Shaders.Sky.Status]
 Enabled = true                      # Replaces the sky and cloud shaders to add more subtle sky shading.
+
+[_Shaders.SkyDither.Main]
+Strength = 1.0                      # [0.0-4.0] Sky dither: breaks up the bands in the sky's smooth gradients with a faint, ever-changing noise just before the picture goes to the screen. In steps of the screen's 256 brightness levels: 1 hides the banding.
+AtToneMap = true                    # Also adds the noise inside the game's tonemap shader, where the HDR picture is rounded to 8 bits (the bands are made there). Invisible on textured surfaces.
+SkyOnly = true                      # Only where the sky shows. false = the whole picture.
+Pattern = 0                         # 0 = a new noise pattern every frame. 1 = one fixed pattern (a still camera gives a still picture).
+
+[_Shaders.SkyDither.Status]
+Enabled = false                     # Sky dither: hides banding in the sky gradients. Very cheap. Off by default; off with Compat.OriginalBehaviour.
 
 [_Shaders.Snow.Main]
 Flakes = 0.5
@@ -887,6 +1125,27 @@ HighQuality = true                  # Turn on high quality. Double the number of
 MaxDistance = 2048                  # Controls the maximum distance for the parallax and shadow effects.
 Height = 0.1						# Controls the height. Changing can break the visuals, especially with low max steps.
 ShadowsIntensity = 2.0              # Intensity of self shadowing.
+ShadowsAtNight = true               # false = no parallax self-shadow march while it is dark (about 1 ms cheaper at night). true = shadows day and night, as before. Ignored when Compat.OriginalBehaviour = true.
+
+[_Shaders.Terrain.Variation]
+Enabled = false                     # Less repeating ground: each of the first Layers ground textures is read twice at shifted, randomised spots and blended (slightly softer contrast). Needs a restart. Ignored when Compat.OriginalBehaviour = true.
+Layers = 2                          # [1-7] How many of a ground patch's textures (the first ones) get the variation. Needs a restart. Each one doubles that texture's reads.
+Scale = 1.0                         # Random cells per texture repeat. Lower: bigger patches; higher: changes more often but blends more.
+HeightInfluence = 0.3               # [0-4] How much the textures' height decides the blend between the two reads. 0 = plain crossfade.
+StartDistance = 0.0                 # Game units from you before the variation starts (0: everywhere).
+StartFade = 512.0                   # Game units over which the variation fades in after StartDistance.
+NormalMaps = true                   # The ground's normal maps vary too. false: only colour varies, about half the cost.
+
+[_Shaders.Terrain.Blending]
+Enabled = false                     # Blend objects into the ground where they meet it: the land fades out over the part of a rock, wall or prop just below it, so it sinks softly into the terrain instead of ending in a hard line. Exteriors only. Needs a restart to turn ON. Ignored when Compat.OriginalBehaviour = true. Costs one depth copy a frame (+14.7 MB VRAM at 2560x1440) and a little on the land pixels near objects. Only objects drawn before the land are blended (see the log line "[Terrain] Blending").
+Smooth = true                       # true: fade the land by blending it over the object (smooth without TAA). false: dither (smooth only with TAA, a fine stipple without).
+BlendDistance = 10.0                # [0.5-20.0] How deep below the land surface an object still shows through, fading out (game units, 70 = 1 m).
+GroundWidth = 24.0                  # [0-100] The blend band's width across the ground, at most (game units): shallow objects such as road shoulders get a seam this wide.
+HeightBlend = 1.0                   # [0-2] How much the land texture's height map shapes the edge. 0 gives a smooth fade.
+SlopeBlend = 1.0                    # [0-2] BlendDistance multiplier on steep land. 1 keeps it the same everywhere.
+MinPixels = 3.0                     # [0-8] The fade is at least this many pixels wide on screen, so distant blends don't shimmer.
+MaxDistance = 4096.0                # [256-16384] Blending stops beyond this distance from the camera (fading back to a hard edge over the last quarter). 2048 is cheaper.
+ShadowDrop = 1.0                    # [0-4] The land is drawn into the sun shadow maps BlendDistance times this lower, so no dark strip shows along the seam. 0 = off. Works at once.
 
 [_Shaders.Terrain.LOD]
 LODNoiseScale = 0.7                 # Amount of noise applied to LOD.
@@ -897,6 +1156,61 @@ Enabled = false                     # Not currently used. Replaces shaders used 
 
 [_Shaders.Underwater.Status]
 Enabled = true                      # Post Process underwater fog/godrays/caustics effect.
+
+[_Shaders.VolumetricClouds.Main]
+CloudBase = 1500.0                     # [200-8000] Height of the bottom of the cloud layer, in metres (70 game units each).
+Thickness = 1800.0                     # [100-6000] How deep the cloud layer is, in metres. Deeper: taller heaped clouds, darker undersides.
+CoveragePleasant = 0.4                 # [0-1] How much of the sky the clouds fill in fair weather. These four follow the game's current weather, so console weather commands and weather mods change the clouds too. With FromWeatherTextures they are read against how cloudy the weather's own cloud textures are (this value = vanilla's clear sky, Cloudy = a half-full sky, Rainy = overcast).
+CoverageCloudy = 0.7                   # [0-1] The same in cloudy weather.
+CoverageRainy = 0.95                   # [0-1] The same in rain: also flatter, greyer clouds.
+CoverageSnow = 0.9                     # [0-1] The same in snow.
+CoverageScale = 1.0                    # [0-2] Multiplies the final coverage. Meant for weather and time presets: more (above 1) or less (below 1) cloud than the weather gives, without changing the four values above. Blends with presets.
+Density = 1.0                          # [0.05-5] How thick the clouds are: higher is more solid and darker underneath, lower more see-through.
+ShapeSize = 9000.0                     # [500-50000] Size of the big cloud shapes, in metres per tile of the shape noise. Larger: bigger, fewer clouds.
+DetailSize = 500.0                     # [50-10000] Size of the wisps that wear away the edges, in metres.
+Erosion = 0.5                          # [0-1] How much the wisps eat into the cloud edges. 0: smooth round edges.
+EdgeSharpness = 2.0                    # [1-8] How quickly a cloud goes from clear air to solid at its edge. 1: soft, hazy outlines; higher: crisp ones.
+ShapeSmoothing = 0.0                   # [0-3] Smooths the big cloud shapes: fewer small stray puffs, softer outlines.
+Turbulence = 1.0                       # [0-2] Twists the noise the clouds are made of, so they swirl and streak instead of showing rows of round blots. 0: off.
+DetailSmoothness = 0.5                 # [0-1] Share of smooth noise in the edge detail. Higher: wispier, less lumpy edges.
+CumulusShape = 1.0                     # [0-1] Fair-weather clouds as heaps: flat grey bases, rounded bright tops, clean edges. Fades out by itself as the sky closes over. 0: flatter slabs.
+Sharpness = 0.5                        # [0-3] How crisp the clouds look: the history is kept sharp as they and the view move, and the finished clouds get edge-aware sharpening. Also keeps drifting clouds moving smoothly. 0: softer.
+Resolution = 1                         # [0-1] Size the clouds are worked out at. 0: a quarter of the screen each way (cheapest). 1: half (finer detail, about 1.5x to 4x the cost of 0). Needs a restart.
+WeatherSize = 30000.0                  # [2000-200000] Size of the pattern of where clouds form, in metres. Smaller: more, smaller cloud fields.
+SunStrength = 1.4                      # [0-10] How bright the sun (or moon) makes the clouds.
+AmbientStrength = 0.7                  # [0-10] How much the sky colour lights the clouds from all around (their shaded sides and undersides).
+ForwardScattering = 0.6                # [0-0.95] How strongly the clouds glow when you look toward the sun (silver linings).
+Steps = 48                             # [8-64] Samples along each view ray. Fewer is faster but grainier; more gives finer, steadier detail.
+FixedMarchExit = false                 # The cloud march stops after Steps samples and when the cloud is opaque (the shader compiler otherwise drops that exit and every ray takes 64 steps). Slightly different look near the horizon, a little faster.
+FromWeatherTextures = 1.0              # [0-1] How much the coverage follows the current weather's own cloud textures (how much of the sky the game's cloud layers would fill) instead of only its type. Rain and snow never get fewer clouds than their own setting. 0: the type alone. Each weather is logged once with what it measured.
+WeatherTint = 0.5                      # [0-1] The clouds take the colour the current weather gives its own cloud layers at this hour (orange at sunrise and sunset, grey when overcast, blue at night). Only the colour changes, not the brightness. 0: off.
+TransitionSeconds = 30.0                # [0-600] How long the clouds take to reach a new weather's look (more or less cloud, rain greyness), on a smooth ramp, whatever the game's own weather blend speed. 0: at once.
+LooksEnabled = true                    # Cloud looks: each weather picks a different cloud sky (weather map, shape set, thickness...) from the library in Textures\Effects\Clouds\CloudLooks.toml, and it changes over time. Off, or no library file: the one default sky. Switching on loads the look textures the first time (a short hitch).
+LookQuality = 0                        # [0-1] 0: the 2K look textures (Maps, Shapes). 1: the 4K ones (Maps4K, Shapes4K, an optional download; a look without one falls back to the 2K file). Needs a restart.
+GlowCap = 0.5                         # [0.02-10] The most light a lightning glow adds to the clouds (soft cap, linear). Lower: the cloud deck stays darker during a strike.
+LookMapFormat = 0                     # [0-2] The weather maps' format (the cloud edge comparison). 0: the shipped 1K uncompressed maps (smooth edges, 5.6 MB each). 1: the older 2K BC1 maps (4x4 texel blocks can show as stair-steps on cloud edges). 2: 2K uncompressed (22 MB each, test only). 1 and 2 need those folders (MapsBC1, MapsRaw2K) next to Maps in Textures\Effects\Clouds. Needs a restart.
+LookChangeHours = 4.0                  # [0-48] Game hours after which a long weather changes to another look from the same pool. 0: only a weather change picks.
+LookFadeSeconds = 90.0                 # [0-600] Real seconds the clouds take to fade into a drifted or switched look (a weather change fades over TransitionSeconds).
+ForceLook = ""                         # Name of a look in CloudLooks.toml to show at once, whatever the weather (testing, screenshots). Empty: pick as usual.
+CirrusStrength = 0.0                    # [0-2] A thin high layer of cirrus above the clouds (each look picks its own texture with its Cirrus key in CloudLooks.toml; none = no cirrus). 0: off. Only with LooksEnabled.
+CirrusAltitude = 9000.0                # [3000-20000] Height of the cirrus layer, in metres above sea level.
+CirrusSize = 80000.0                   # [10000-400000] Metres across one tile of the cirrus texture. Larger: fewer, broader wisps.
+MaxDistance = 80000.0                  # [5000-200000] How far away clouds are still drawn, in metres.
+HazeDistance = 30000.0                 # [1000-200000] Distance, in metres, at which far clouds have mostly thinned out into the sky.
+WindSpeed = 1.0                        # [0-20] How fast the clouds drift with the game's wind: 1 is about 15 m/s in calm weather to 60 m/s in a gale.
+Evolution = 8.0                        # [0-50] How fast the clouds change shape as they drift, in metres per second.
+History = 0.8                          # [0-0.95] How much of the earlier frames each new sample keeps: higher is smoother but slower to react.
+Brightness = 1.0                       # [0-5] Overall brightness of the clouds.
+HideGameClouds = true                  # Hide the game's own flat cloud layers while these clouds are drawn (they stay in the water's reflection).
+GameTime = true                        # The clouds move by the game's clock: waiting or sleeping moves them on, a pause or a menu stops them, and the same save shows the same sky. Off: real time.
+Shadows = 0.6                          # [0-1] How strongly the clouds shade the ground from the sun. The sunlight dims under a cloud; ambient light and lamps do not. Fainter at night, gone with a low sun. 0 = off (no shadow map is drawn). Needs Exterior Shadows on.
+ShadowRange = 30000.0                  # [4000-100000] How many metres across the cloud shadow map is, centred on you. Larger covers more ground but is blurrier.
+ShadowResolution = 256                 # [256/512/1024/2048] Size of the cloud shadow map in texels (read at start, restart to change). Higher is sharper shadow edges.
+WaterReflections = 1.0                 # [0-1] The clouds in the water's reflection, waved and tinted like the rest of the reflection. 0 = the game's flat clouds in the water (as without these clouds). While on, the flat clouds are hidden in the reflection.
+ReflectionDebug = 0                    # [0-2] Test aid: 1 = the reflection's sky shows red and the ground blue (if you see this in the water, the clouds reach it). 2 = also without the depth test.
+
+[_Shaders.VolumetricClouds.Status]
+Enabled = false                        # EXPERIMENTAL: real 3D clouds high above the ground, lit by the sun and the sky, moving with the wind and following the weather, in place of the game's flat cloud layers. Exteriors only. Off by default.
 
 [_Shaders.VolumetricFog.Main]
 Amount = 0.4                        # Global multiplier for fog strength in exteriors
@@ -920,6 +1234,37 @@ FogNight = 2.0                      # Scales the fog distances at night.
 SimpleFogSkyColor = 20.0            # Strong fogs will use the weather fog color instead of the sky. This setting changes how strong the fog should be for that.
 SimpleFogHeight = 0.2               # Limit the sky influence/height rate of dissipation for simple fog.
 SimpleFogBlend = 0.5                # General strength of the impact of simple fog on the final look.
+ScatterFogAmount = 0.0              # [0.0-1.0] Extra analytic height fog with sun scattering on top of the fogs above (exteriors). 0 = off, same look as before. All ScatterFog values blend per weather/time slot through NVR presets.
+ScatterFogDensity = 0.5             # Fog density at the base height (per 10000 units of view distance).
+ScatterFogFalloff = 0.5             # How fast the fog thins with height (per 1000 units). Higher = fog hugs the ground.
+ScatterFogBaseHeight = 0.0          # World height (Z) where the fog has its full density.
+ScatterFogStart = 0.0               # View distance before the fog starts (game units).
+ScatterFogSun = 1.0                 # Strength of the sun glow through the fog.
+ScatterFogAnisotropy = 0.6          # [-0.95-0.95] Shape of the sun glow: 0 = even, higher = tighter glow around the sun.
+Modern = false                       # UNOFFICIAL, off by default: true = the modern fog model: time-of-day density, drifting noise, aerial perspective on distant terrain, moon-lit night fog. Replaces the Simple/Height fog stack while on; ScatterFog and Composite fog still work on top.
+ModernDensity = 0.2                  # Fog: base density, independent of the weather's own fog.
+ModernMorningFogDip = 0.5            # Fog: how much the base density dips around noon (0 = none, 1 = cleared at noon).
+ModernSunriseSunsetBoost = 0.3       # Fog: extra density at sunrise and sunset.
+ModernHeightFalloff = 50.0           # Fog: how fast the fog thins with height.
+ModernMaxHeight = 3.0                # Fog: 'sea level' above which the fog thins (thousands of units).
+ModernHeightInfluence = 1.0          # Fog: 1 = height-based fog, 0 = same density at any height.
+ModernMinDensityFloor = 0.0          # Fog: least fraction of the flat (distance-only) fog kept at any height.
+ModernExtinction = 3.0               # Fog: light lost to the fog.
+ModernInscattering = 1.6             # Fog: light the fog adds.
+ModernNoiseStrength = 0.7            # Fog: how much drifting noise patches the density (0 = even, 1 = fully noise-driven). Costs a few extra ALU per pixel.
+ModernNoiseScale = 1.0               # Fog: size of the noise patches.
+ModernWindAngle = 45.0               # Fog: compass direction (degrees) the noise drifts toward.
+ModernWindSpeed = 0.3                # Fog: drift speed of the noise.
+ModernPhaseAsymmetry = 0.6           # Fog: higher = stronger glow facing the sun.
+ModernSunGlow = 0.2                  # Fog (exteriors): strength of the sun glow through the fog.
+ModernAerialStrength = 0.5           # Fog (exteriors): distance tint on terrain and mountains (aerial perspective).
+ModernAerialRangeStart = 0.3         # Fog (exteriors): normalized depth where the aerial tint starts.
+ModernAerialDayFadeStart = 0.85      # Fog (exteriors): sun amount at which the aerial tint is full.
+ModernEdgeAA = 0.4                   # Fog (exteriors): feathers the terrain/sky silhouette edge.
+ModernSkyExclusion = 1.0             # Fog: 1 = the sky dome gets no fog, 0 = fog covers the sky too (overcast look).
+ModernNightDensityScale = 1.0        # Fog: multiplier on the density at night.
+ModernNightAmountScale = 1.0         # Fog: multiplier on the fog Amount at night.
+ModernNightAmbientStrength = 1.0     # Fog: how much the night ambient light keeps the fog from going black after dark.
 
 
 [_Shaders.VolumetricFog.Interiors]
@@ -937,6 +1282,30 @@ Extinction = 0.4                    # Light lost due to absorption of particles 
 Inscattering = 0.35                 # Light gained from light scattering when seen through the fog.
 SimpleFogHeight = 0.5               # Limit the sky influence/height rate of dissipation for simple fog.
 SimpleFogBlend = 0.2                # General strength of the impact of simple fog on the final look.
+Modern = false                       # UNOFFICIAL, off by default: true = the modern fog model: time-of-day density, drifting noise, aerial perspective on distant terrain, moon-lit night fog. Replaces the Simple/Height fog stack while on; ScatterFog and Composite fog still work on top.
+ModernDensity = 0.3                  # Fog: base density, independent of the weather's own fog.
+ModernMorningFogDip = 0.5            # Fog: how much the base density dips around noon (0 = none, 1 = cleared at noon).
+ModernSunriseSunsetBoost = 0.0       # Fog: extra density at sunrise and sunset.
+ModernHeightFalloff = 50.0           # Fog: how fast the fog thins with height.
+ModernMaxHeight = 0.0                # Fog: 'sea level' above which the fog thins (thousands of units).
+ModernHeightInfluence = 0.0          # Fog: 1 = height-based fog, 0 = same density at any height.
+ModernMinDensityFloor = 0.0          # Fog: least fraction of the flat (distance-only) fog kept at any height.
+ModernExtinction = 0.4               # Fog: light lost to the fog.
+ModernInscattering = 0.35            # Fog: light the fog adds.
+ModernNoiseStrength = 0.5            # Fog: how much drifting noise patches the density (0 = even, 1 = fully noise-driven). Costs a few extra ALU per pixel.
+ModernNoiseScale = 1.0               # Fog: size of the noise patches.
+ModernWindAngle = 45.0               # Fog: compass direction (degrees) the noise drifts toward.
+ModernWindSpeed = 0.1                # Fog: drift speed of the noise.
+ModernPhaseAsymmetry = 0.6           # Fog: higher = stronger glow facing the sun.
+ModernSunGlow = 0.2                  # Fog (exteriors): strength of the sun glow through the fog.
+ModernAerialStrength = 0.5           # Fog (exteriors): distance tint on terrain and mountains (aerial perspective).
+ModernAerialRangeStart = 0.3         # Fog (exteriors): normalized depth where the aerial tint starts.
+ModernAerialDayFadeStart = 0.85      # Fog (exteriors): sun amount at which the aerial tint is full.
+ModernEdgeAA = 0.4                   # Fog (exteriors): feathers the terrain/sky silhouette edge.
+ModernSkyExclusion = 1.0             # Fog: 1 = the sky dome gets no fog, 0 = fog covers the sky too (overcast look).
+ModernNightDensityScale = 1.0        # Fog: multiplier on the density at night.
+ModernNightAmountScale = 1.0         # Fog: multiplier on the fog Amount at night.
+ModernNightAmbientStrength = 1.0     # Fog: how much the night ambient light keeps the fog from going black after dark.
 
 
 [_Shaders.VolumetricFog.Status]
@@ -998,13 +1367,20 @@ Enabled = true                      # Short refraction water drop animation on t
 Amount = 0.0                        # Darkness of puddles
 Decrease = 0.0                      # Time it takes in game hours for puddles to dissipate
 Increase = 0.0                      # Time it takes in game hours for puddles to appear
-PuddleCoeff_B = 0.48                # Not used.
-PuddleCoeff_G = 0.62                # Not used.
-PuddleCoeff_R = 0.72                # Not used.
-PuddleSpecularMultiplier = 0.2      # Not used.
+KeepComposite = 1                   # 1: WetWorld runs before the fused shadow/AO/fog pass (faster in rain). 0: old order, shadows and AO get their own full-screen passes while WetWorld is on.
+PuddleRoughness = 0.01              # [0.001-0.5] GGX alpha of deep puddles (lower = sharper sun/light glints).
+WetRoughness = 0.05                 # [0.001-0.5] GGX alpha of wet ground and rippled surfaces.
 
 [_Shaders.WetWorld.Status]
 Enabled = true                      # Water ripples on surfaces, and puddles based on physical terrain pockets during rainy weathers. 
+
+[_OurFeatures.Main.Toggles]
+# On/off keys of the features we added that had no key of their own (the New features page writes them). All off by default
+# (stock NVR picture; the user turns them on), and Compat.OriginalBehaviour = true forces them all off.
+SkyTint = false             # Sky tint (Shaders.Sky.Main Tint* keys). Tint 1,1,1 = no change.
+LutSlots = false            # LUT extras: NightFile / InteriorFile slots, HDRCompat, and alternate LUT key names read from other presets.
+BloomLook = false           # Bloom look: Spread, GlowBoost, GlowLightLevel, LinearLight, AntiFlicker (all off at their defaults).
+FogAliases = false          # Read another preset's fog key names (BaseDensity, MorningFogDip, ...) as the Modern* keys when ours are missing. Only those presets have them.
 
 # ---------------------------------------------------------------------------------------------------------------
 # Performance preset values. Used only while [_Main.Main.Performance] PerformancePreset = true: they are read in place

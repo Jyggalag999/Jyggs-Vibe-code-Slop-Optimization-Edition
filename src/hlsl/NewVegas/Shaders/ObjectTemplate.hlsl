@@ -148,6 +148,11 @@
     #define NO_VERTEX_COLOR
 #endif
 
+// The passes that add the ambient light (first pass, and the AD passes) also get world-up in tangent space from the vertex shader.
+#if !defined(DIFFUSE) && !defined(ONLY_SPECULAR)
+    #define HAS_AMBIENT
+#endif
+
 #include "includes/Helpers.hlsl"
 #include "includes/Object.hlsl"
 
@@ -201,6 +206,9 @@ struct VS_OUTPUT {
     
 #ifdef PROJ_SHADOW
     float4 shadowUVs : TEXCOORD7;
+#endif
+#ifdef HAS_AMBIENT
+    float3 up : TEXCOORD4;
 #endif
 };
 
@@ -261,6 +269,11 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.lightDir.xyz = mul(tbn, light);
     
     OUT.viewDir.xyz = mul(tbn, EyePosition.xyz - position.xyz);
+    
+    #ifdef HAS_AMBIENT
+        // World up in tangent space (exact for yaw-only objects).
+        OUT.up = mul(tbn, float3(0, 0, 1));
+    #endif
     
     #if LIGHTS > 1 || NUM_PT_LIGHTS > 1
         light = LightData[1].xyz - position.xyz;
@@ -328,6 +341,8 @@ struct VS_OUTPUT {
 #if MAX_LIGHTS > 4
     float4 light5 : TEXCOORD6;
     float4 light6 : TEXCOORD7;
+#else
+    float3 up : TEXCOORD6;
 #endif
 };
 
@@ -420,6 +435,16 @@ VS_OUTPUT main(VS_INPUT IN) {
         OUT.light6.w = lightUsed * LightData[lightOffset + 5].w;
     #endif
     
+    // World up in tangent space (exact for yaw-only objects). With 9 lights every interpolator is taken, but the .w of light4-6 is unused by the pixel shader.
+    float3 worldUp = mul(tbn, float3(0, 0, 1));
+    #if MAX_LIGHTS > 4
+        OUT.light4.w = worldUp.x;
+        OUT.light5.w = worldUp.y;
+        OUT.light6.w = worldUp.z;
+    #else
+        OUT.up = worldUp;
+    #endif
+    
     OUT.vertexColor = clamp(IN.vertexColor, 0.0f, 1.0f);
 
     float3 fogPos = OUT.sPosition.xyz;
@@ -455,6 +480,9 @@ struct PS_INPUT {
     float3 viewDir : TEXCOORD6_centroid;
 #ifdef PROJ_SHADOW
     float4 shadowUVs : TEXCOORD7;
+#endif
+#ifdef HAS_AMBIENT
+    float3 up : TEXCOORD4_centroid;
 #endif
 };
 
@@ -523,20 +551,20 @@ PS_OUTPUT main(PS_INPUT IN) {
     float4 normal = tex2D(NormalMap, IN.uv.xy);
     normal.xyz = normalize(expand(normal.xyz));
     
-    float roughness = getRoughness(normal.a);
+    // Mesh gloss exists in every pass that has specular, except the OPT diffuse-only ones (no specular there).
+    #if defined(OPT)
+        float roughness = getRoughness(normal.a);
+    #else
+        float roughness = getRoughness(normal.a, glossPower);
+    #endif
+    #if PBR_MODE == 1
+    roughness = SpecularAA(normal.xyz, roughness, 0, 0);    // geometric specular AA (Tokuyoshi & Kaplanyan 2019): no sparkle on bumpy surfaces
+    #endif
+    float f0 = getF0(normal.a);
+    PBRMaterial(normal.a, baseColor.rgb, roughness);
+    float2 material = float2(roughness, f0);
     
-    //if (TESR_DebugVar.x > 0.0)
-    //    roughness = SpecularAA(normal.xyz, roughness, TESR_DebugVar.z, TESR_DebugVar.w);
-    
-    //if (TESR_DebugVar.y > 0.0) {
-    //    OUT.color.a = 1;
-    //    if (TESR_DebugVar.y > 0.1)
-    //        OUT.color.rgb = roughness.xxx;
-    //    else
-    //        OUT.color.rgb = normal.aaa;
-    //    return OUT;
-    //}
-    
+
     #ifndef NO_VERTEX_COLOR
         #if defined(HAIR)
             float4 glow = tex2D(GlowMap, IN.uv.xy);
@@ -547,6 +575,9 @@ PS_OUTPUT main(PS_INPUT IN) {
             baseColor.rgb = baseColor.rgb * IN.vertexColor.rgb;
         #endif
     #endif
+    
+    // Optional linear lighting: albedo to linear here, light colours at the call sites, result back to gamma before fog.
+    baseColor.rgb = PBRToLinear(baseColor.rgb);
     
     // Vanilla shadows.
     float3 shadowMultiplier = 1.0;
@@ -559,42 +590,62 @@ PS_OUTPUT main(PS_INPUT IN) {
     #endif
     
     #if !defined(DIFFUSE) && !defined(POINT)
-        float3 lighting = getSunLighting(IN.lightDir.xyz, PSLightColor[0].rgb * shadowMultiplier, IN.viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        float3 lighting = getSunLighting(IN.lightDir.xyz, PBRToLinear(PSLightColor[0].rgb * shadowMultiplier), IN.viewDir.xyz, normal.xyz, baseColor.rgb, material);
     #else
         // Pointlights only.
-        float3 lighting = getPointLightLighting(IN.lightDir.xyz, IN.lightDir.w, PSLightColor[0].rgb * shadowMultiplier, IN.viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        float3 lighting = getPointLightLighting(IN.lightDir.xyz, IN.lightDir.w, PBRToLinear(PSLightColor[0].rgb * shadowMultiplier), IN.viewDir.xyz, normal.xyz, baseColor.rgb, material);
     #endif
     
     // Self emmitance.
     #ifdef SI
         float3 glow = tex2D(GlowMap, IN.uv.xy).rgb;
-        lighting += baseColor.rgb * glow.rgb * EmittanceColor.rgb;
+        lighting += baseColor.rgb * PBRToLinear(glow.rgb * EmittanceColor.rgb);
     #endif
     
-    #if !defined(DIFFUSE) && !defined(ONLY_SPECULAR)
-        lighting += getAmbientLighting(AmbientColor.rgb, baseColor.rgb);
+    float3 ambientLit = 0;
+    #ifdef HAS_AMBIENT
+        // Baked occlusion: the vertex colour (not in the AD passes, where it is absent, nor on hair, where it is a tint).
+        float ao = 1.0;
+        #if !defined(NO_VERTEX_COLOR) && !defined(HAIR)
+            ao = saturate(max(IN.vertexColor.r, max(IN.vertexColor.g, IN.vertexColor.b)));
+        #endif
+        ambientLit = getAmbientLightingPBR(PBRToLinear(AmbientColor.rgb), baseColor.rgb, normal.xyz, IN.viewDir.xyz, IN.up, material, ao);
+        lighting += ambientLit;
     #endif
     
     // Other light sources.
     #if LIGHTS > 1 || NUM_PT_LIGHTS > 1
-        lighting += getPointLightLighting(IN.light2Dir.xyz, IN.light2Dir.w, PSLightColor[1].rgb, IN.viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        lighting += getPointLightLighting(IN.light2Dir.xyz, IN.light2Dir.w, PBRToLinear(PSLightColor[1].rgb), IN.viewDir.xyz, normal.xyz, baseColor.rgb, material);
     #endif
     
     #if LIGHTS > 2 || NUM_PT_LIGHTS > 2
-        lighting += getPointLightLighting(IN.light3Dir.xyz, IN.light3Dir.w, PSLightColor[2].rgb, IN.viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        lighting += getPointLightLighting(IN.light3Dir.xyz, IN.light3Dir.w, PBRToLinear(PSLightColor[2].rgb), IN.viewDir.xyz, normal.xyz, baseColor.rgb, material);
     #endif
+    
+    #if !defined(ONLY_LIGHT) && !defined(DIFFUSE) && !defined(ONLY_SPECULAR)
+        const bool firstPass = true;
+    #else
+        const bool firstPass = false;
+    #endif
+    lighting = PBRToGamma(lighting);
+    ambientLit = PBRToGamma(ambientLit);
+    
+    bool debugActive = PBRDebugActive();
+    if (debugActive)
+        lighting = PBRDebugView(lighting, ambientLit, firstPass, roughness, f0, PBRMetalness, normal.xyz);
     
     float3 finalColor = lighting.rgb;
     
     // Fog.
     #ifndef NO_FOG
         #ifndef OPT
-            finalColor.rgb = (useFog <= 0.0 ? finalColor.rgb : lerp(finalColor.rgb, IN.fogColor.rgb, IN.fogColor.a));
+            finalColor.rgb = (useFog <= 0.0 || debugActive ? finalColor.rgb : lerp(finalColor.rgb, IN.fogColor.rgb, IN.fogColor.a));
         #else
-            finalColor.rgb = lerp(finalColor.rgb, IN.fogColor.rgb, IN.fogColor.a);
+            finalColor.rgb = debugActive ? finalColor.rgb : lerp(finalColor.rgb, IN.fogColor.rgb, IN.fogColor.a);
         #endif
     #endif
     
+    finalColor.rgb = PBRMaterialDebug(finalColor.rgb, baseColor.rgb);
     OUT.color.rgb = finalColor.rgb;
     
     #if defined(DIFFUSE)
@@ -635,6 +686,8 @@ struct PS_INPUT {
 #if MAX_LIGHTS > 4
     float4 light5 : TEXCOORD6_centroid;
     float4 light6 : TEXCOORD7_centroid;
+#else
+    float3 up : TEXCOORD6_centroid;
 #endif
 };
 
@@ -674,15 +727,29 @@ PS_OUTPUT main(PS_INPUT IN) {
     #endif
     
     #ifndef OPT
+        const float3 baseVertexColor = useVertexColor <= 0 ? float3(1, 1, 1) : IN.vertexColor.rgb;
+    #else
+        const float3 baseVertexColor = IN.vertexColor.rgb;
+    #endif
+    
+    #ifndef OPT
         baseColor.rgb = useVertexColor <= 0 ? baseColor.rgb : (baseColor.rgb * IN.vertexColor.rgb);
     #else
         baseColor.rgb = baseColor.rgb * IN.vertexColor.rgb;
     #endif
+    const float ao = saturate(max(baseVertexColor.r, max(baseVertexColor.g, baseVertexColor.b)));
+    baseColor.rgb = PBRToLinear(baseColor.rgb);
     
     float4 normal = tex2D(NormalMap, IN.uv.xy);
     normal.xyz = normalize(expand(normal.xyz));
     
-    float roughness = getRoughness(normal.a);
+    float roughness = getRoughness(normal.a, glossPow);
+    #if PBR_MODE == 1
+    roughness = SpecularAA(normal.xyz, roughness, 0, 0);
+    #endif
+    float f0 = getF0(normal.a);
+    PBRMaterial(normal.a, baseColor.rgb, roughness);
+    float2 material = float2(roughness, f0);
     
     // Lighting.
     float3 viewDir = { IN.lightDir.w, IN.light2.w, IN.light3.w };
@@ -690,42 +757,56 @@ PS_OUTPUT main(PS_INPUT IN) {
     float att;
     
     #ifndef OPT
-        float3 lighting = getSunLighting(IN.lightDir.xyz, PSLightColor[0].rgb, viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        float3 lighting = getSunLighting(IN.lightDir.xyz, PBRToLinear(PSLightColor[0].rgb), viewDir.xyz, normal.xyz, baseColor.rgb, material);
     #else
         att = vanillaAtt(PSLightPosition[0].xyz - IN.lPosition.xyz, PSLightPosition[0].w);
-        float3 lighting = getPointLightLightingAtt(IN.lightDir.xyz, att, PSLightColor[0].rgb, viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        float3 lighting = getPointLightLightingAtt(IN.lightDir.xyz, att, PBRToLinear(PSLightColor[0].rgb), viewDir.xyz, normal.xyz, baseColor.rgb, material);
     #endif
     
     att = vanillaAtt(PSLightPosition[lightOffset + 0].xyz - IN.lPosition.xyz, PSLightPosition[lightOffset + 0].w);
-    lighting += (1 >= lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light2.xyz, att, PSLightColor[1].rgb, viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+    lighting += (1 >= lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light2.xyz, att, PBRToLinear(PSLightColor[1].rgb), viewDir.xyz, normal.xyz, baseColor.rgb, material);
     
     att = vanillaAtt(PSLightPosition[lightOffset + 1].xyz - IN.lPosition.xyz, PSLightPosition[lightOffset + 1].w);
-    lighting += (2 > lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light3.xyz, att, PSLightColor[2].rgb, viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+    lighting += (2 > lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light3.xyz, att, PBRToLinear(PSLightColor[2].rgb), viewDir.xyz, normal.xyz, baseColor.rgb, material);
     
     #if MAX_LIGHTS > 3
         att = vanillaAtt(PSLightPosition[lightOffset + 2].xyz - IN.lPosition.xyz, PSLightPosition[lightOffset + 2].w);
-        lighting += (3 > lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light4.xyz, att, PSLightColor[3].rgb, viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        lighting += (3 > lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light4.xyz, att, PBRToLinear(PSLightColor[3].rgb), viewDir.xyz, normal.xyz, baseColor.rgb, material);
     #endif
     
     #if MAX_LIGHTS > 4
         att = vanillaAtt(PSLightPosition[3].xyz - IN.lPosition.xyz, PSLightPosition[3].w);
-        lighting += (4 > lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light5.xyz, att, PSLightColor[4].rgb, viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        lighting += (4 > lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light5.xyz, att, PBRToLinear(PSLightColor[4].rgb), viewDir.xyz, normal.xyz, baseColor.rgb, material);
     
         att = vanillaAtt(PSLightPosition[4].xyz - IN.lPosition.xyz, PSLightPosition[4].w);
-        lighting += (5 > lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light6.xyz, att, PSLightColor[5].rgb, viewDir.xyz, normal.xyz, baseColor.rgb, roughness);
+        lighting += (5 > lightsUsed ? 0.0 : 1.0) * getPointLightLightingAtt(IN.light6.xyz, att, PBRToLinear(PSLightColor[5].rgb), viewDir.xyz, normal.xyz, baseColor.rgb, material);
     #endif
     
-    lighting += getAmbientLighting(AmbientColor.rgb, baseColor.rgb);
+    #if MAX_LIGHTS > 4
+        const float3 worldUp = float3(IN.light4.w, IN.light5.w, IN.light6.w);
+    #else
+        const float3 worldUp = IN.up;
+    #endif
+    float3 ambientLit = getAmbientLightingPBR(PBRToLinear(AmbientColor.rgb), baseColor.rgb, normal.xyz, viewDir.xyz, worldUp, material, ao);
+    lighting += ambientLit;
+    
+    lighting = PBRToGamma(lighting);
+    ambientLit = PBRToGamma(ambientLit);
+    
+    bool debugActive = PBRDebugActive();
+    if (debugActive)
+        lighting = PBRDebugView(lighting, ambientLit, true, roughness, f0, PBRMetalness, normal.xyz);
     
     // TODO: Vanilla attenuates the full specular term by IN.lPosition.w for some reason. Is this a problem?
     float3 finalColor = lighting;
     
     #ifndef OPT
-        finalColor.rgb = (useFog <= 0.0 ? finalColor.rgb : lerp(finalColor.rgb, IN.fogColor.rgb, IN.fogColor.a));
+        finalColor.rgb = (useFog <= 0.0 || debugActive ? finalColor.rgb : lerp(finalColor.rgb, IN.fogColor.rgb, IN.fogColor.a));
     #else
-        finalColor.rgb = lerp(finalColor.rgb, IN.fogColor.rgb, IN.fogColor.a);
+        finalColor.rgb = debugActive ? finalColor.rgb : lerp(finalColor.rgb, IN.fogColor.rgb, IN.fogColor.a);
     #endif
     
+    finalColor.rgb = PBRMaterialDebug(finalColor.rgb, baseColor.rgb);
     OUT.color.rgb = finalColor.rgb;
     OUT.color.a = baseColor.a * AmbientColor.a;
 

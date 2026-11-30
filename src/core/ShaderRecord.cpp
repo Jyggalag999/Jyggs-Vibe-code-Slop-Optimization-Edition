@@ -133,15 +133,44 @@ ShaderRecord* ShaderRecord::LoadShader(const char* Name, const char* SubPath, Sh
 	strcat(ShaderCompiledPath, Name);
 
 	D3DXMACRO* Macros = &(Template.Defines[0]);
-	if (TheRenderManager->IsReversedDepth()) {
+	auto appendDefine = [&](const char* name, const char* value) {
 		int i = 0;
 		bool nullFound = false;
 		while (!nullFound && i < 28) {
 			nullFound = Template.Defines[i].Name == NULL;
 			if (!nullFound) i++;
 		}
-		Template.Defines[i] = { "REVERSED_DEPTH", "" };
+		if (i >= 28) return;
+		Template.Defines[i] = { name, value };
 		Template.Defines[i + 1] = { NULL, NULL }; // Ensure null termination
+	};
+	if (TheRenderManager->IsReversedDepth()) appendDefine("REVERSED_DEPTH", "");
+	// Settings that change the object shaders' code (restart to apply): metal and per-texture material rules (p84 port).
+	// Compat.OriginalBehaviour = true: none of these (stock shader code)
+	if (!TheSettingManager->Original()) {
+		if (TheSettingManager->GetSettingI("Shaders.PBR.Main", "Mode") == 1) {	// PBR mode 1 = ours (0 = original NVR, 2 = p84 metal look); mode 0 adds no define = today's shader text
+			appendDefine("PBR_MODE", "1");
+			static bool pbrModeLogged = false;
+			if (!pbrModeLogged) { pbrModeLogged = true; Logger::Log("[PBR] Mode 1 (ours): define added to the object shaders"); }
+		}
+		const bool pbrMode2 = TheSettingManager->GetSettingI("Shaders.PBR.Main", "Mode") == 2;	// PBR mode 2 = p84's metal look: mode 0 shaders with MetalOn + MaterialRules forced on
+		if (pbrMode2) { static bool m2Logged = false; if (!m2Logged) { m2Logged = true; Logger::Log("[PBR] Mode 2 (metal look): original shaders, MetalOn + MaterialRules forced on"); } }
+		if (pbrMode2 || TheSettingManager->GetSettingI("Shaders.PBR.Metal", "MetalOn") || TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "Enabled")) appendDefine("PBR_METAL", "1");
+		if (pbrMode2 || TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "Enabled")) appendDefine("MATERIAL_RULES", "1");
+		if (TheSettingManager->GetSettingI("Shaders.Sky.Physical", "Enabled")) appendDefine("PHYSICAL_SKY_ON", "1");
+		if (TheSettingManager->GetSettingI("Shaders.Terrain.Blending", "Enabled")) {	// land shaders: blend into objects
+			appendDefine("TERRAIN_BLEND", "1");
+			static bool blendLogged = false;
+			if (!blendLogged) { blendLogged = true; Logger::Log("[Terrain] Blending ON (define added to the land shaders)"); }
+		}
+		if (TheSettingManager->GetSettingI("Shaders.Terrain.Variation", "Enabled")) {	// land shaders: stochastic 2-tap variation
+			appendDefine("TERRAIN_VARIATION", "1");
+			static bool variationLogged = false;
+			if (!variationLogged) { variationLogged = true; Logger::Log("[Terrain] Variation ON (define added to the land shaders), layers %d", TheSettingManager->GetSettingI("Shaders.Terrain.Variation", "Layers")); }
+			static char layerDefine[2] = { '2', 0 };
+			layerDefine[0] = (char)('0' + std::clamp(TheSettingManager->GetSettingI("Shaders.Terrain.Variation", "Layers"), 1, 7));
+			appendDefine("TERRAIN_VARIATION_LAYERS", layerDefine);
+		}
 	}
 
 	HRESULT prepass = D3DXPreprocessShaderFromFileA(ShaderSourcePath, Macros, NULL, &ShaderSource, &Errors);
@@ -320,6 +349,7 @@ void ShaderRecord::CreateCT(ID3DXBuffer* ShaderSource, ID3DXConstantTable* Const
 			// mark this shader as needing to render depth/a buffer of the scene before the object can be rendered
 			if (!memcmp(ConstantDesc.Name, "TESR_DepthBuffer", 17)) HasDepthBuffer = true;
 			if (!memcmp(ConstantDesc.Name, "TESR_RenderedBuffer", 20)) HasRenderedBuffer = true;
+			if (!strcmp(ConstantDesc.Name, "TESR_TerrainBlendDepth")) HasTerrainBlendDepth = true;
 	
 			TextureIndex++;
 			break;
@@ -427,6 +457,8 @@ void ShaderRecord::SetCT() {
 		//Logger::Log("Resolving depth buffer for shader %s", Name);
 		TheRenderManager->ResolveDepthBuffer(TheTextureManager->DepthTexture);
 	}
+	if (HasTerrainBlendDepth && TheShaderManager->Shaders.Terrain) TheShaderManager->Shaders.Terrain->PrepareBlending();
+	else if (strncmp(Name, "SLS2", 4)) TerrainShaders::NoteWorldBind();	// counts the object shaders bound before the first land draw of the world scene
 
 	// reset samplers
 	if (ClearSamplers) {

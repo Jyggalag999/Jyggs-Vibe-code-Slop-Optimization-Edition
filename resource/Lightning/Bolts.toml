@@ -1,0 +1,142 @@
+# Lightning bolt kinds (Data\Lightning\Bolts.toml). Every kind below is built into the DLL with these same values: this file only changes
+# them (or adds kinds). A bad value is logged and the built-in kinds are used. Seeds make every strike different within its kind.
+#
+# Keys of [Kind.<name>]:
+#   Weight       [storminess 1, 2, 3]  chance weights of this kind at each storm level (relative to the other kinds)
+#   Shape        vertical | fork | blue | positive | cloud | spider | sheet | heat   (the geometry; sheet and heat draw no bolt)
+#   Levels       2-8     midpoint displacement levels: the main channel has 2^Levels segments (capped at 7, and at 5 on Quality 0)
+#   Jaggedness   0-1     sideways kink of each segment as a share of its length
+#   BranchChance 0-1     chance per vertex of a branch;  BranchDepth 0-3 branches of branches;  BranchAngle degrees;  BranchLength share of the rest
+#   Strokes      [min, max] return strokes (1-8): restrikes along the same channel;  GapMs time between them
+#   LeaderMs     the dim leader growing down;  StrokeMs how fast a stroke fades;  GlowMs afterglow of the channel, sky and clouds
+#   Brightness   overall;  Width metres of the core (at least 1.7 pixels on screen);  Halo halo width as a multiple of the core
+#   ColourShift  [r, g, b] random shift of the colour around the weather's lightning colour
+#   Distance     [min, max] share of the MinDistance..MaxDistance range this kind lands in (above 1 = beyond MaxDistance, for heat lightning)
+#   Thunder      true/false;  GroundHit true/false (an impact light at the strike point)
+#   LightRadius  metres at which the bolt's light has fallen to half;  SkyShare how much it lifts the sky and the clouds
+
+[Kind.single]            # one clean channel, few branches
+Weight = [20, 22, 16]
+Shape = "vertical"
+Levels = 6
+Jaggedness = 0.18
+BranchChance = 0.08
+BranchDepth = 1
+Strokes = [1, 2]
+
+[Kind.forked]            # the main channel splits near the ground into 2-3 strikes
+Weight = [8, 12, 14]
+Shape = "fork"
+Levels = 6
+Jaggedness = 0.20
+BranchChance = 0.10
+Strokes = [1, 3]
+Brightness = 1.1
+
+[Kind.branched]          # many dim branches: a tree under the cloud
+Weight = [5, 8, 12]
+Shape = "vertical"
+Levels = 7
+Jaggedness = 0.22
+BranchChance = 0.34
+BranchDepth = 3
+BranchLength = 0.45
+Strokes = [1, 2]
+Brightness = 0.95
+
+[Kind.multistroke]       # 3-5 restrikes, strong flicker
+Weight = [8, 12, 16]
+Shape = "vertical"
+Levels = 6
+Jaggedness = 0.16
+BranchChance = 0.06
+Strokes = [3, 5]
+GapMs = 85
+StrokeMs = 45
+GlowMs = 260
+
+[Kind.blue]              # bolt from the blue: leaves the cloud edge, a long slanted path to clear ground (rare)
+Weight = [3, 2, 1]
+Shape = "blue"
+Levels = 7
+Jaggedness = 0.14
+BranchChance = 0.05
+Strokes = [1, 2]
+Brightness = 1.2
+GlowMs = 300
+Distance = [0.15, 1.0]
+
+[Kind.positive]          # rare, very bright, long, from far towers, a longer glow
+Weight = [1, 1, 1]
+Shape = "positive"
+Levels = 7
+Jaggedness = 0.12
+BranchChance = 0.04
+Strokes = [1, 1]
+Brightness = 2.2
+Width = 2.2
+LeaderMs = 60
+StrokeMs = 140
+GlowMs = 650
+Distance = [0.25, 1.0]
+LightRadius = 160
+
+[Kind.cloudtocloud]      # horizontal, under the cloud base, no ground hit
+Weight = [8, 12, 14]
+Shape = "cloud"
+Levels = 7
+Jaggedness = 0.22
+BranchChance = 0.12
+BranchDepth = 2
+Strokes = [1, 2]
+Brightness = 0.9
+GroundHit = false
+LeaderMs = 110
+LightRadius = 400
+SkyShare = 1.3
+Distance = [0.1, 1.0]
+
+[Kind.spider]            # slow crawling branches along the cloud base
+Weight = [2, 4, 6]
+Shape = "spider"
+Levels = 6
+Jaggedness = 0.25
+BranchChance = 0.16
+Strokes = [1, 2]
+Brightness = 0.8
+Width = 1.6
+GroundHit = false
+LeaderMs = 650
+StrokeMs = 160
+GlowMs = 700
+LightRadius = 500
+SkyShare = 1.4
+Distance = [0.1, 1.0]
+
+[Kind.sheet]             # in-cloud: no visible bolt, only the clouds and the sky light up (the most frequent, the cheapest)
+Weight = [30, 26, 24]
+Shape = "sheet"
+Strokes = [1, 3]
+GapMs = 70
+StrokeMs = 90
+GlowMs = 320
+Brightness = 0.75
+GroundHit = false
+LeaderMs = 20
+LightRadius = 1500
+SkyShare = 1.6
+
+[Kind.heat]              # far away, no thunder, a faint glow on the horizon
+Weight = [15, 6, 2]
+Shape = "heat"
+Strokes = [1, 2]
+GapMs = 110
+StrokeMs = 120
+GlowMs = 450
+Brightness = 0.5
+GroundHit = false
+Thunder = false
+LeaderMs = 20
+LightRadius = 2500
+SkyShare = 1.2
+Distance = [0.85, 1.4]

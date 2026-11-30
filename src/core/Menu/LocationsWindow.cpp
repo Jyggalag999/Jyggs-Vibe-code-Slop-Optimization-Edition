@@ -75,6 +75,43 @@ namespace {
 		ImGui::EndChild();
 		ImGui::Spacing();
 
+		// Weather layer
+		ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+		if (ImGui::CollapsingHeader("Weather")) {
+			if (!st.WeatherLayerOn) Muted(st.Interior ? "Interior: no weather layer here." : "Weather presets are off (settings menu, Weather page, Settings tab).");
+			else if (st.Weather.empty()) Muted("No current weather.");
+			else {
+				ImGui::Text("Current weather: %s  (%s)", st.Weather.c_str(), st.WeatherPlugin.c_str());
+				std::string presets;
+				for (const std::string& p : st.WeatherPresets) presets += (presets.empty() ? "" : " > ") + p;
+				ImGui::PushTextWrapPos(0.0f);
+				if (presets.empty()) Muted(("No preset for this weather (Weather_" + st.Weather + "). Only the location presets apply.").c_str());
+				else ImGui::Text("Weather presets (on top of the location, later wins): %s", presets.c_str());
+				ImGui::PopTextWrapPos();
+				if (st.WeatherBlending) ImGui::Text("Blending: %.0f%% (%s)", st.WeatherBlendT * 100.0f, st.WeatherFollowsGame ? "following the sky's transition" : "BlendSeconds");
+				else Muted("Not blending.");
+				if (st.TimeSlotsOn) {
+					std::string hours;
+					char buf[48];
+					for (size_t i = 0; i < st.SlotNames.size() && i < st.SlotStarts.size(); i++) {
+						snprintf(buf, sizeof(buf), "%s%s %.2f", hours.empty() ? "" : ", ", st.SlotNames[i].c_str(), st.SlotStarts[i]);
+						hours += buf;
+					}
+					ImGui::Text("Time slots: %s -> %s, %.0f%% of the way%s", st.SlotA.c_str(), st.SlotB.c_str(), st.TimeT * 100.0f, st.Preview.empty() ? "" : " (menu preview)");
+					auto list = [](const std::vector<std::string>& v) { std::string s; for (auto& p : v) s += (s.empty() ? "" : " > ") + p; return s.empty() ? std::string("none") : s; };
+					ImGui::PushTextWrapPos(0.0f);
+					ImGui::Text("Slot presets: %s: %s; %s: %s", st.SlotA.c_str(), list(st.SlotPresetsA).c_str(), st.SlotB.c_str(), list(st.SlotPresetsB).c_str());
+					Muted(("Slot start hours: " + hours).c_str());
+					ImGui::PopTextWrapPos();
+				}
+			}
+			static std::string dumpMsg;
+			if (ImGui::Button("Dump weathers")) { Data().DumpWeathers(dumpMsg); }
+			Tip("Write every weather of the load order to Data\\KEYWORDS\\NVR_Weathers.ini, grouped by the plugin that created it (WeatherID=Weather_WeatherID). Edit the right side to point many weathers at one NVR preset. A re-dump keeps every line and only adds new weathers.");
+			if (!dumpMsg.empty()) { ImGui::PushTextWrapPos(0.0f); Muted(dumpMsg.c_str()); ImGui::PopTextWrapPos(); }
+			ImGui::Spacing();
+		}
+
 		// Files in use here
 		ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 		if (ImGui::CollapsingHeader("Files in use here")) {

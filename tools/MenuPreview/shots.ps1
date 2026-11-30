@@ -17,6 +17,7 @@ $pages = @(
     @{ name = 'settings-shadows';     args = @('--window','settings','--select','Shaders.ShadowsExteriors') },
     @{ name = 'settings-performance'; args = @('--window','settings','--select','@Performance') },
     @{ name = 'settings-style';       args = @('--window','settings','--select','@Style') },
+    @{ name = 'settings-weather';     args = @('--window','settings','--select','@Weather') },
     @{ name = 'locations-presets';    args = @('--window','locations','--tab','presets','--preset','Neon Nights Strip Glow') },
     @{ name = 'locations-current';    args = @('--window','locations','--tab','current') }
 )

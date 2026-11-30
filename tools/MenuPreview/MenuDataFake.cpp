@@ -187,7 +187,25 @@ namespace {
 			shadowMaps = 0.41f;
 		}
 		std::string OcclusionStatus() override { return "Occlusion culling: preview, not running."; }
+		std::string CurrentWeather() override { return ""; }
+		void CloudLooks(MenuCloudLooks& out) override { out.loaded = true; out.enabled = true; out.a = "fair_cumulus"; out.b = "broken_a"; out.t = 0.4f; out.names = { "fair_cumulus", "broken_a", "overcast_low" }; }
+		void CloudLooksNext() override {}
+		void SetForceLook(const std::string&) override {}
+		std::string WeatherLookPool(const std::string&, std::vector<std::string>& pool) override { pool = { "fair_cumulus", "broken_a" }; return "the Pleasant pool"; }
 		void ForceWeather(const std::string& name) override { Logger::Log("ForceWeather(%s) ignored in the preview", name.c_str()); }
+		bool SaveWeatherPreset(const std::string& name, const std::string&, bool, std::string& message) override { message = "Saving weather presets is not available in the preview (" + name + ")."; return false; }
+		std::string WeatherPresetPath(const std::string&, const std::string&, bool) override { return std::string(); }
+		std::string WeatherFileName(const std::string& name, const std::string& slot, bool) override { return "Weather_" + name + (slot.empty() ? std::string() : "_" + slot); }
+		void SetSlotPreview(const std::string&) override {}
+		bool TimeSlotsEnabled() override { return false; }
+		std::vector<std::string> LutFiles() override { return { "neutral_32.dds" }; }
+		std::string LutFile() override { return "neutral_32.dds"; }
+		void SetLutFile(const std::string&) override {}
+		bool SaveLutToWeatherPreset(std::string& message) override { message = "Not available in the preview."; return false; }
+		bool BakeLut(const std::string&, std::string& message) override { message = "Not available in the preview."; return false; }
+		void ResetLutGrade() override {}
+		bool WeatherPresetsEnabled() override { return false; }
+		bool DumpWeathers(std::string& message) override { message = "Dumping weathers is not available in the preview."; return false; }
 
 		// ---- style
 		void StyleRgb(const char* key, unsigned char out[3]) override {
@@ -204,6 +222,7 @@ namespace {
 
 		// ---- menu
 		void CloseMenu() override { CloseRequested = true; }
+		void OpenLocationsWindow() override {}
 		std::string LocationsKeyName() override { return "End"; }
 		std::string KeyName(int dik) override {
 			static const char* rows[3] = { "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
@@ -330,3 +349,6 @@ namespace Preview {
 	bool CloseRequested() { return gData.CloseRequested; }
 	void SetUserValue(const std::string& s, const std::string& k, const std::string& v) { gData.SetUser(s, k, v); }
 }
+
+// The game checks for another mod's SKYTEX shader (VolumetricClouds.cpp); the preview has none.
+bool VolumetricCloudsSkyTexConflict() { return false; }

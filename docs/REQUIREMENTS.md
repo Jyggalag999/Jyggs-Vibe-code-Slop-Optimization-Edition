@@ -10,7 +10,7 @@ game.
 |---|---|
 | Fallout: New Vegas 1.4.0.525 (the standard Steam/GOG exe, 4GB-patched as usual) | All engine hooks use addresses from this exe |
 | xNVSE | NVR is an xNVSE plugin. xNVSE also switches the game's keyboard/mouse to shared mode, which the new menu relies on for normal mouse input |
-| Everything NVR 4.4.1 already needs | Same as the official NVR 4.4.1 install guide (xNVSE, LOD Flicker Fix, etc.) |
+| Everything NVR already needs | Same as the official NVR install guide (xNVSE, LOD Flicker Fix, etc.) |
 
 Nothing else is needed for the new features.
 
@@ -40,7 +40,7 @@ DLL:
 |---|---|---|
 | Cartographer.esp | Does the same job; both would fight | If the DLL sees `Cartographer.esp` loaded, the built-in Locations stays off and shows a warning in the log and menu. Disable the ESP to use the built-in version (preset mods keep working) |
 | Atlas | Also swaps NVR settings per location | Use one or the other |
-| Other NVR builds (official 4.4.1, Unofficial Optimized/Boutique) | Same DLL name | Replace them |
+| Other NVR builds (official NVR, Unofficial Optimized/Boutique) | Same DLL name | Replace them |
 
 Interior lighting mods (ALT, SILO, GLO, Natural Interiors...): the built-in version only changes the lighting
 of the cell you're in, and only when a lighting preset applies there. They coexist better than with

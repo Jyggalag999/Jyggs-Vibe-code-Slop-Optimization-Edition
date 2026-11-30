@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+#include <vector>
 
 namespace MenuUI {
 	// Draws the settings window for one frame (the menu is open and an ImGui frame has been started).
@@ -11,4 +13,8 @@ namespace MenuUI {
 	void		SelectPage(const char* path);
 	// Starts the key capture of one binding on the Keybinds page (preview program).
 	void		BeginRebind(const char* key);
+#ifdef NVR_DEV
+	// Dev build only: drives the pages' own write path and reads back (pages|features|sun|style|lut). One line per finding in out.
+	bool		DevRoundTrip(const std::string& what, std::vector<std::string>& out);
+#endif
 }

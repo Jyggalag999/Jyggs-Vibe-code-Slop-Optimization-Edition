@@ -29,6 +29,13 @@ struct MenuTiming {
 	float			update, render, total;
 };
 
+struct MenuCloudLooks {	// the volumetric clouds' look library (VolumetricClouds.cpp)
+	bool			loaded = false, enabled = false;
+	std::string		a, b, forced;	// look showing, look fading in ("" none), ForceLook
+	float			t = 0.0f;		// the fade 0..1
+	std::vector<std::string> names;
+};
+
 struct MenuInstalled {
 	bool			worldspace = false;
 	std::string		plugin;
@@ -62,6 +69,24 @@ public:
 	virtual void	Timings(std::vector<MenuTiming>& rows, float& shadowMaps) = 0;
 	virtual std::string OcclusionStatus() = 0;
 	virtual void	ForceWeather(const std::string& name) = 0;
+	virtual std::string CurrentWeather() = 0;						// editor ID of the sky's current weather, "" if none
+	virtual bool	SaveWeatherPreset(const std::string& weather, const std::string& slot, bool worldspace, std::string& message) = 0;	// NVR preset Weather_<weather>[@<worldspace>][_<slot>]
+	virtual std::string WeatherPresetPath(const std::string& weather, const std::string& slot, bool worldspace) = 0;					// "" if that preset does not exist
+	virtual std::string WeatherFileName(const std::string& weather, const std::string& slot, bool worldspace) = 0;
+	virtual void	SetSlotPreview(const std::string& slot) = 0;	// time slots: show this slot while the menu is open ("" none, "Plain")
+	virtual bool	TimeSlotsEnabled() = 0;							// WeatherPresets.TimeSlots
+	virtual std::vector<std::string> LutFiles() = 0;				// *.dds in Data\Textures\Effects\LUT
+	virtual std::string LutFile() = 0;								// Shaders.Lut.Main File
+	virtual void	SetLutFile(const std::string& file) = 0;
+	virtual bool	SaveLutToWeatherPreset(std::string& message) = 0;	// current weather (or previewed slot) preset
+	virtual bool	BakeLut(const std::string& name, std::string& message) = 0;	// File + grade -> <name>.dds, switch to it
+	virtual void	ResetLutGrade() = 0;
+	virtual bool	WeatherPresetsEnabled() = 0;											// WeatherPresets.Enabled
+	virtual bool	DumpWeathers(std::string& message) = 0;								// Data\KEYWORDS\NVR_Weathers.ini
+	virtual void	CloudLooks(MenuCloudLooks& out) = 0;								// cloud looks: what is showing, the library
+	virtual void	CloudLooksNext() = 0;												// another look from the current weather's pool, faded in
+	virtual void	SetForceLook(const std::string& name) = 0;							// "" = pick by weather
+	virtual std::string WeatherLookPool(const std::string& weatherEditorId, std::vector<std::string>& pool) = 0;	// the looks a weather draws from; returns where the pool comes from ("" none)
 
 	// ---- style
 	virtual void	StyleRgb(const char* key, unsigned char out[3]) = 0;	// AccentColor, BackgroundColor, PanelColor, FrameColor, TextColor, CursorColor
@@ -69,6 +94,7 @@ public:
 
 	// ---- menu
 	virtual void	CloseMenu() = 0;
+	virtual void	OpenLocationsWindow() = 0;		// switch the open menu to the Locations window
 	virtual std::string LocationsKeyName() = 0;
 	virtual std::string KeyName(int scancode) = 0;			// DirectInput scancode as text
 	virtual void	BeginKeyCapture() = 0;					// Keybinds page: capture the next key press

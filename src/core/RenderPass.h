@@ -1,4 +1,5 @@
 #pragma once
+#include <unordered_set>
 
 class RenderPass {
 public:
@@ -16,6 +17,10 @@ public:
 	virtual void UpdateConstants(NiGeometry* Geo) {};
 	virtual void RenderGeometry(NiGeometry* Geo);
 	virtual void RegisterConstants() {};
+
+	// Terrain Blending ShadowDrop: while a sun shadow map is built, land geometry is drawn LandDrop units lower (UpdateShadowWorld)
+	static inline float LandDrop = 0.0f;
+	static inline std::unordered_set<NiGeometry*> LandSet;
 
 	void DrawGeometryBuffer(NiGeometry* Geo, NiGeometryBufferData* GeoData);
 	void DrawSkinnedGeometryBuffer(NiGeometry* Geo, NiGeometryBufferData* GeoData, NiSkinPartition::Partition* Partition);

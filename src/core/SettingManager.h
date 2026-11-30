@@ -2,6 +2,7 @@
 
 #define TOML11_PRESERVE_COMMENTS_BY_DEFAULT
 #include "../lib/toml11/toml.hpp"
+#include <set>
 
 
 struct SettingsMainStruct {
@@ -28,10 +29,16 @@ struct SettingsMainStruct {
 		bool	SkipUnusedCubeMap;
 		bool	CubeMapCameraCulling;
 		bool	PartialShadowAtlasUpdate;
+		bool	StaggeredSunShadows;
+		bool	SkipRedundantConstants;	// p84 port: skip shader-constant uploads the device already holds (live)
 		bool	SharedShadowWalk;
+		bool	BatchBoneUploads;			// skinned meshes upload their bone matrices in one device call per partition (same picture; the hook is installed only if on at startup, then read live)
+		bool	PortalLightPriority;		// interiors: shadow slots go to lamps that can light what the camera sees (room/portal graph), not just the nearest (live)
+		bool	PortalCullUnshadowed;		// with PortalLightPriority: lamps behind walls also stay out of the unshadowed tracked lights (live)
 		bool	HiddenObjectCulling;		// Vegas Shaders port: skip later lamp-only passes of objects that drew 0 pixels (needs a restart to switch on)
 		UInt8	HiddenObjectCullingMaxAge;	// oldest occlusion answer (frames) that counts, 1-7
-		bool	BatchScriptSettings;	// script NVRSetSetting calls rebuild the settings once per frame (false = on every call, as in 4.4.1)
+		bool	OriginalBehaviour;		// Main.Main.Compat: true forces every p84-port feature and p84 perf port off (stock NVR code paths)
+		bool	BatchScriptSettings;	// script NVRSetSetting calls rebuild the settings once per frame (false = on every call, as in stock NVR)
 		UInt8	AnisotropicFilter;
 		UInt16	ScreenshotKey;
 		bool	HDRScreenshot;
@@ -196,8 +203,17 @@ struct SettingsMainStruct {
 	struct LocationsStruct {
 		bool	Enabled;
 		float	BlendSeconds;
+		float	BlendHz;		// NVR value writes per second during a blend (each write = one settings rebuild); 0 = every frame
 		bool	DebugLog;
 		bool	PresetEditor;
+	};
+
+	struct WeatherPresetsStruct {
+		bool	Enabled;				// weather layer on top of Locations (exteriors)
+		bool	FollowGameTransition;	// blend with Sky::weatherPercent instead of BlendSeconds
+		float	BlendSeconds;
+		bool	TimeSlots;				// NVR values follow the time of day between Weather_<id>_<slot> presets
+		float	DawnStart, DayStart, MiddayStart, DuskStart, NightStart, LateNightStart;	// hours; -1 = climate (Midday/LateNight: unused)
 	};
 
 	struct ProfilerStruct {
@@ -206,6 +222,7 @@ struct SettingsMainStruct {
 		bool	AutoBenchmark;		// alternate the Performance preset off/on every AutoBenchmarkSeconds and write a CSV row per window
 		float	AutoBenchmarkSeconds;
 		bool	CellChangeTiming;	// log a [CellChange] line with frame times and settings work for 300 frames after each location change
+		bool	WorldBreakdown;		// per-category GPU time of the world render in the [GPU] report (needs Enabled)
 		bool	StartupLog;			// [Startup] stage lines + loaded DLL list in NewVegasReloaded.log
 	};
 
@@ -234,6 +251,7 @@ struct SettingsMainStruct {
 	FlyCamStruct				FlyCam;
 	DevelopStruct				Develop;
 	LocationsStruct				Locations;
+	WeatherPresetsStruct		WeatherPresets;
 	ProfilerStruct				Profiler;
 };
 
@@ -342,7 +360,7 @@ public:
 		bool			FillNode(ConfigNode* Node, const char* Section, const char* Key);
 		void			FillSections(StringList* Sections, const char* ParentSection);
 		void			FillSettings(SettingList* Nodes, const char* Section);
-		void			SetValue(ConfigNode* Node);
+		void			SetValue(ConfigNode* Node, bool abKeepCache = false);	// abKeepCache: drop only this key from ValueCache
 		void			SetPresetValue(ConfigNode* Node);	// writes the user's override of a Performance preset value (_Preset.Performance.<Section>.<Key>)
 		bool			RemovePresetValue(const char* Section, const char* Key);	// deletes that override (back to the preset's default); true if one existed
 		bool			GetValue(const char* Section, const char* Key, char* Value); // cached FillNode value; Value must hold ConfigNode::Value (80)
@@ -354,6 +372,8 @@ public:
 
 		tomlValue		TomlConfig;
 		tomlValue		DefaultConfig;
+		std::set<std::string> MenuWritten;	// "Section|Key" the menu switched at runtime: counts as a user key until the file is read again (HasUserKey)
+		tomlValue		UserSnapshot;	// the user's toml as loaded (reading a default writes it into TomlConfig, so TomlConfig can't say what the user set)
 		// Read cache for GetValue. Cleared whenever TomlConfig/DefaultConfig change (Init, SetValue).
 		// All callers are on the game/render main thread, so no locking.
 		std::unordered_map<std::string, std::pair<bool, std::string>> ValueCache; // "Section\x1fKey" -> (found, Node.Value)
@@ -379,6 +399,17 @@ public:
 	void					SetSetting(const char* Section, const char* Key, bool Value);
 	void					SetSettingS(const char* Section, const char* Key, char* Value);
 	void					SetSettingF(const char* Section, const char* Key, float Value);
+	// Blend writes (Locations): a Shaders.* float the effects read in their UpdateSettings. Writes just that value
+	// and asks the effects to re-read (SettingsChanged) instead of a full LoadSettings. Anything LoadSettings itself
+	// reads (Main.*, Shaders.Coloring, Shaders.Water) or that is not a float goes through SetSettingF.
+	void					SetSettingFast(const char* Section, const char* Key, float Value);
+	// p84 key aliases: a p84 preset names some settings differently. These read the user's toml only (never written);
+	// false when the key is absent or has another type. Use as: ours if present in the user's toml, else the alias.
+	bool					HasUserKey(const char* Section, const char* Key);
+	bool					GetAliasF(const char* Section, const char* Key, float& Out);
+	bool					GetAliasB(const char* Section, const char* Key, bool& Out);
+	bool					GetAliasS(const char* Section, const char* Key, std::string& Out);
+	bool					Original() const { return SettingsMain.Main.OriginalBehaviour; }
 	int						GetSettingType(const char* Section, const char* Key); // Configuration::NodeType, or -1 if the setting doesn't exist
 	UInt32					SetSettingBatch(const std::vector<SettingChange>& Changes); // sets many values, one deferred reload (FlushPendingReload); returns how many were set
 	void					SetSetting(Configuration::ConfigNode* Node);
@@ -415,6 +446,13 @@ public:
 	bool							SettingsChanged;
 	bool							hasUnsavedChanges;
 	bool							ReloadPending; // SetSettingF changed values; the settings structs are rebuilt once by FlushPendingReload
+	UInt32							ReloadCount = 0;	// FlushPendingReload rebuilds so far (Locations blend cost log)
+	double							ReloadMsTotal = 0.0;
+	float							ReloadMsMax = 0.0f;	// slowest rebuild since the last ReloadMsMax reset
+	UInt32							FastCount = 0;		// SetSettingFast writes so far (no LoadSettings)
+	UInt32							UpdateCount = 0;	// effect/shader UpdateSettings passes (SettingsChanged) so far
+	double							UpdateMsTotal = 0.0;
+	float							UpdateMsMax = 0.0f;
 	SettingsMainStruct				SettingsMain;
 	SettingsWaterMap				SettingsWater;
 	SettingsColoringMap				SettingsColoring;

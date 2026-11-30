@@ -21,6 +21,15 @@ float4 TESR_VolumetricFogSimple; // Simple Fog
 float4 TESR_VolumetricFogBlend; // Blend factor for each Fog
 float4 TESR_VolumetricFogHeight; // Height of each Fog
 float4 TESR_VolumetricFogData; // General shader settings
+float4 TESR_VolumetricFogScatter; // Scatter fog: x amount (0 = off), y density, z height falloff, w base height
+float4 TESR_VolumetricFogScatter2; // Scatter fog: x sun scatter, y anisotropy, z start distance
+float4 TESR_GameTime; // y: game hour
+float4 TESR_VolumetricFogModern;  // p84 fog model: x on (0 = off), y BaseDensity, z MorningFogDip, w SunriseSunsetBoost
+float4 TESR_VolumetricFogModern2; // x HeightFalloff, y MaxHeight, z HeightInfluence, w MinDensityFloor
+float4 TESR_VolumetricFogModern3; // x Extinction, y Inscattering, z NoiseStrength, w NoiseScale
+float4 TESR_VolumetricFogModern4; // xy wind (direction * speed), z PhaseAsymmetry, w SunGlow
+float4 TESR_VolumetricFogModern5; // x AerialStrength, y AerialRangeStart, z AerialDayFadeStart, w EdgeAA
+float4 TESR_VolumetricFogModern6; // x SkyExclusion, y NightDensityScale, z NightAmountScale, w NightAmbientStrength
 float4 TESR_WaterSettings;
 float4 TESR_ShadowData;
 float4 TESR_ShadowFade;
@@ -144,6 +153,31 @@ float3 mixHeightFog(float3 color, float3 fogColor, float3 extinctionColor, float
 }
 
 
+// Optional analytic exponential height fog (exteriors), integrated along the view ray (https://iquilezles.org/articles/fog/),
+// lit by the sky/fog color plus a Henyey-Greenstein sun lobe. Off when TESR_VolumetricFogScatter.x is 0.
+float3 applyScatterFog(float3 color, float3 eyeVector, float3 rd, float3 skyColor, float3 pureFogColor, float isDayTime) {
+	float t = length(eyeVector);
+	float start = min(max(TESR_VolumetricFogScatter2.z, 0), t);
+	float a = max(TESR_VolumetricFogScatter.y, 0) * 0.0001;
+	float b = max(TESR_VolumetricFogScatter.z, 0.0001) * 0.001;
+	float oz = TESR_CameraPosition.z + rd.z * start - TESR_VolumetricFogScatter.w;
+	float len = t - start;
+	float k = rd.z * b;
+	float base = a * exp(min(-b * oz, 30));
+	float tau = (abs(k) > 0.000001) ? base * (1 - exp(min(-len * k, 30))) / k : base * len;
+	float trans = exp(-max(tau, 0));
+
+	float sunHeight = shade(TESR_SunPosition.xyz, blue.xyz);
+	float3 sunColor = GetSunColor(sunHeight, 1, TESR_SunAmount.x, TESR_SunDiskColor.rgb, TESR_SunsetColor.rgb) * isDayTime;
+	float g = clamp(TESR_VolumetricFogScatter2.y, -0.95, 0.95);
+	float cosT = dot(rd, TESR_SunPosition.xyz);
+	float phase = (1 - g * g) / pow(max(1 + g * g - 2 * g * cosT, 0.0001), 1.5);	// HG times 4 pi: 1 when g = 0
+	float3 inscatter = lerp(skyColor, pureFogColor, 0.5) + sunColor * max(TESR_VolumetricFogScatter2.x, 0) * phase;
+
+	float3 fogged = color * trans + inscatter * (1 - trans);
+	return lerp(color, fogged, saturate(TESR_VolumetricFogScatter.x));
+}
+
 float getSky(float2 uv) {
 	float4 color = linearize(tex2D(TESR_SourceBuffer, uv));
 
@@ -171,9 +205,179 @@ float4 fogColor (float4 skyColor, float4 pureFogColor, float fogStrength, float 
 }
 
 
+
+// ---- p84 fog model (ported from "NVR Unofficial Optimized (p84)" VolumetricFog.fx.hlsl, native D3D9 only) ----
+// Time-of-day density, wind-animated noise, flat/height blend, extinction as 1 - exp, aerial perspective,
+// moon-lit night ambient and silhouette feathering. Their shadow-coupled sun scattering, froxel fog volume,
+// physical-sky and SH ambient paths are not ported (needs systems this fork does not have). Off unless
+// TESR_VolumetricFogModern.x > 0.5.
+float FogHash(float n) { return frac(sin(n) * 43758.5453); }
+float FogNoise(float3 x)
+{
+	float3 p = floor(x);
+	float3 f = frac(x);
+	f = f * f * (3.0 - 2.0 * f);
+	float n = p.x + p.y * 57.0 + 113.0 * p.z;
+	return lerp(lerp(lerp(FogHash(n + 0.0), FogHash(n + 1.0), f.x), lerp(FogHash(n + 57.0), FogHash(n + 58.0), f.x), f.y),
+		lerp(lerp(FogHash(n + 113.0), FogHash(n + 114.0), f.x), lerp(FogHash(n + 170.0), FogHash(n + 171.0), f.x), f.y), f.z);
+}
+float FogFbm3(float3 p)
+{
+	float n = FogNoise(p) * 0.55 + FogNoise(p * 2.13) * 0.3 + FogNoise(p * 4.7) * 0.15;
+	return saturate(n * 1.4 - 0.2);
+}
+
+// closed-form version of the height fog integral (their getHeightFog)
+float getHeightFogM(float distance, float falloff, float3 worldPos, float heightOffset)
+{
+	float3 eyeVector = worldPos - TESR_CameraPosition.xyz;
+	float3 step = eyeVector / stepnum;
+	float stepDist = length(step);
+	float z0 = TESR_CameraPosition.z - (FOG_GROUND + heightOffset * 1000);
+	float x = falloff * step.z;
+	const float n = stepnum;
+	float series;
+	[branch] if (abs(x) < 0.01) {
+		float a = n * x;
+		float numerator = 1 - a / 2 + a * a / 6 - a * a * a / 24 + a * a * a * a / 120;
+		float denominator = 1 - x / 2 + x * x / 6 - x * x * x / 24 + x * x * x * x / 120;
+		series = n * numerator / denominator;
+	}
+	else series = (1 - exp(-n * x)) / (1 - exp(-x));
+	float fog = stepDist * exp(-falloff * (z0 + step.z)) * series;
+	return fog * saturate(distance / max(length(eyeVector), 0.0001));
+}
+
+// gradient-free sky test for the p84 path (it sits inside a forced branch)
+float getSkyM(float2 uv, float3 linearColor) {
+	float d = 0.5 * TESR_ReciprocalResolution.xy;
+	float3 coeffs = float3(float2(1, -1) * d, 0.9961);
+	float depth = readDepthLod(uv) / farZ >= coeffs.z;
+	float depth1 = readDepthLod(uv + coeffs.xx) / farZ >= coeffs.z;
+	float depth2 = readDepthLod(uv + coeffs.xy) / farZ >= coeffs.z;
+	float depth3 = readDepthLod(uv + coeffs.yx) / farZ >= coeffs.z;
+	float depth4 = readDepthLod(uv + coeffs.yy) / farZ >= coeffs.z;
+	return saturate((depth || depth1 || depth2 || depth3 || depth4) * luma(float4(linearColor, 1)));
+}
+
+// returns the fogged linear colour (fog Amount is applied by the caller); skyOut = the fog's sky colour for the scatter fog
+float3 ModernFog(float3 color, float2 uv, float depth, float isSky, out float3 skyOut)
+{
+	float4 pureFogColor = linearize(TESR_FogColor);
+	float isDayTime = smoothstep(0.4, 0.8, TESR_SunAmount.x);
+	float isDayTimeFog = smoothstep(0.1, 0.6, TESR_SunAmount.x);
+	float nightFactor = isExterior * (1 - isDayTime);
+
+	float3 eyeVector = toWorld(uv);
+	float3 eyeDirection = normalize(eyeVector);
+	eyeVector *= depth;
+	float3 worldPos = eyeVector + TESR_CameraPosition.xyz;
+	float normalizedDepth = length(eyeVector) / farZ;
+	float fogPower = lerp(1, FogPower, saturate(WeatherImpact));
+	float fogDepth = pows(normalizedDepth, fogPower) * farZ;
+
+	float skyExclusion = saturate(TESR_VolumetricFogModern6.x);
+	float skyMask = lerp(1.0, 1.0 - isSky, skyExclusion);
+	float isSkyDome = depth / farZ >= 0.9961;
+
+	float vanillaStrength = pows((saturate(1 - farFog / farZ) + saturate(1 - nearFog / farZ)) / 2, 2) / (FogPower + 1);
+	float sunsetBump = sin(saturate(TESR_SunAmount.x) * PI) * isExterior;
+	float noonTrough = 1 - saturate(abs(TESR_GameTime.y - 12) / 6);
+	float timeOfDayScale = lerp(1.0, lerp(1.0, 1.0 - saturate(TESR_VolumetricFogModern.z), noonTrough), isExterior);
+	float nightDensity = lerp(1.0, max(0, TESR_VolumetricFogModern6.y), nightFactor);
+
+	float3 windOffset = float3(TESR_VolumetricFogModern4.xy * TESR_GameTime.x * 0.002, 0);
+	float noiseScale = max(0.0001, TESR_VolumetricFogModern3.w);
+	float noiseStrength = saturate(TESR_VolumetricFogModern3.z);
+	float noiseVal = 0.5;
+	[branch] if (noiseStrength > 0) noiseVal = FogFbm3((worldPos + windOffset) / (1500 * noiseScale));
+	float density = max(0, TESR_VolumetricFogModern.y) * timeOfDayScale * nightDensity * lerp(1.0, noiseVal, noiseStrength * (1 - isSkyDome));
+	density += max(0, TESR_VolumetricFogModern.w) * sunsetBump;
+	float strength = max(0, density + max(WeatherImpact, 0) * vanillaStrength);
+
+	float distantFog = 0, distantHeightFade = 0;
+	float4 skyColor = pureFogColor;
+	float4 sun = black;
+	float phaseAsym = saturate(TESR_VolumetricFogModern4.z);
+	if (isExterior) {
+		float sunHeight = shade(TESR_SunPosition.xyz, blue.xyz);
+		float sunDir = dot(eyeDirection, TESR_SunPosition.xyz);
+		float sunInfluence = pows(compress(sunDir), SUNINFLUENCE);
+		float4 sunColorV = float4(GetSunColor(sunHeight, 1, TESR_SunAmount.x, TESR_SunDiskColor.rgb, TESR_SunsetColor.rgb), 1);
+		sunColorV *= isDayTime;
+		skyColor.rgb = GetSkyColor(0.5, 1, sunHeight, sunInfluence, TESR_SkyData.z, TESR_SkyColor.rgb, TESR_SkyLowColor.rgb, TESR_HorizonColor.rgb, black.rgb) * TESR_SunsetColor.w;
+
+		float sunStrength = SunGlare / (1 + 2 * strength);
+		sunStrength = lerp(sunStrength, max(sunStrength * 2, 10), normalizedDepth);
+		float sunScattering = pows(compress(sunDir), lerp(8.0, 1.0, phaseAsym) + sunStrength);
+		sunScattering *= pow(1 - sunHeight, 2) * isDayTimeFog * SunGlare;
+		sun = sunColorV * sunScattering * 100 * max(0, TESR_VolumetricFogModern4.w);
+
+		distantFog = pows(smoothstep(DistantFogRange, 1.0, normalizedDepth), 0.5);
+		distantHeightFade = (DistantFogHeight == 0) ? (1.0 - isSky) : exp(-worldPos.z / (80000 * DistantFogHeight));
+	}
+
+	float3 ambientColor = linearize(TESR_SkyColor).rgb;
+	float3 nightAmbient = linearize(TESR_SunAmbient).rgb * max(0, TESR_VolumetricFogModern6.w) * nightFactor;
+	ambientColor = max(ambientColor, nightAmbient);
+	float4 ambientSkyColor = float4(lerp(ambientColor, skyColor.rgb, saturate(WeatherImpact)), 1);
+	float4 fogColorFinal = fogColor(ambientSkyColor, pureFogColor, strength, 6.0, sun, FogSaturation);
+
+	float extinction = max(0, TESR_VolumetricFogModern3.x) * 0.1;
+	float inscattering = max(0, TESR_VolumetricFogModern3.y) * 0.1;
+	float heightFalloff = max(0.0001, TESR_VolumetricFogModern2.x);
+	float heightInfluence = saturate(TESR_VolumetricFogModern2.z);
+
+	float3 flatExt = getFog(fogDepth, strength * extinction);
+	float3 flatIns = getFog(fogDepth, strength * inscattering);
+	float hFog = strength * 0.00001 * getHeightFogM(fogDepth, (1.5 / (fogPower * heightFalloff)) * 0.0001, worldPos, TESR_VolumetricFogModern2.y);
+	float3 heightExt = 1 - exp(-hFog * extinction);
+	float3 heightIns = 1 - exp(-hFog * inscattering);
+	float floorK = saturate(TESR_VolumetricFogModern2.w);
+	float3 finalExt = max(lerp(flatExt, heightExt, heightInfluence), flatExt * floorK);
+	float3 finalIns = max(lerp(flatIns, heightIns, heightInfluence), flatIns * floorK);
+
+	float3 fogMul = lerp(1.0, saturate(1 - finalExt), skyMask);
+	float3 fogAdd = fogColorFinal.rgb * saturate(finalIns) * skyMask;
+
+	// aerial perspective: distance tint on terrain
+	float aerialDayFade = smoothstep(0.1, saturate(TESR_VolumetricFogModern5.z), TESR_SunAmount.x);
+	float aerialFactor = smoothstep(saturate(TESR_VolumetricFogModern5.y), 1.0, normalizedDepth) * (1.0 - isSkyDome) * isExterior;
+	float3 aerialScale = lerp(1.0, saturate(ambientColor), aerialFactor * max(0, TESR_VolumetricFogModern5.x) * skyMask * aerialDayFade);
+	fogMul *= aerialScale;
+	fogAdd *= aerialScale;
+
+	float distantBlend = distantFog * saturate(DistantFogBlend) * distantHeightFade * isExterior;
+	fogMul *= 1 - distantBlend;
+	fogAdd = lerp(fogAdd, skyColor.rgb, distantBlend);
+	float edgeBlend = isSky * max(0, TESR_VolumetricFogModern5.w) * isExterior;
+	fogMul *= 1 - edgeBlend;
+	fogAdd = lerp(fogAdd, skyColor.rgb, edgeBlend);
+
+	float amountScale = lerp(1.0, max(0, TESR_VolumetricFogModern6.z), nightFactor);
+	skyOut = skyColor.rgb;
+	return lerp(color, color * fogMul + fogAdd, amountScale);
+}
+
+float3 ModernFinish(float3 color, float3 fogged, float3 skyRgb, float2 uv, float depth)
+{
+	float3 eyeVector = toWorld(uv);
+	float3 eyeDirection = normalize(eyeVector);
+	eyeVector *= depth;
+	float isDayTime = smoothstep(0.4, 0.8, TESR_SunAmount.x);
+	[branch] if (isExterior && TESR_VolumetricFogScatter.x > 0) fogged = applyScatterFog(fogged, eyeVector, eyeDirection, skyRgb, linearize(TESR_FogColor).rgb, isDayTime);
+	return max(lerp(color, fogged, FogAmount), 0.0f);
+}
+
 float4 VolumetricFog(VSOUT IN) : COLOR0 
 {
 	float4 color = linearize(tex2D(TESR_SourceBuffer, IN.UVCoord));
+	[branch] if (TESR_VolumetricFogModern.x > 0.5) {
+		float modernDepth = readDepthLod(IN.UVCoord);
+		float3 modernSky;
+		float3 fogged = ModernFog(color.rgb, IN.UVCoord, modernDepth, getSkyM(IN.UVCoord, color.rgb), modernSky);
+		return delinearize(float4(ModernFinish(color.rgb, fogged, modernSky, IN.UVCoord, modernDepth), 1));
+	}
 	float4 pureFogColor = linearize(TESR_FogColor);
 
     float depth = readDepth(IN.UVCoord);
@@ -244,6 +448,8 @@ float4 VolumetricFog(VSOUT IN) : COLOR0
 	float4 heightFogColor = fogColor(skyColor, pureFogColor, strength, HeightFogSkyColor, sun, FogSaturation);
 	float3 heightFog = mixHeightFog(finalColor.rgb, heightFogColor.rgb, extinction, inScattering, fogDepth, strength * HeightFogDensity, 1.5 / (fogPower * HeightFogFalloff), worldPos, HeightFogHeight);
 	finalColor = lerp(finalColor, float4(heightFog, 1), saturate(HeightFogBlend));
+
+	[branch] if (isExterior && TESR_VolumetricFogScatter.x > 0) finalColor.rgb = applyScatterFog(finalColor.rgb, eyeVector, eyeDirection, skyColor.rgb, pureFogColor.rgb, isDayTime);
 
     finalColor = max(lerp(color, finalColor, FogAmount), 0.0f);
 
@@ -329,6 +535,12 @@ float getSkyFromColor(float2 uv, float4 color) {
 float4 VolumetricFogOnColor(float2 uv, float4 inputColor) 
 {
 	float4 color = linearize(inputColor);
+	[branch] if (TESR_VolumetricFogModern.x > 0.5) {
+		float modernDepth = readDepthLod(uv);
+		float3 modernSky;
+		float3 fogged = ModernFog(color.rgb, uv, modernDepth, getSkyM(uv, color.rgb), modernSky);
+		return delinearize(float4(ModernFinish(color.rgb, fogged, modernSky, uv, modernDepth), 1));
+	}
 	float4 pureFogColor = linearize(TESR_FogColor);
 
     float depth = readDepth(uv);
@@ -394,6 +606,8 @@ float4 VolumetricFogOnColor(float2 uv, float4 inputColor)
 	float4 heightFogColor = fogColor(skyColor, pureFogColor, strength, HeightFogSkyColor, sun, FogSaturation);
 	float3 heightFog = mixHeightFog(finalColor.rgb, heightFogColor.rgb, extinction, inScattering, fogDepth, strength * HeightFogDensity, 1.5 / (fogPower * HeightFogFalloff), worldPos, HeightFogHeight);
 	finalColor = lerp(finalColor, float4(heightFog, 1), saturate(HeightFogBlend));
+
+	[branch] if (isExterior && TESR_VolumetricFogScatter.x > 0) finalColor.rgb = applyScatterFog(finalColor.rgb, eyeVector, eyeDirection, skyColor.rgb, pureFogColor.rgb, isDayTime);
 
     finalColor = max(lerp(color, finalColor, FogAmount), 0.0f);
 

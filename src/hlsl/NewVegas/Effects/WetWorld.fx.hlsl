@@ -22,7 +22,7 @@ float4 TESR_HorizonColor;
 float4 TESR_SunColor;
 float4 TESR_SunAmbient;
 float4 TESR_OrthoData; // max ortho radius
-float4 TESR_WetWorldCoeffs; // Puddle color R, G, B + spec multiplier
+float4 TESR_WetWorldCoeffs; // x: puddle roughness (GGX alpha), y: wet ground roughness
 float4 TESR_WaterSettings; // for water height to avoid rendering puddles underwater
 float4 TESR_WetWorldData; // x: current rain amount, y: max rain amount, z: puddle amount, w:puddle darkness/intensity
 float4 TESR_SunPosition;
@@ -32,7 +32,7 @@ float4 TESR_SunAmount;
 float4 TESR_LightPosition[12];
 float4 TESR_ShadowLightPosition[12];
 float4 TESR_LightColor[24];
-float4 TESR_DebugVar;
+float4 TESR_WetWorldLights; // x: number of valid shadow-casting lights, y: number of valid plain lights (set by ShaderManager::GetNearbyLights)
 
 sampler2D TESR_RenderedBuffer : register(s0) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_DepthBuffer : register(s1) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
@@ -42,6 +42,7 @@ sampler2D TESR_OrthoMapBuffer : register(s4) = sampler_state { ADDRESSU = CLAMP;
 sampler2D TESR_NormalsBuffer : register(s5) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = NONE; MINFILTER = NONE; MIPFILTER = NONE; };
 sampler2D TESR_PointShadowBuffer : register(s6) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_DepthBufferViewModel : register(s7) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
+sampler2D TESR_WetMaskBuffer : register(s8) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; }; // puddle mask in ortho UV space (s0 stays the blur source of the mask passes, so all samplers stay used and keep their register order)
 
 
 //------------------------------------------------------
@@ -112,6 +113,7 @@ float3 getPointLightSpecular(float3 surfaceNormal, float4 lightPosition, float3 
 
 	// radius based attenuation based on https://lisyarus.github.io/blog/graphics/2022/07/30/point-light-attenuation.html
 	float s = saturate(distance * distance); 
+	if (s >= 1) return float3(0, 0, 0); // out of range
 	float atten = saturate(((1 - s) * (1 - s)) / (1 + 5.0 * s));
 
 	// return pows(shades(H, surfaceNormal), glossiness) * linearize(float4(specColor, 1)) * specularBoost * atten;
@@ -138,50 +140,42 @@ float4 ScreenCoordToTexCoord(float4 coord, float mult){
 }
 
 
-float4 WetMap (VSOUT IN ) : COLOR0
+// Puddle mask, built in ortho map UV space (WetMask target, same size as the ortho map) only when the ortho map was
+// redrawn or the rain amount moved: the mask depends only on the ortho height map, so it does not need the screen.
+float4 WetMapOrtho(VSOUT IN) : COLOR0
 {
-	// sample the ortho map and detect pockets by sampling around the center and comparing depth
+	// detect pockets by sampling around the ortho texel and comparing height
 	float2 uv = IN.UVCoord;
-	
-    float depth;
-    float4 world = reconstructWorldPosition(uv, depth);
-	
-    if (depth > TESR_OrthoData.x)
-        return float4(0.0f, 0.0f, 0.0f, 1.0f);
-	
-    float4 ortho_pos = ScreenCoordToTexCoord(mul(world, TESR_ShadowCameraToLightTransformOrtho), 1.0f);
-	
-	//float4 color = tex2D(TESR_SourceBuffer, uv);
 	float bias = 0.000001;
 
-	float radius = 50 * TESR_WetWorldData.z;// radius will increase with rain status
-	float center = tex2D(TESR_OrthoMapBuffer, ortho_pos.xy).r - bias;
-    float left = tex2D(TESR_OrthoMapBuffer, ortho_pos.xy + float2(0, -1) * TESR_OrthoData.y * radius).r;
-    float right = tex2D(TESR_OrthoMapBuffer, ortho_pos.xy + float2(0, 1) * TESR_OrthoData.y * radius).r;
-    float top = tex2D(TESR_OrthoMapBuffer, ortho_pos.xy + float2(-1, 0) * TESR_OrthoData.y * radius).r;
-    float bottom = tex2D(TESR_OrthoMapBuffer, ortho_pos.xy + float2(1, 0) * TESR_OrthoData.y * radius).r;
+	float radius = 50 * TESR_WetWorldData.z; // radius (in ortho texels) increases with rain status
+	float center = tex2D(TESR_OrthoMapBuffer, uv).r - bias;
+	float left = tex2D(TESR_OrthoMapBuffer, uv + float2(0, -1) * TESR_OrthoData.y * radius).r;
+	float right = tex2D(TESR_OrthoMapBuffer, uv + float2(0, 1) * TESR_OrthoData.y * radius).r;
+	float top = tex2D(TESR_OrthoMapBuffer, uv + float2(-1, 0) * TESR_OrthoData.y * radius).r;
+	float bottom = tex2D(TESR_OrthoMapBuffer, uv + float2(1, 0) * TESR_OrthoData.y * radius).r;
 
 	float crease = (center > left && center > right && center > top && center > bottom);
-
 	return float4(crease, center, 0, 1);
 }
 
 
-float4 BlurWetMap(VSOUT IN, uniform float2 OffsetMask, uniform float blurRadius) : COLOR0
+float4 BlurWetMap(VSOUT IN, uniform float2 OffsetMask, uniform float blurTexels) : COLOR0
 {
-	// blur puddles using a gaussian blur
+	// blur the mask with a gaussian, taps spaced blurTexels ortho texels (TESR_RenderedBuffer is bound to the mask source by WetWorld.cpp)
 	float WeightSum = 0.114725602f;
 	float2 uv = IN.UVCoord;
 	float color = tex2D(TESR_RenderedBuffer, uv).r * WeightSum;
 
-    for (int i = 0; i < cKernelSize; i++)
-    {
-		float2 uvOff = (BlurOffsets[i] * OffsetMask) * blurRadius;
+	for (int i = 0; i < cKernelSize; i++)
+	{
+		float tap = (i < 6) ? (i - 6) : (i - 5);
+		float2 uvOff = OffsetMask * tap * TESR_OrthoData.y * blurTexels;
 		color += BlurWeights[i] * tex2D(TESR_RenderedBuffer, uv + uvOff).r;
 		WeightSum += BlurWeights[i];
-    }
+	}
 	color /= WeightSum;
-    return float4(color.rrr, 1);
+	return float4(color.rrr, 1);
 }
 
 
@@ -218,7 +212,7 @@ float4 Wet( VSOUT IN ) : COLOR0
 	float aboveGround = ortho_pos.z < ortho + thickness;
 	float belowGround = ortho_pos.z > ortho - thickness;
 
-    float puddles = tex2D(TESR_RenderedBuffer, IN.UVCoord).r; // puddles, ortho height
+    float puddles = tex2D(TESR_WetMaskBuffer, ortho_pos.xy).r; // puddle mask (ortho space)
 	puddles = puddles * 2 * belowGround;
 	float puddlemask = pow(puddles, 3);  // sharpen puddle mask to get the deeper part of the puddle
 	puddlemask = saturate(puddlemask); 
@@ -270,14 +264,18 @@ float4 Wet( VSOUT IN ) : COLOR0
 	float3 Ks = FresnelShlick(0.02, halfwayDir, TESR_SunDirection.xyz);
 
 	float3 puddleNormal = normalize(lerp(normal, combinedNormals, specularMask));
-	float roughness = lerp(TESR_DebugVar.x, TESR_DebugVar.y, puddlemask);
-	// float roughness = lerp(0.00015, 0.00007, puddlemask);
-	float3 specular = modifiedBRDF(lerp(TESR_DebugVar.x * 0.00015, TESR_DebugVar.y * 0.0001, puddlemask), shades(puddleNormal, sunDir), shades(puddleNormal, eyeDirection), shades(puddleNormal, halfwayDir), Ks);
+	float roughness = lerp(TESR_WetWorldCoeffs.y, TESR_WetWorldCoeffs.x, puddlemask); // settings WetRoughness / PuddleRoughness
+	float3 specular = modifiedBRDF(roughness, shades(puddleNormal, sunDir), shades(puddleNormal, eyeDirection), shades(puddleNormal, halfwayDir), Ks);
 	// float3 specular = PBR(0, 0.0002, fresnelColor, puddleNormal, eyeDirection, TESR_SunDirection.xyz, sunColor.rgb * 5);
 
-	for (int i=0; i < 12; i++){
-		specular += getPointLightSpecular(combinedNormals, TESR_ShadowLightPosition[i], worldPos.rgb, eyeDirection, TESR_LightColor[i].rgb, roughness);
-		specular += getPointLightSpecular(combinedNormals, TESR_LightPosition[i], worldPos.rgb, eyeDirection, TESR_LightColor[i+12].rgb, roughness);
+	// point lights: only the valid ones, and only where the result can show (it is multiplied by specularMask * inShadow below)
+	[branch] if (specularMask * inShadow > 0.0001) {
+		int shadowLights = (int)TESR_WetWorldLights.x;
+		int plainLights = (int)TESR_WetWorldLights.y;
+		[loop] for (int i = 0; i < shadowLights; i++)
+			specular += getPointLightSpecular(combinedNormals, TESR_ShadowLightPosition[i], worldPos.rgb, eyeDirection, TESR_LightColor[i].rgb, roughness);
+		[loop] for (int k = 0; k < plainLights; k++)
+			specular += getPointLightSpecular(combinedNormals, TESR_LightPosition[k], worldPos.rgb, eyeDirection, TESR_LightColor[k+12].rgb, roughness);
 	}
 
 	// transition between surface ripple and deeper puddles
@@ -294,23 +292,29 @@ float4 Wet( VSOUT IN ) : COLOR0
 }
 
 
-technique
+// technique 0: puddle mask in ortho space (rendered by WetWorldEffect::UpdateMask into its own targets)
+technique MaskTechnique
 {
 	pass
 	{
 		VertexShader = compile vs_3_0 FrameVS();
-		PixelShader = compile ps_3_0 WetMap();
+		PixelShader = compile ps_3_0 WetMapOrtho();
 	}
 	pass
 	{
 		VertexShader = compile vs_3_0 FrameVS();
-		PixelShader = compile ps_3_0 BlurWetMap(float2(1.0f, 0.0f), 2);
+		PixelShader = compile ps_3_0 BlurWetMap(float2(1.0f, 0.0f), 0.5);
 	}
 	pass
 	{
 		VertexShader = compile vs_3_0 FrameVS();
-		PixelShader = compile ps_3_0 BlurWetMap(float2(0.0f, 1.0f), 2);
+		PixelShader = compile ps_3_0 BlurWetMap(float2(0.0f, 1.0f), 0.5);
 	}
+}
+
+// technique 1: shading of the scene
+technique WetTechnique
+{
 	pass
 	{
 		VertexShader = compile vs_3_0 FrameVS();

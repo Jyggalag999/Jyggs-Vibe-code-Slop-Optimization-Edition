@@ -11,12 +11,17 @@ public:
 		float Strength;
 		int Passes;
 		float PassBlending;
+		float Spread;
+		float GlowBoost;
 	};
 	struct BloomSettingsStruct {
 		D3DXVECTOR4		Resolution[MaxPasses];
 		BloomSettings	Main;
 		BloomSettings	Night;
 		BloomSettings	Interiors;
+		float			GlowLightLevel;
+		bool			LinearLight;
+		bool			AntiFlicker;
 	};
 	BloomSettingsStruct Settings;
 
@@ -24,6 +29,8 @@ public:
 		D3DXVECTOR4		Data;
 		D3DXVECTOR4		ExtraData;
 		D3DXVECTOR4		Resolution;
+		D3DXVECTOR4		Glow;
+		D3DXVECTOR4		GlowExtra;
 	};
 	BloomStruct		Constants;
 

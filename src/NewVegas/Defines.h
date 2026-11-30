@@ -21,7 +21,7 @@
 static const char* IntroMovie = "NVRGameStudios.bik";
 static const char* MainMenuMovie = "\\Data\\Video\\NVRMainMenu.bik";
 static const char* MainMenuMusic = "NVRMainMenu";
-static char* TitleMenu = (char*)"New Vegas Reloaded - Settings";
+static char* TitleMenu = (char*)"Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) - Settings";
 
 // to review
 static const char* WeatherColorTypes[TESWeather::kNumColorTypes] = { "SkyUpper", "Fog", "CloudsLower", "Ambient", "Sunlight", "Sun", "Stars", "SkyLower", "Horizon", "CloudsUpper" };

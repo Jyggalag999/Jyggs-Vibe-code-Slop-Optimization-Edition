@@ -223,8 +223,8 @@ void OcclusionManager::Render(NiGeometry* Geo) {
 				}
 			}
 			else if (ShaderProperty->IsWaterProperty()) {
-				if (!WaterTexture) D3DXCreateTextureFromFileA(TheRenderManager->device, ".\\Data\\Textures\\Water\\water00.dds", &WaterTexture);
-				RenderState->SetTexture(0, WaterTexture);
+				// DEFAULT pool via the texture manager cache (reloaded after a device reset)
+				RenderState->SetTexture(0, TheTextureManager->GetFileTexture(".\\Data\\Textures\\Water\\water00.dds", TextureRecord::TextureRecordType::PlanarBuffer));
 				RenderState->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP, false);
 				RenderState->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP, false);
 				RenderState->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT, false);

@@ -64,6 +64,9 @@ struct FeatureConfig {
 	std::unordered_map<std::string, Preset> Presets;	// by lowercase name
 	std::vector<std::string> KeywordOrder;				// lowercase preset names, in the order Cartographer appends keyword presets
 	std::vector<std::string> Excludes;					// Lighting only: [Exclude] editor IDs, lowercase
+	// Companion presets: "<Base>+<Name>.ini" loads right after <Base> wherever <Base> is in a stack.
+	// lowercase base name -> companion preset names (original case), sorted.
+	std::unordered_map<std::string, std::vector<std::string>> Companions;
 
 	bool Active() const { return SwitchOn && HasIni; }
 };

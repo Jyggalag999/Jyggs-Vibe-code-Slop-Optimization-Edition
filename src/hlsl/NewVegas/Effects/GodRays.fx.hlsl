@@ -3,6 +3,7 @@
 float4 TESR_ReciprocalResolution;
 float4 TESR_GameTime;
 float4 TESR_SunColor;
+float4 TESR_SunDiskForce; // xyz: forced sun disk colour (0-1), w: 1 = forced (Sky SunDiskForce): the rays take this colour
 float4 TESR_GodRaysRay; // x: intensity, y:length, z: density, w: visibility
 float4 TESR_GodRaysRayColor; // x:r, y:g, z:b, w:saturate
 float4 TESR_GodRaysData; // x: passes amount, y: luminance, z:multiplier, w: time enabled
@@ -70,6 +71,7 @@ float4 SkyMask(VSOUT IN) : COLOR0 {
 	float depth = (readDepth(uv) / farZ) > 0.9; //only pixels belonging to the sky will register
 	float3 sunGlare = pows(dot(TESR_ViewSpaceLightDir.xyz, normalize(reconstructPosition(uv))), 180) * glarePower; // fake sunglare computed from light direction
 	float3 color = linearize(tex2D(TESR_SourceBuffer, uv)).rgb;
+	if (TESR_SunDiskForce.w > 0.5) sunColor = linearize(TESR_SunDiskForce.xyz);
 	color = (color + sunGlare * sunColor) * depth * smoothstep(0, 0.01, sunHeight);
 
 	return float4(color, 1.0f);
@@ -159,6 +161,7 @@ float4 Combine(VSOUT IN) : COLOR0
 
 	// calculate sun color
     float3 sunColor = GetSunColor(shade(TESR_SunDirection.xyz, blue.xyz), 1, TESR_SunAmount.x, TESR_SunColor.rgb, TESR_SunsetColor.rgb);
+    if (TESR_SunDiskForce.w > 0.5) sunColor = linearize(TESR_SunDiskForce.xyz) * (1 + shade(TESR_SunDirection.xyz, blue.xyz)); // forced sun colour
     float3 godRayColor = linearize(TESR_GodRaysRayColor).rgb;
 
 	//rays = pows(rays, godrayCurve); // increase response curve to extract more definition from godray pass
@@ -245,6 +248,7 @@ float4 DedicatedSkyMask(VSOUT IN) : COLOR0 {
 
 	float3 sunGlare = pows(dot(TESR_ViewSpaceLightDir.xyz, normalize(reconstructPositionFromDepth(uv, rawDepth))), 180) * glarePower;
 	float3 color = linearize(tex2Dlod(TESR_RenderedBuffer, float4(uv, 0.0f, 0.0f))).rgb;
+	if (TESR_SunDiskForce.w > 0.5) sunColor = linearize(TESR_SunDiskForce.xyz);
 	color = (color + sunGlare * sunColor) * depth * horizon;
 
 	return float4(color, 1.0f);
@@ -298,6 +302,7 @@ float4 DedicatedCombine(VSOUT IN) : COLOR0
 	float4 rays = tex2D(NVR_GodRaysBuffer, IN.UVCoord);
 
 	float3 sunColor = GetSunColor(shade(TESR_SunDirection.xyz, blue.xyz), 1, TESR_SunAmount.x, TESR_SunColor.rgb, TESR_SunsetColor.rgb);
+	if (TESR_SunDiskForce.w > 0.5) sunColor = linearize(TESR_SunDiskForce.xyz) * (1 + shade(TESR_SunDirection.xyz, blue.xyz)); // forced sun colour
 	float3 godRayColor = linearize(TESR_GodRaysRayColor).rgb;
 
 	float3 eyeDir = normalize(reconstructPosition(IN.UVCoord));

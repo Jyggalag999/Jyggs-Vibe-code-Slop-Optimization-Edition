@@ -17,14 +17,29 @@ float4 TESR_ShadowNearCenter; // x,y,z: center (world space), w: radius
 float4 TESR_ShadowMiddleCenter; // x,y,z: center (world space), w: radius
 float4 TESR_ShadowFarCenter; // x,y,z: center (world space), w: radius
 float4 TESR_ShadowLodCenter; // x,y,z: center (world space), w: radius
+float4 TESR_SunDirection;
+float4 TESR_CloudsShape; // x: cloud base (m)
+float4 TESR_CloudsShadow; // x: cloud shadow strength (0 = off), y: map range (m), z: map size
 
 sampler2D TESR_DepthBuffer : register(s0) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_ShadowAtlas : register(s1) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_NormalsBuffer : register(s2) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_PointShadowBuffer : register(s3)  = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_NoiseSampler : register(s4) < string ResourceName = "Effects\bluenoise256.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
+sampler2D TESR_CloudShadow : register(s5) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
+sampler2D TESR_DepthBufferViewModel : register(s6) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 
 #define SSS_STEPNUM 5
+
+// First-person weapon/arms: their reconstructed position sits inside the (hidden) third-person player body, which is
+// drawn into the sun shadow maps, so the body shadowed the weapon. Sample the maps this far towards the sun instead,
+// past the body. Screen-space shadows are skipped on the weapon (it self-shadowed heavily at that range).
+static const float ViewModelSunOffset = 80.0f;
+
+bool isViewModel(float2 uv)
+{
+	return tex2Dlod(TESR_DepthBufferViewModel, float4(uv, 0.0f, 0.0f)).x > 0.0f;
+}
 
 static const float DARKNESS = 1-TESR_ShadowData.y;
 static const float SSS_DIST = 2000;
@@ -168,6 +183,7 @@ float4 ScreenSpaceShadow(VSOUT IN) : COLOR0
 
     float4 color = tex2D(TESR_PointShadowBuffer, IN.UVCoord);
 	if (!TESR_ShadowScreenSpaceData.x) return float4(1.0, color.g, 0, 1); // skip is screenspace shadows are disabled
+	if (isViewModel(uv)) return float4(1.0, color.g, 0, 1); // no screen-space shadows on the first-person model
 
 	float3 pos = reconstructPosition(uv);// + expand(random3); 
 
@@ -217,6 +233,24 @@ float4 ScreenSpaceShadow(VSOUT IN) : COLOR0
     return color;
 }
 
+// UNOFFICIAL cloud shadows: sunlight let through by the volumetric clouds at a world point (game units); the map is the one
+// VolumetricClouds.fx.hlsl ShadowMap draws (same centre and light). 1 outside the map, faded in over its last tenth.
+float CloudShadowAt(float3 worldPos)
+{
+	float range = max(TESR_CloudsShadow.y, 1000.0);
+	float texel = range / max(TESR_CloudsShadow.z, 256.0);
+	float2 centre = floor(TESR_CameraPosition.xy / 70.0 / texel) * texel;
+	float3 light = normalize(TESR_SunDirection.xyz);
+	light.z = max(light.z, 0.25);
+	light = normalize(light);
+	float3 world = worldPos / 70.0;
+	float2 q = world.xy + light.xy * ((TESR_CloudsShape.x - world.z) / light.z);
+	float2 suv = (q - centre) / range + 0.5;
+	float2 edge = min(suv, 1.0 - suv);
+	float inside = saturate(min(edge.x, edge.y) * 10.0);
+	return lerp(1.0, tex2Dlod(TESR_CloudShadow, float4(suv, 0, 0)).r, inside);
+}
+
 // returns a shadow value from darkness setting value (full shadow) to 1 (full light)
 float4 Shadow(VSOUT IN) : COLOR0
 {
@@ -228,13 +262,17 @@ float4 Shadow(VSOUT IN) : COLOR0
 	// Sample Screen Space shadows
 	float4 Shadow = tex2D(TESR_PointShadowBuffer, IN.UVCoord);
     Shadow = pow(Shadow, TESR_ShadowScreenSpaceData.w);
-	if (!TESR_ShadowFade.y) return Shadow; // disable shadow maps if ShadowFade.y == 0 (setting for shadow map disabled)
+	float cloud = 1.0;
+	[branch] if (TESR_CloudsShadow.x > 0.0)
+		cloud = lerp(1.0, CloudShadowAt(worldPos.xyz), TESR_CloudsShadow.x); // clouds dim the sunlight only
+	if (!TESR_ShadowFade.y) { Shadow.r *= cloud; return Shadow; } // disable shadow maps if ShadowFade.y == 0 (setting for shadow map disabled)
 
 	// Sample shadows from shadowmaps
     float3 normal = GetWorldNormal(uv);
-	float sunShadows = GetLightAmount(worldPos, normal); 
+	if (isViewModel(uv)) worldPos.xyz += TESR_SmoothedSunDir.xyz * ViewModelSunOffset; // step out of the player's own body
+	float sunShadows = GetLightAmount(worldPos, normal);
 
-	Shadow.r = min(Shadow.r, sunShadows); // get the darkest between Screenspace & Sun shadows
+	Shadow.r = min(Shadow.r, sunShadows) * cloud; // get the darkest between Screenspace & Sun shadows
 
 	return Shadow;
 }

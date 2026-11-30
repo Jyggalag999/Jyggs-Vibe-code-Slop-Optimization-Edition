@@ -51,8 +51,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 4,4,1,2
- PRODUCTVERSION 4,4,1,2
+ FILEVERSION 2,0,0,0
+ PRODUCTVERSION 2,0,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -67,13 +67,13 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileDescription", "New Vegas Reloaded 4.4.1 - NVR Unofficial Jyggs Vibecoded Slop v1.2"
-            VALUE "FileVersion", "4.4.1"
+            VALUE "FileDescription", "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) v2.0"
+            VALUE "FileVersion", "2.0.0.0"
             VALUE "InternalName", "NewVegasReloaded.dll"
             VALUE "LegalCopyright", "Copyright (C) 2025"
             VALUE "OriginalFilename", "NewVegasReloaded.dll"
-            VALUE "ProductName", "New Vegas Reloaded"
-            VALUE "ProductVersion", "4.4.1 (NVR Unofficial Jyggs Vibecoded Slop v1.2)"
+            VALUE "ProductName", "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)"
+            VALUE "ProductVersion", "2.0"
         END
     END
     BLOCK "VarFileInfo"

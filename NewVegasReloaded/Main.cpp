@@ -14,13 +14,13 @@ extern "C" {
 			StartupTrace::DumpModules("PostLoad");
 			if (!GetModuleHandle(L"LODFlickerFix.dll")) {
 				Logger::Log("[Startup] ERROR: LODFlickerFix.dll not loaded, exiting");
-				MessageBox(NULL, L"LOD Flicker Fix not found.\nNew Vegas Reloaded cannot be used without it, please install it.", L"New Vegas Reloaded", MB_OK | MB_ICONERROR);
+				MessageBox(NULL, L"LOD Flicker Fix not found.\nNew Vegas Reloaded cannot be used without it, please install it.", L"Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)", MB_OK | MB_ICONERROR);
 				ExitProcess(0);
 			}
 
 			if (!GetModuleHandle(L"VanillaPlusTerrain.dll")) {
 				Logger::Log("[Startup] ERROR: VanillaPlusTerrain.dll not loaded, exiting");
-				MessageBox(NULL, L"Vanilla Plus Terrain not found.\nNew Vegas Reloaded cannot be used without it, please install it.", L"New Vegas Reloaded", MB_OK | MB_ICONERROR);
+				MessageBox(NULL, L"Vanilla Plus Terrain not found.\nNew Vegas Reloaded cannot be used without it, please install it.", L"Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)", MB_OK | MB_ICONERROR);
 				ExitProcess(0);
 			}
 
@@ -86,7 +86,7 @@ extern "C" {
 		
 		Info->InfoVersion = PluginInfo::kInfoVersion;
 		Info->Name = "NewVegasReloaded";
-		Info->Version = 441;
+		Info->Version = 200;
 		return true;
 
 	}
@@ -129,9 +129,9 @@ extern "C" {
 				MessageBoxA(NULL,
 					"The New Vegas Reloaded shader files are missing.\n\n"
 					"Expected: Data\\Shaders\\NewVegasReloaded\\Shaders and Data\\Shaders\\NewVegasReloaded\\Effects\n\n"
-					"Install the full NVR Unofficial Jyggs Vibecoded Slop zip, not only the DLL: "
+					"Install the full Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) zip, not only the DLL: "
 					"for a manual install, everything in the zip (nvse, Shaders, Textures) goes inside the Data folder.",
-					"New Vegas Reloaded", MB_OK | MB_ICONERROR);
+					"Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)", MB_OK | MB_ICONERROR);
 				ExitProcess(0);
 			}
 

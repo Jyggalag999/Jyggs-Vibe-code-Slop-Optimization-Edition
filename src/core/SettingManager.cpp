@@ -36,9 +36,9 @@ void SettingManager::Configuration::Init() {
 		_snprintf_s(text, sizeof(text), _TRUNCATE,
 			"NewVegasReloaded.dll.defaults.toml could not be loaded.\n\n%s\n\n"
 			"It must be in Data\\NVSE\\Plugins, next to NewVegasReloaded.dll.\n"
-			"Reinstall NVR Unofficial Jyggs Vibecoded Slop: for a manual install, everything in the zip goes inside the Data folder.",
+			"Reinstall Jyggs NVR Unofficial Vibecode Slop (Optimization Edition): for a manual install, everything in the zip goes inside the Data folder.",
 			e.what());
-		MessageBoxA(NULL, text, "New Vegas Reloaded", MB_OK | MB_ICONERROR);
+		MessageBoxA(NULL, text, "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)", MB_OK | MB_ICONERROR);
 		ExitProcess(0);
 	}
 
@@ -57,6 +57,8 @@ void SettingManager::Configuration::Init() {
 		TomlConfig = toml::table();
 	}
 
+	UserSnapshot = TomlConfig;
+	MenuWritten.clear();
 	configLoaded = true;
 	Logger::Log("Loading configs finished");
 }
@@ -150,6 +152,7 @@ bool SettingManager::Configuration::FillNode(ConfigNode* Node, const char* Secti
 
 		// base type on defaults
 		if (defaultSetting.is_integer()) {
+			if (setting.is_boolean()) setting = (toml::integer)(setting.as_boolean() ? 1 : 0); // old configs wrote true/false for settings that became integers
 			if (!setting.is_integer()) {
 				Logger::Log("Setting %s.%s has wrong type in user config: Should be an int.", Section, Key);
 				setting = defaultSetting;
@@ -340,9 +343,12 @@ void SettingManager::Configuration::FillSettings(SettingList* Nodes, const char*
 /*
 * Add the changes described by the node to the config. Will create the entry in the config if it only exists in defaults
 */
-void SettingManager::Configuration::SetValue(ConfigNode* Node) {
-	ValueCache.clear();
-	PresetState = -1;
+void SettingManager::Configuration::SetValue(ConfigNode* Node, bool abKeepCache) {
+	if (abKeepCache) ValueCache.erase(std::string(Node->Section) + '' + Node->Key);
+	else {
+		ValueCache.clear();
+		PresetState = -1;
+	}
 
 	char path[256] = "_";
 	strcat(path, Node->Section);
@@ -529,6 +535,7 @@ void SettingManager::LoadSettings() {
 	SettingsMain.Main.RenderPreTonemapping = GetSettingI("Main.Main.Misc", "RenderPreTonemapping");
 	SettingsMain.Main.FrameChain = GetSettingI("Main.Main.Performance", "FrameChain");
 	SettingsMain.Main.ChainUsesGameTexture = GetSettingI("Main.Main.Performance", "ChainUsesGameTexture");
+	SettingsMain.Main.OriginalBehaviour = GetSettingI("Main.Main.Compat", "OriginalBehaviour");
 	SettingsMain.Main.DedicatedGodRays = GetSettingI("Main.Main.Performance", "DedicatedGodRays");
 	SettingsMain.Main.SlimDepthBuffer = GetSettingI("Main.Main.Performance", "SlimDepthBuffer");
 	SettingsMain.Main.DedicatedAO = GetSettingI("Main.Main.Performance", "DedicatedAO");
@@ -538,10 +545,22 @@ void SettingManager::LoadSettings() {
 	SettingsMain.Main.SkipUnusedCubeMap = GetSettingI("Main.Main.Performance", "SkipUnusedCubeMap");
 	SettingsMain.Main.CubeMapCameraCulling = GetSettingI("Main.Main.Performance", "CubeMapCameraCulling");
 	SettingsMain.Main.PartialShadowAtlasUpdate = GetSettingI("Main.Main.Performance", "PartialShadowAtlasUpdate");
+	SettingsMain.Main.StaggeredSunShadows = GetSettingI("Main.Main.Performance", "StaggeredSunShadows");
+	SettingsMain.Main.SkipRedundantConstants = GetSettingI("Main.Main.Performance", "SkipRedundantConstants");
 	SettingsMain.Main.SharedShadowWalk = GetSettingI("Main.Main.Performance", "SharedShadowWalk");
 	SettingsMain.Main.BatchScriptSettings = GetSettingI("Main.Main.Performance", "BatchScriptSettings");
+	SettingsMain.Main.BatchBoneUploads = GetSettingI("Main.Main.Performance", "BatchBoneUploads");
+	SettingsMain.Main.PortalLightPriority = GetSettingI("Main.Main.Performance", "PortalLightPriority");
+	SettingsMain.Main.PortalCullUnshadowed = GetSettingI("Main.Main.Performance", "PortalCullUnshadowed");
 	SettingsMain.Main.HiddenObjectCulling = GetSettingI("Main.Main.Performance", "HiddenObjectCulling");
 	SettingsMain.Main.HiddenObjectCullingMaxAge = (UInt8)std::clamp(GetSettingI("Main.Main.Performance", "HiddenObjectCullingMaxAge"), 1, 7);
+	if (SettingsMain.Main.OriginalBehaviour) {	// stock NVR: none of our performance ports (Terrain and POM keys are gated where they are read)
+		SettingsMain.Main.FrameChain = SettingsMain.Main.ChainUsesGameTexture = SettingsMain.Main.DedicatedGodRays = false;
+		SettingsMain.Main.SlimDepthBuffer = SettingsMain.Main.DedicatedAO = SettingsMain.Main.CompositeFog = SettingsMain.Main.MergedPointShadows = false;
+		SettingsMain.Main.CubeMapFaceCulling = SettingsMain.Main.SkipUnusedCubeMap = SettingsMain.Main.CubeMapCameraCulling = false;
+		SettingsMain.Main.PartialShadowAtlasUpdate = SettingsMain.Main.SharedShadowWalk = SettingsMain.Main.BatchScriptSettings = false;
+		SettingsMain.Main.BatchBoneUploads = SettingsMain.Main.PortalLightPriority = SettingsMain.Main.PortalCullUnshadowed = SettingsMain.Main.HiddenObjectCulling = false;
+	}
 
 	SettingsMain.FrameRate.SmartControl = GetSettingI("Main.FrameRate.SmartControl", "SmartControl");
 	SettingsMain.FrameRate.SmartControlFPS = GetSettingI("Main.FrameRate.SmartControl", "SmartControlFPS");
@@ -724,13 +743,25 @@ void SettingManager::LoadSettings() {
 
 	SettingsMain.Locations.Enabled = GetSettingI("Main.Main.Locations", "Enabled");
 	SettingsMain.Locations.BlendSeconds = GetSettingF("Main.Main.Locations", "BlendSeconds");
+	SettingsMain.Locations.BlendHz = GetSettingF("Main.Main.Locations", "BlendHz");
 	SettingsMain.Locations.DebugLog = GetSettingI("Main.Main.Locations", "DebugLog");
 	SettingsMain.Locations.PresetEditor = GetSettingI("Main.Main.Locations", "PresetEditor");
+	SettingsMain.WeatherPresets.Enabled = GetSettingI("Main.Main.WeatherPresets", "Enabled");
+	SettingsMain.WeatherPresets.FollowGameTransition = GetSettingI("Main.Main.WeatherPresets", "FollowGameTransition");
+	SettingsMain.WeatherPresets.BlendSeconds = GetSettingF("Main.Main.WeatherPresets", "BlendSeconds");
+	SettingsMain.WeatherPresets.TimeSlots = GetSettingI("Main.Main.WeatherPresets", "TimeSlots");
+	SettingsMain.WeatherPresets.DawnStart = GetSettingF("Main.Main.WeatherPresets", "DawnStart");
+	SettingsMain.WeatherPresets.DayStart = GetSettingF("Main.Main.WeatherPresets", "DayStart");
+	SettingsMain.WeatherPresets.MiddayStart = GetSettingF("Main.Main.WeatherPresets", "MiddayStart");
+	SettingsMain.WeatherPresets.DuskStart = GetSettingF("Main.Main.WeatherPresets", "DuskStart");
+	SettingsMain.WeatherPresets.NightStart = GetSettingF("Main.Main.WeatherPresets", "NightStart");
+	SettingsMain.WeatherPresets.LateNightStart = GetSettingF("Main.Main.WeatherPresets", "LateNightStart");
 	SettingsMain.Profiler.Enabled = GetSettingI("Main.Main.Profiler", "Enabled");
 	SettingsMain.Profiler.IntervalSeconds = GetSettingF("Main.Main.Profiler", "IntervalSeconds");
 	SettingsMain.Profiler.AutoBenchmark = GetSettingI("Main.Main.Profiler", "AutoBenchmark");
 	SettingsMain.Profiler.AutoBenchmarkSeconds = GetSettingF("Main.Main.Profiler", "AutoBenchmarkSeconds");
 	SettingsMain.Profiler.CellChangeTiming = GetSettingI("Main.Main.Profiler", "CellChangeTiming");
+	SettingsMain.Profiler.WorldBreakdown = GetSettingI("Main.Main.Profiler", "WorldBreakdown");
 	SettingsMain.Profiler.StartupLog = GetSettingI("Main.Main.Profiler", "StartupLog");
 
 	SettingsMain.Develop.DebugMode = GetSettingI("Main.Develop.Main", "DebugMode");
@@ -947,6 +978,7 @@ void SettingManager::SetSettingS(const char* Section, const char* Key, char* Val
 	Config.FillNode(&Node, Section, Key);
 	strcpy(Node.Value, Value);
 	SetSetting(&Node);
+	ReloadPending = true; // like SetSettingF: effects see the new text value on the next settings refresh
 
 }
 
@@ -983,6 +1015,64 @@ void SettingManager::SetSettingF(const char* Section, const char* Key, float Val
 	ReloadPending = true; // refresh the settings structs once, at the start of the next UpdateConstants (FlushPendingReload)
 }
 
+void SettingManager::SetSettingFast(const char* Section, const char* Key, float Value) {
+	if (strncmp(Section, "Shaders.", 8) || !strncmp(Section, "Shaders.Coloring", 16) || !strncmp(Section, "Shaders.Water", 13)) {
+		SetSettingF(Section, Key, Value);
+		return;
+	}
+	Configuration::ConfigNode Node;
+	if (!Config.FillNode(&Node, Section, Key) || Node.Type != Configuration::NodeType::Float) {
+		SetSettingF(Section, Key, Value);
+		return;
+	}
+	strcpy(Node.Value, ToString<float>(Value).c_str());
+	hasUnsavedChanges = true;
+	Config.SetValue(&Node, true);
+	SettingsChanged = true;	// the effects re-read their settings this frame (ShaderManager::UpdateConstants)
+	FastCount++;
+}
+
+static const tomlValue* UserKey(SettingManager::Configuration* Config, const char* Section, const char* Key) {
+	std::string path = std::string("_") + Section;
+	return FindKeyIn(Config, &Config->TomlConfig, path.c_str(), Key);
+}
+
+// True when the user set this key: it was in the toml when loaded, or its value now differs from the default (menu, Locations).
+// A default that a read copied into TomlConfig doesn't count.
+bool SettingManager::HasUserKey(const char* Section, const char* Key) {
+	if (Config.MenuWritten.count(std::string(Section) + "|" + Key)) return true;	// a runtime switch (menu, hotkey) is the user's choice; the p84 alias is only a load-time fallback
+	std::string path = std::string("_") + Section;
+	if (FindKeyIn(&Config, &Config.UserSnapshot, path.c_str(), Key)) return true;
+	const tomlValue* now = FindKeyIn(&Config, &Config.TomlConfig, path.c_str(), Key);
+	if (!now) return false;
+	const tomlValue* def = FindKeyIn(&Config, &Config.DefaultConfig, path.c_str(), Key);
+	if (!def) return true;
+	try { return toml::format(*now) != toml::format(*def); } catch (...) { return true; }
+}
+
+bool SettingManager::GetAliasF(const char* Section, const char* Key, float& Out) {
+	const tomlValue* v = UserKey(&Config, Section, Key);
+	if (!v) return false;
+	if (v->is_floating()) Out = (float)v->as_floating();
+	else if (v->is_integer()) Out = (float)v->as_integer();
+	else return false;
+	return true;
+}
+
+bool SettingManager::GetAliasB(const char* Section, const char* Key, bool& Out) {
+	const tomlValue* v = UserKey(&Config, Section, Key);
+	if (!v || !v->is_boolean()) return false;
+	Out = v->as_boolean();
+	return true;
+}
+
+bool SettingManager::GetAliasS(const char* Section, const char* Key, std::string& Out) {
+	const tomlValue* v = UserKey(&Config, Section, Key);
+	if (!v || !v->is_string()) return false;
+	Out = v->as_string();
+	return true;
+}
+
 int SettingManager::GetSettingType(const char* Section, const char* Key) {
 	std::string CacheKey = std::string(Section) + '' + Key;
 	auto it = Config.TypeCache.find(CacheKey);
@@ -1016,7 +1106,10 @@ void SettingManager::FlushPendingReload() {
 	if (!ReloadPending) return;
 	auto timer = TimeLogger();
 	LoadSettings(); // also clears ReloadPending
-	timer.LogTime("SettingManager::FlushPendingReload");
+	float ms = timer.LogTime("SettingManager::FlushPendingReload");
+	ReloadCount++;
+	ReloadMsTotal += ms;
+	if (ms > ReloadMsMax) ReloadMsMax = ms;
 }
 
 
@@ -1419,6 +1512,10 @@ bool SettingManager::GetMenuShaderEnabled(const char* Name) {
 
 	strcat(settingString, ".Status");
 	bool enabled = (bool*)GetSettingI(settingString, "Enabled");
+	if (!_stricmp(Name, "Lut") && !HasUserKey(settingString, "Enabled") && !Original()) {	// p84 preset: [Shaders.LUT.Status] Enabled
+		bool alias;
+		if (GetAliasB("Shaders.LUT.Status", "Enabled", alias)) enabled = alias;
+	}
 	if (!enabled && IsShaderForced(Name)) {
 		SetMenuShaderEnabled(Name, true);
 		enabled = true;
@@ -1432,6 +1529,7 @@ void SettingManager::SetMenuShaderEnabled(const char* Name, bool enabled) {
 	strcpy(settingString, "Shaders.");
 	strcat(settingString, Name);
 	strcat(settingString, ".Status");
+	Config.MenuWritten.insert(std::string(settingString) + "|Enabled");
 	SetSetting(settingString, "Enabled", enabled);
 }
 

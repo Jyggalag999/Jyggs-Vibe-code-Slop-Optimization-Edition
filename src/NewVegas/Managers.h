@@ -23,6 +23,7 @@ class ShadowSceneNode;		extern ShadowSceneNode*			SceneNode;
 
 #include "../Core/RenderManager.h"
 #include "../Core/SettingManager.h"
+#include "../Core/OurFeatures.h"
 #include "../Core/CommandManager.h"
 #include "../Core/TextureRecord.h"
 #include "../Core/ShaderManager.h"

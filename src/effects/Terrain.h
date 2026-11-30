@@ -54,6 +54,7 @@ public:
 		bool Enabled;
 		bool HighQuality;
 		bool Shadows;
+		bool ShadowsAtNight;	// p84 key: false = no parallax self-shadow while dayLight is 0
 		bool HeightBlend;
 		float MaxDistance;
 		float Height;
@@ -81,6 +82,8 @@ public:
 		D3DXVECTOR4		ExtraData;
 	};
 	TerrainStruct	Constants;
+	D3DXVECTOR4		VariationData;	// TESR_TerrainVariationData (c95): x Scale, y HeightInfluence, z StartDistance, w StartFade
+	D3DXVECTOR4		VariationExtra;	// TESR_TerrainVariationExtra (c96): x NormalMaps
 
 	struct ParallaxStruct {
 		D3DXVECTOR4     Data;
@@ -91,7 +94,30 @@ public:
 
 	bool			usePBR;
 
+	// Terrain Blending (p84 port, lean: HeightEdge 0 only, no debug views). Off by default, restart to turn on.
+	struct BlendingSettingsStruct {
+		bool	Enabled;
+		float	BlendDistance;
+		float	ShadowDrop;
+	};
+	BlendingSettingsStruct BlendingSettings = {};
+	D3DXVECTOR4		BlendData;		// TESR_TerrainBlendData (c176): x active this draw, y 1/BlendDistance, z MaxDistance
+	D3DXVECTOR4		BlendExtra;		// TESR_TerrainBlendExtra (c177): x,y 1/width,1/height, z TAA jitter index, w Smooth
+	D3DXVECTOR4		BlendShape;		// TESR_TerrainBlendShape (c178): x GroundWidth, y HeightBlend, z SlopeBlend, w MinPixels
+	D3DXVECTOR4		BlendProj;		// TESR_TerrainBlendProj (c179): x projection _33, y _43 (view depth = _43 / (depth - _33))
+
 	void	UpdateConstants();
 	void	RegisterConstants();
 	void	UpdateSettings();
+
+	static void	BeginWorldScene();	// called at the start / end of the game's world scene render (Render.cpp)
+	static void	EndWorldScene();
+	void	PrepareBlending();			// from ShaderRecord::SetCT of a land shader that reads TESR_TerrainBlendDepth
+	static void	NoteWorldBind() { if (BlendDepthState == 1) BindsBeforeCopy++; }
+
+private:
+	bool	CopySceneDepth();
+	static inline int					BlendDepthState = 0;	// 0 off, 1 waiting for the first land draw, 2 copied, 3 nothing to blend this frame
+	static inline IDirect3DSurface9*	BlendWorldDepth = nullptr;
+	static inline unsigned				BindsBeforeCopy = 0;
 };

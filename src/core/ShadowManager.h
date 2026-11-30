@@ -57,6 +57,10 @@ public:
 	float					shadowMapsRenderTime;
 	bool					ShadowShadersLoaded;
 	int						FrameCounter;
+	D3DXVECTOR3				OrthoRedrawPos = D3DXVECTOR3(0, 0, 0);	// camera position at the last ortho redraw (LimitFrequency 2)
+	int						OrthoFramesSince = 0;
+	int						OrthoResSeen = 0;
+	UInt32					OrthoRedrawCount = 0;	// incremented every time the ortho depth map is redrawn (WetWorld rebuilds its puddle mask then)
 	ShadowCameraWedge		CubeFaceWedge;
 	float					CubeFaceCamera[14] = {};
 	int						CubeFacesSkipped = 0;

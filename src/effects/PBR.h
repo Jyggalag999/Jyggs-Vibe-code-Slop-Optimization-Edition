@@ -117,6 +117,8 @@ public:
 		float Roughness;
 		float Metallicness;
 		float Saturation;
+		float HemisphereStrength;	// ambient: ground gets (1 - this), sky gets (1 + this) of the flat ambient
+		float AmbientSpecular;		// scale of the sky/ambient reflection
 	};
 	struct PBRSettingsStruct {
 		PBRSettings Default;
@@ -125,13 +127,34 @@ public:
 		PBRSettings NightRain;
 		PBRSettings Interiors;
 	};
-	PBRSettingsStruct Settings;
+	struct PBRSettingsAll : PBRSettingsStruct {
+		float SpecularLevel;	// scales the dielectric F0 (0.04 * normal alpha * this)
+		float GlossInfluence;	// 0 = roughness from the normal alpha only (old rule), 1 = from the mesh gloss exponent
+		bool LinearLighting;	// do the PBR math in linear colour (gamma exponent = Tonemapping Linearization)
+		int DebugView; // 0 off, 1 roughness, 2 specular level (F0), 3 metallic, 4 normal, 5 ambient only, 6 direct only
+	};
+	PBRSettingsAll Settings;
 
 	struct PBRStruct {
 		D3DXVECTOR4		Data;
 		D3DXVECTOR4		ExtraData;
+		D3DXVECTOR4		AmbientData;	// x HemisphereStrength, y AmbientSpecular, z LinearLighting, w exterior factor (1 outside, 0 inside)
+		D3DXVECTOR4		Metal;			// x strength (textures no rule covers), y grey metal, z colour start, w colour end (from NVR Unofficial Optimized p84)
+		D3DXVECTOR4		MetalLook;		// x bare-metal roughness, y polished roughness, z reflections
 	};
 	PBRStruct	Constants;
+
+	// Per-texture material rules (core/MaterialRules.h, NewVegasReloaded.dll.materials.txt), set per draw from the SetShaders hook.
+	struct MaterialRulesSettingsStruct {
+		bool Enabled = false;
+		bool DebugView = false;
+		bool LogMatches = false;
+		bool MetalOn = false;
+	};
+	MaterialRulesSettingsStruct	MaterialRulesSettings;
+	D3DXVECTOR4	MaterialRule = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 1.0f);	// x rule found, y metal strength, z 2 = full metal, w reflections
+	D3DXVECTOR4	MaterialRough = D3DXVECTOR4(-1.0f, -1.0f, 0.0f, 0.0f);	// x,y roughness range (x < 0: none), z debug view
+	D3DXVECTOR4	MaterialTint = D3DXVECTOR4(0.5f, 0.5f, 0.5f, 0.0f);
 
 	void	UpdateConstants();
 	void	RegisterConstants();

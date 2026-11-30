@@ -89,6 +89,7 @@ public:
 	const char* Name;
 	bool					HasRenderedBuffer;
 	bool					HasDepthBuffer;
+	bool					HasTerrainBlendDepth = false;
 	bool					ClearSamplers;
 };
 

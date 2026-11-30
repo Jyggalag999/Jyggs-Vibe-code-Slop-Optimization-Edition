@@ -344,6 +344,29 @@ float3 DICE(float3 color, float contrast, float brightness, float hdrMax, float 
     return color * (compressedHDRLuminance / HDRLuminance);
 }
 
+// Khronos PBR Neutral: colours below ~0.76 pass through (minus a tiny black offset), only highlights roll off
+// toward white. https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral
+float3 PBRNeutral(float3 color)
+{
+    const float startCompression = 0.8 - 0.04;
+    const float desaturation = 0.15;
+
+    color = max(0.0, color);
+    float x = min(color.r, min(color.g, color.b));
+    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+    color -= offset;
+
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < startCompression) return color;
+
+    const float d = 1.0 - startCompression;
+    float newPeak = 1.0 - d * d / (peak + d - startCompression);
+    color *= newPeak / peak;
+
+    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+    return lerp(color, newPeak.xxx, g);
+}
+
 
 float3 tonemap(float3 color)
 {
@@ -394,6 +417,10 @@ float3 tonemap(float3 color)
     else if (TESR_HDRData.x == 10)
     {
         return DICE(min(CMAX, color), TESR_LotteData.x, TESR_LotteData.y, TESR_HDRBloomData.w, TESR_LotteData.w);
+    }
+    else if (TESR_HDRData.x == 11)
+    {
+        return PBRNeutral(min(CMAX, color));
     }
     else
     {

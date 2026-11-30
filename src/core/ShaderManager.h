@@ -117,6 +117,11 @@ public:
 		
 	struct	EffectsStruct {
 		AmbientOcclusionEffect*	AmbientOcclusion;
+		AmbientLightEffect*		AmbientLight;
+		SkyViewEffect*			SkyView;
+		VolumetricLightEffect*	VolumetricLight;
+		SandstormEffect*		Sandstorm;
+		LightningEffect*		Lightning;
 		AvgLumaEffect*			AvgLuma;
 		BloodLensEffect*		BloodLens;
 		BloomEffect*			Bloom;
@@ -132,10 +137,14 @@ public:
 		ImageAdjustEffect*		ImageAdjust;
 		LensEffect*				Lens;
 		LowHFEffect*			LowHF;
+		LutEffect*				Lut;
 		MotionBlurEffect*		MotionBlur;
 		NormalsEffect*			Normals;
 		RainEffect*				Rain;
 		SharpeningEffect*		Sharpening;
+		HeatHazeEffect*			HeatHaze;
+		TAAEffect*				TAA;
+		SkyDitherEffect*		SkyDither;
 		SpecularEffect*			Specular;
 		SnowEffect*				Snow;
 		SnowAccumulationEffect*	SnowAccumulation;
@@ -146,6 +155,7 @@ public:
 		SunShadowsEffect*		SunShadows;
 		UnderwaterEffect*		Underwater;
 		VolumetricFogEffect*	VolumetricFog;
+		VolumetricCloudsEffect*	VolumetricClouds;
 		WaterLensEffect*		WaterLens;
 		WetWorldEffect*			WetWorld;
 		SMAAEffect*				SMAA;

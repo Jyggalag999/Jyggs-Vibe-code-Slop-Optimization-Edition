@@ -1,4 +1,4 @@
-# NVR Unofficial Jyggs Vibecoded Slop v1.2
+# Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) v2.0
 
 ![Jyggs Vibe-code Slop banner](docs/images/banner.png)
 
@@ -12,6 +12,22 @@ The one thing that does change the picture is `PerformancePreset`, and it's **on
 shadows (shorter range, a bit softer, fewer tiny objects casting them) for roughly 2 ms back per frame. Since 1.2 two small terrain shortcuts
 (`IsoHeightTaps`, `ParallaxLite`) are on by default too and change the picture slightly. Don't want any of that? Switch
 them off on the menu's Performance page and you have the full 4.4.1 picture again. Your own settings are never touched.
+
+## New in 2.0
+
+- **More speed.** Shader constants that didn't change aren't sent to the GPU again, and skinned meshes upload their bones
+  in one go. Against the unmodified Boutique fork on the same save and settings, that's 27.7 FPS more on average (+42%), and
+  the Mojave Outpost spot holds 67-68 FPS on my PC.
+- **New looks, all off until you turn them on.** Volumetric clouds that follow the weather (heaped clouds when it's fair,
+  flat grey layers and dark storm skies when it rains, with cloud shadows and water reflections), distant lightning with
+  thunder, a physical sky, volumetric fog and light, TAA, heat haze, sandstorms, terrain variation and blending, night and
+  interior LUT slots, and a PBR mode switch.
+- **New features page.** Every addition has its own switch, sorted into Look, Effects, PBR and Performance tabs. One
+  switch at the top gives you stock NVR back.
+- **PBR fixed.** Objects no longer get brighter or darker as you turn the camera.
+- **New name** in the menu and the DLL, drawn in whatever menu colour you pick.
+
+Where the borrowed code and art came from is credited in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 ## New in 1.2
 
@@ -147,8 +163,10 @@ with the NVR team and everyone in [License.md](License.md), and the 4.4.1 releas
 CountessAshe and Winston's Boutique fork, itself a port of
 [NVR UNOFFICIAL Optimized](https://github.com/adeesababa/NVR-Unofficial-Optimized). [WallSoGB](https://github.com/WallSoGB)'s
 IDA database made the engine digging possible. [DXVK](https://github.com/doitsujin/dxvk) is by Philip Rebohle and
-contributors (zlib/libpng license, see `DXVK (optional)/LICENSE-DXVK.txt`). Dear ImGui, toml11 and the rest of `lib/` keep
-their own licenses.
+contributors (zlib/libpng license, see `DXVK (optional)/LICENSE-DXVK.txt`). Most of the 2.0 looks come from the NVR fork
+NVR Unofficial Optimized (p84) and from Vegas Shaders by adeesababa, the lightning bolts are made from the Resource Boy
+lightning pack, and the thunder is CC0 recordings; the details are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+Dear ImGui, toml11 and the rest of `lib/` keep their own licenses.
 
 Same license as the original: GPL-3.0 with the extra terms in [License.md](License.md), provided as is. Builds have to keep
 a custom name and can't be sold.

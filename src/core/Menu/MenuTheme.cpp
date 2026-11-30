@@ -107,6 +107,18 @@ void MenuTheme::Apply(float scale, const Colors& colors) {
 	c[ImGuiCol_TableBorderLight] = Mix(line, panel, 0.5f);
 	c[ImGuiCol_TableRowBg] = Hex(0x000000, 0.0f);
 	c[ImGuiCol_TableRowBgAlt] = WithAlpha(gAccent, 0.04f);
+	c[ImGuiCol_Tab] = button;	// tabs (New features page) in the menu colour
+	c[ImGuiCol_TabHovered] = WithAlpha(gAccent, 0.45f);
+	c[ImGuiCol_TabSelected] = WithAlpha(gAccent, 0.32f);
+	c[ImGuiCol_TabSelectedOverline] = gAccent;
+	c[ImGuiCol_TabDimmed] = button;
+	c[ImGuiCol_TabDimmedSelected] = WithAlpha(gAccent, 0.22f);
+	c[ImGuiCol_TabDimmedSelectedOverline] = WithAlpha(gAccent, 0.6f);
+	c[ImGuiCol_PlotLines] = gAccent;
+	c[ImGuiCol_PlotLinesHovered] = Lighten(gAccent, 0.2f);
+	c[ImGuiCol_PlotHistogram] = gAccent;
+	c[ImGuiCol_PlotHistogramHovered] = Lighten(gAccent, 0.2f);
+	c[ImGuiCol_DragDropTarget] = gAccent;
 	c[ImGuiCol_NavCursor] = WithAlpha(gAccent, 0.0f);
 	c[ImGuiCol_ModalWindowDimBg] = Hex(0x000000, 0.55f);
 

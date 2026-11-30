@@ -25,11 +25,13 @@ public:
 	IDirect3DSurface9*		BloomSurface;
 	IDirect3DTexture9*		DepthTexture;
 	IDirect3DTexture9*		DepthTextureViewModel;
+	IDirect3DTexture9*		TerrainBlendDepthTexture = nullptr;	// Terrain Blending: world depth copied at the first land draw (null unless the feature is on)
 	IDirect3DSurface9*		CombinedDepthSurface;
 	IDirect3DTexture9*		CombinedDepthTexture;
 	IDirect3DTexture9*		DepthTextureINTZ;
 	IDirect3DSurface9*		DepthSurface;
 	TextureList				TextureCache;
+	UInt32					DefaultPoolFileTextures = 0;	// file textures loaded into D3DPOOL_DEFAULT
 	TexturePointersList		TextureNames;
     WaterMapList         	WaterHeightMapTextures;
     WaterMapList         	WaterReflectionMapTextures;

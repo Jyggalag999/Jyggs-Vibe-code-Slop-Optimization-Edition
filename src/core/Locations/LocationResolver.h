@@ -13,6 +13,7 @@ struct ResolvedValue {
 	std::string key;
 	std::string value;		// final value, may be empty
 	std::string source;		// preset the value came from
+	bool extra = false;		// not in the default preset (set only by a preset in the stack; reverts when it leaves)
 };
 
 struct Resolution {
@@ -24,10 +25,23 @@ struct Resolution {
 	std::string defaultPreset;
 	std::vector<std::string> keywords;		// aliases and preset names the target has
 	std::vector<std::string> stack;			// preset names, in order; later wins
+	std::vector<std::string> extraStack;	// presets added after the location stack (weather layer), in order
 	std::vector<ResolvedValue> values;
 };
 
 // target: editor ID of the cell (interior) or worldspace (exterior).
 Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior);
+// extra: preset names added after the location stack (later wins); names with no preset file are skipped.
+Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior, const std::vector<std::string>& extra);
+
+// Weather layer: preset names for a weather editor ID, in stack order (keyword presets, then "Weather_<id>"). Only names that exist
+// as presets of the feature, original case. Empty if none (or no editor ID).
+// worldspace: also Weather_<id>@<worldspace> (last, wins) if it exists.
+std::vector<std::string> WeatherPresetNames(const LocationConfig& cfg, Feature feature, const std::string& weatherId, const std::string& worldspace = std::string());
+// Every weather-layer name in stack order, whether a file exists or not: keyword presets, Weather_<id>, Weather_<id>@<ws>.
+std::vector<std::string> WeatherCandidates(const LocationConfig& cfg, Feature feature, const std::string& weatherId, const std::string& worldspace);
+
+// Time slot presets: <name>_<slot> for each WeatherCandidates name that has a file, same order. Empty slot = none.
+std::vector<std::string> SlotPresetNames(const LocationConfig& cfg, Feature feature, const std::string& weatherId, const std::string& worldspace, const std::string& slot);
 
 }

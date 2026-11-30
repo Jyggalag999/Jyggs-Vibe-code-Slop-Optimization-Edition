@@ -29,6 +29,7 @@ public:
 	static void Initialize();
 	static void SetConsoleInterface(NVSEConsoleInterface* apConsole);	// from the plugin load, before Initialize; may be null
 	static bool CanGoTo();												// NVSE's console interface is available
+	static bool RunConsoleLine(const char* asLine);						// run a console command (main thread); false if it failed
 
 	// Go to a location: the menu calls this, the command runs from Update on a later frame once no game menu is
 	// open ("cow <id> 0 0" for a worldspace, "coc <id>" otherwise). Only valid on the main thread.
@@ -53,6 +54,25 @@ public:
 	const Locations::LocationConfig& GetConfig() const { return Config; }	// the loaded Cartographer files (preset manager)
 	const char* FeatureName(int aiFeature) const { return Config.Features[aiFeature].Name; }
 
+	// Weather layer. Path of the NVR preset for a weather editor ID ("" if it does not exist), and saving the current
+	// NVR values to it: only values that differ from the location presets (or already in the file) are written.
+	// asSlot: "" = Weather_<id>, else the time slot preset Weather_<id>_<slot> (values that differ from the weather presets).
+	// abWorldspace: Weather_<id>@<current worldspace>, used only in that worldspace (wins over Weather_<id>).
+	std::string WeatherFileName(const std::string& asWeather, const std::string& asSlot, bool abWorldspace) const;
+	std::string WeatherPresetPath(const std::string& asWeather, const std::string& asSlot = std::string(), bool abWorldspace = false) const;
+	bool		SaveWeatherPreset(const std::string& asWeather, const std::string& asSlot, bool abWorldspace, std::string& arMessage);
+	// Time slots: while the menu is open, show one slot's values ("" = normal, "Plain" = weather presets only) so
+	// they can be edited and saved. Ends when the menu closes.
+	void		SetSlotPreview(const std::string& asSlot);
+	void		BeginEdit() { TakeEditBaseline(); }	// "the menu opened": later changes count as edits for weather saves
+	void		SetTestHour(float afHour) { TestHour = afHour; }	// DEV ONLY test runner: time slots use this hour (< 0 = game hour)
+	// LUT page: make sure the default Exterior NVR preset lists Shaders.Lut.Main File/Strength (neutral values, added
+	// once), then save the current weather's preset (Plain, or the slot previewed on the weather page).
+	bool		SaveLutToWeatherPreset(std::string& arMessage);
+	// Writes every weather of the load order to Data\KEYWORDS\NVR_Weathers.ini, grouped by the plugin that created it.
+	// An existing file keeps every line; only weathers not in it yet are added. Then reloads the config.
+	bool		DumpWeathers(std::string& arMessage);
+
 private:
 	struct Target {
 		void*		Form = nullptr;		// cell (interior) or worldspace (exterior), used to detect a change
@@ -67,11 +87,25 @@ private:
 	Target	GetTarget(TESObjectCELL* apCell);			// also builds the editor ID
 	void	Apply(TESObjectCELL* apCell, bool abInstant);
 	void	ApplyNVR(const Target& aTarget, bool abInstant);
+	void*	WantedWeather(const Target& aTarget);			// the sky's current weather if the weather layer applies, else null
+	void	SetWeatherState(const Target& aTarget);		// LastWeather, WeatherNames and the status for the current sky
+	void	ApplyWeatherLayer(bool abForce = false);		// the weather changed: re-resolve NVR and blend from the current values
+	void	RebaseBlend();									// lighting/fog blends restart from where they are now
+	// Time slots / weather x time blend
+	bool	SlotModeWanted(const Target& aTarget);
+	void	BuildSlotDefs();
+	bool	SlotPosition(int& arA, int& arB, float& arT);	// from the game hour (or the preview); false if no slots
+	void	SnapshotSlots();								// before a re-apply: remember the current blended values
+	void	StartSlotTrack();								// (re)build the caches for the current target/weather/time; uses Blending/BlendT
+	void	FillSlotCache(int aiSlot, int aiWhich, std::vector<SettingChange>* apDiscrete);	// aiWhich 0 = NewA, 1 = NewB
+	void	UpdateSlots(float afDt, bool abBlendEnded);
+	void	WriteSlotValues(bool abForce);
+	void	SetSlotStatus();
 	void	ApplyLighting(TESObjectCELL* apCell, const Target& aTarget, bool abInstant);
 	void	ApplyFog(const Target& aTarget, bool abInstant);
 	void	ApplyGameSettings(const Target& aTarget);
 	void	RestoreLighting();
-	void	StepBlend();
+	void	StepBlend(bool abWriteNvr = true);
 	void	UpdateAmbientCycle();
 	void	WriteLightingTargets(float afT);
 	void	WriteFog(float afT);
@@ -93,6 +127,7 @@ private:
 	bool		Initialized = false;
 	bool		InitFailed = false;
 	void*		LastTarget = nullptr;
+	Target		CurrentTarget;					// what LastTarget was resolved as (weather layer re-applies use it)
 	// Set when a PositionPlayer hook applied a destination ahead of the load. Until the player's cell becomes that
 	// destination, the old location (HookFrom) is expected and the fallback in Update leaves it alone.
 	void*		HookTarget = nullptr;
@@ -123,10 +158,60 @@ private:
 	struct NvrBlend { std::string Section, Key; float From, To; };
 	std::vector<NvrBlend>	NvrBlends;
 
+	// Weather layer
+	void*					LastWeather = nullptr;		// TESWeather the NVR stack was resolved with (null: layer off / none)
+	std::vector<std::string> WeatherNames;				// weather presets in the NVR stack
+	bool					TransitionSeen = false;		// the sky's weather percent was below 1 since the blend started
+	unsigned				TransitionWait = 0;			// frames the percent stayed at 1 after a weather change
+
+	// Time slots (Phase 3) and the weather x time blend (Phase 4). Each key: value = lerp(old, new, BlendT), where
+	// old = lerp(OldA, OldB, TimeT) and new = lerp(NewA, NewB, TimeT). Old is the previous state's slot caches when it
+	// was steady, else a frozen snapshot (OldA == OldB) of where the values were.
+	struct SlotDef { std::string Name; float Start; };
+	struct SlotKey { std::string Section, Key; float OldA, OldB, NewA, NewB, Written, Snap; };
+	std::vector<SlotDef>	SlotDefs;
+	std::vector<SlotKey>	SlotKeys;
+	std::unordered_map<std::string, size_t> SlotIndex;	// "section:key" lowercase -> SlotKeys index
+	bool					SlotMode = false;
+	int						SlotA = -1, SlotB = -1;		// SlotDefs index; -2 = plain (weather presets only)
+	float					TimeT = 0.0f;
+	float					SlotWriteAccum = 0.0f;
+	bool					SnapValid = false;			// SnapshotSlots ran for the current SlotKeys
+	bool					SnapSteady = false;			// ... and no blend was running then (Old can keep following the time)
+	std::string				SlotPreview;				// "" none, "Plain", or a slot name (menu open only)
+	float					TestHour = -1.0f;			// DEV ONLY: test runner hour for the slot track (no game clock jumps)
+
+	// NVR values when the menu opened (weather preset save: values no preset lists that the user changed)
+	struct EditValue { std::string Section, Key, Value; int Type; };
+	void					TakeEditBaseline();
+	std::unordered_map<std::string, EditValue> EditBaseline;	// "section:key" lowercase
+	bool					EditBaselineValid = false;
+	bool					MenuWasOpen = false;
+
+	// Extra keys (set by a preset, not listed in the default preset): the user's own value, restored when no preset sets it.
+	std::unordered_map<std::string, EditValue> ExtraOwned;	// "section:key" lowercase
+	void					NoteExtras(const Locations::Resolution& aRes);
+	std::vector<Locations::ResolvedValue> WithRestores(const Locations::Resolution& aRes) const;
+	void					ForgetRestored(const Locations::Resolution& aRes);
+	void					RestoreExtras(const Locations::Resolution& aRes);
+
 	// Blending state
+	enum BlendKind { BlendLocation, BlendWeatherSeconds, BlendWeatherGame };
+	BlendKind				BlendMode = BlendLocation;
 	bool					Blending = false;
 	float					BlendT = 1.0f;
 	unsigned long long		LastTick = 0;
+
+	// Blend write throttle (BlendHz) and cost log
+	float					BlendWriteAccum = 0.0f;
+	float					BlendElapsed = 0.0f;
+	bool					BlendStatsPending = false;
+	size_t					BlendValueCount = 0;
+	UInt32					BlendStartReloads = 0;
+	double					BlendStartMs = 0.0;
+	UInt32					BlendStartFast = 0;			// SetSettingFast writes / effect update passes at the blend start
+	UInt32					BlendStartUpdates = 0;
+	double					BlendStartUpdateMs = 0.0;
 };
 
 extern LocationManager* TheLocationManager;

@@ -15,6 +15,21 @@ float4 TESR_TerrainExtraData : register(c90);
 // blendNormalMaps skip layers whose blend weight is exactly 0 (same picture, fewer taps). c94 is free in every land variant.
 float4 TESR_TerrainParallaxIso : register(c94);
 
+// Terrain Variation (p84 port): -DTERRAIN_VARIATION=1 (Shaders.Terrain.Variation.Enabled, restart). Off = this block compiles to nothing.
+#ifndef TERRAIN_VARIATION
+    #define TERRAIN_VARIATION 0
+#endif
+#ifndef TERRAIN_VARIATION_LAYERS
+    #define TERRAIN_VARIATION_LAYERS 2
+#endif
+#if TERRAIN_VARIATION
+    #if defined(__INTELLISENSE__)
+        #include "TerrainVariation.hlsl"
+    #else
+        #include "includes/TerrainVariation.hlsl"
+    #endif
+#endif
+
 // SkipEmptyLayers: a layer with weight exactly 0 adds exactly 0, so its lookups are skipped. Tested != 0 (not > 0) so a slightly
 // negative weight at an MSAA edge still adds its texel as with the option off. Inside a branch the lookups take explicit gradients
 // (odx/ody = ddx/ddy of the same uv, taken at the top level: what tex2D used implicitly).
@@ -48,6 +63,43 @@ float3 blendNormalMaps(float2 uv, float2 odx, float2 ody, int texCount, sampler2
     gloss = saturate(gloss);
     return normalize(expand(blendedNormal));
 }
+
+#if TERRAIN_VARIATION
+float3 blendDiffuseMapsVaried(float3 vertexColor, float2 uv, float2 odx, float2 ody, int texCount, sampler2D tex[7], float blends[7], StochasticOffsets stochastic, inout float tapWeights[7]) {
+    float3 color = float3(0, 0, 0);
+    [unroll] for (int i = 0; i < texCount; i++) {
+        [branch] if (blends[i] != 0 || TESR_TerrainParallaxIso.y < 0.5f) {
+            if (i < TERRAIN_VARIATION_LAYERS) {
+                [branch] if (stochastic.tap1Weight < 0.999f) color += StochasticSampleAlbedo(tex[i], uv, odx, ody, stochastic, tapWeights[i]).xyz * blends[i];
+                else color += tex2Dgrad(tex[i], uv, odx, ody).xyz * blends[i];
+            }
+            else color += tex2Dgrad(tex[i], uv, odx, ody).xyz * blends[i];
+        }
+    }
+    return color * vertexColor;
+}
+
+float3 blendNormalMapsVaried(float2 uv, float2 odx, float2 ody, int texCount, sampler2D tex[7], float blends[7], float spec[7], StochasticOffsets stochastic, float tapWeights[7], out float gloss, out float specExponent) {
+    gloss = 0.0f;
+    specExponent = 0.0f;
+    float3 blendedNormal = float3(0, 0, 0);
+    float4 normal;
+    [unroll] for (int i = 0; i < texCount; i++) {
+        [branch] if (blends[i] != 0 || TESR_TerrainParallaxIso.y < 0.5f) {
+            if (i < TERRAIN_VARIATION_LAYERS) {
+                [branch] if (stochastic.tap1Weight < 0.999f) normal = StochasticSampleWith(tex[i], uv, odx, ody, stochastic, tapWeights[i]);
+                else normal = tex2Dgrad(tex[i], uv, odx, ody);
+            }
+            else normal = tex2Dgrad(tex[i], uv, odx, ody);
+            blendedNormal += normal.xyz * blends[i];
+            gloss += normal.w * blends[i] * (spec[i] > 0 ? 1.0f : 0.0f);
+            specExponent += spec[i] * blends[i];
+        }
+    }
+    gloss = saturate(gloss);
+    return normalize(expand(blendedNormal));
+}
+#endif
 
 float3 getVanillaLightingAtt(float3 lightDir, float att, float3 lightColor, float3 viewDir, float3 normal, float3 albedo, float gloss, float glossPower) {
     lightDir = normalize(lightDir);

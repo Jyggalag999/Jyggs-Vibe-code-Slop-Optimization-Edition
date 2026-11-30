@@ -3,39 +3,73 @@
 void PBRShaders::RegisterConstants() {
 	TheShaderManager->RegisterConstant("TESR_PBRData", &Constants.Data);
 	TheShaderManager->RegisterConstant("TESR_PBRExtraData", &Constants.ExtraData);
+	TheShaderManager->RegisterConstant("TESR_PBRAmbientData", &Constants.AmbientData);
+	TheShaderManager->RegisterConstant("TESR_PBRMetal", &Constants.Metal);
+	TheShaderManager->RegisterConstant("TESR_PBRMetalLook", &Constants.MetalLook);
 }
 
 
 void PBRShaders::UpdateSettings() {
+	{
+		// Metal and material rules (p84 port). MetalOn turns the colour/mask metal guess on for every textured object; the rules decide per texture.
+		const bool mode2 = !TheSettingManager->Original() && TheSettingManager->GetSettingI("Shaders.PBR.Main", "Mode") == 2;	// mode 2 forces MetalOn + MaterialRules on
+		const bool metalOn = !TheSettingManager->Original() && (mode2 || TheSettingManager->GetSettingI("Shaders.PBR.Metal", "MetalOn") != 0);	// Compat.OriginalBehaviour forces the p84 ports off
+		Constants.Metal.x = metalOn ? std::clamp(TheSettingManager->GetSettingF("Shaders.PBR.Metal", "World"), 0.0f, 1.0f) : 0.0f;
+		Constants.Metal.y = std::clamp(TheSettingManager->GetSettingF("Shaders.PBR.Metal", "GreyMetal"), 0.0f, 1.0f);
+		Constants.Metal.z = std::clamp(TheSettingManager->GetSettingF("Shaders.PBR.Metal", "ColourStart"), 0.0f, 1.0f);
+		Constants.Metal.w = std::clamp(TheSettingManager->GetSettingF("Shaders.PBR.Metal", "ColourEnd"), 0.0f, 1.0f);
+		Constants.MetalLook.x = std::clamp(TheSettingManager->GetSettingF("Shaders.PBR.Metal", "Roughness"), 0.05f, 1.0f);
+		Constants.MetalLook.y = std::clamp(TheSettingManager->GetSettingF("Shaders.PBR.Metal", "PolishedRoughness"), 0.05f, 1.0f);
+		Constants.MetalLook.z = std::clamp(TheSettingManager->GetSettingF("Shaders.PBR.Metal", "Reflections"), 0.0f, 4.0f);
+		MaterialRulesSettings.Enabled = !TheSettingManager->Original() && (mode2 || TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "Enabled") != 0);
+		MaterialRulesSettings.DebugView = TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "DebugView") != 0;
+		MaterialRulesSettings.LogMatches = TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "LogMatches") != 0;
+		MaterialRulesSettings.MetalOn = metalOn;
+		MaterialRough.z = MaterialRulesSettings.Enabled && MaterialRulesSettings.DebugView ? 1.0f : 0.0f;
+	}
 	Settings.Default.Saturation = TheSettingManager->GetSettingF("Shaders.PBR.Main", "Saturation");
 	Settings.Default.Metallicness = TheSettingManager->GetSettingF("Shaders.PBR.Main", "Metallicness");
 	Settings.Default.Roughness = TheSettingManager->GetSettingF("Shaders.PBR.Main", "Roughness");
 	Settings.Default.LightScale = TheSettingManager->GetSettingF("Shaders.PBR.Main", "LightingScale");
 	Settings.Default.AmbientScale = TheSettingManager->GetSettingF("Shaders.PBR.Main", "AmbientScale");
+	Settings.Default.HemisphereStrength = TheSettingManager->GetSettingF("Shaders.PBR.Main", "HemisphereStrength");
+	Settings.Default.AmbientSpecular = TheSettingManager->GetSettingF("Shaders.PBR.Main", "AmbientSpecular");
+	Settings.LinearLighting = TheSettingManager->GetSettingI("Shaders.PBR.Main", "LinearLighting") != 0;
+	Settings.DebugView = TheSettingManager->GetSettingI("Shaders.PBR.Main", "DebugView");
+	Settings.SpecularLevel = TheSettingManager->GetSettingF("Shaders.PBR.Main", "SpecularLevel");
+	Settings.GlossInfluence = TheSettingManager->GetSettingF("Shaders.PBR.Main", "GlossInfluence");
 
 	Settings.Rain.Saturation = TheSettingManager->GetSettingF("Shaders.PBR.Rain", "Saturation");
 	Settings.Rain.Metallicness = TheSettingManager->GetSettingF("Shaders.PBR.Rain", "Metallicness");
 	Settings.Rain.Roughness = TheSettingManager->GetSettingF("Shaders.PBR.Rain", "Roughness");
 	Settings.Rain.LightScale = TheSettingManager->GetSettingF("Shaders.PBR.Rain", "LightingScale");
 	Settings.Rain.AmbientScale = TheSettingManager->GetSettingF("Shaders.PBR.Rain", "AmbientScale");
+	Settings.Rain.HemisphereStrength = TheSettingManager->GetSettingF("Shaders.PBR.Rain", "HemisphereStrength");
+	Settings.Rain.AmbientSpecular = TheSettingManager->GetSettingF("Shaders.PBR.Rain", "AmbientSpecular");
 
 	Settings.Night.Saturation = TheSettingManager->GetSettingF("Shaders.PBR.Night", "Saturation");
 	Settings.Night.Metallicness = TheSettingManager->GetSettingF("Shaders.PBR.Night", "Metallicness");
 	Settings.Night.Roughness = TheSettingManager->GetSettingF("Shaders.PBR.Night", "Roughness");
 	Settings.Night.LightScale = TheSettingManager->GetSettingF("Shaders.PBR.Night", "LightingScale");
 	Settings.Night.AmbientScale = TheSettingManager->GetSettingF("Shaders.PBR.Night", "AmbientScale");
+	Settings.Night.HemisphereStrength = TheSettingManager->GetSettingF("Shaders.PBR.Night", "HemisphereStrength");
+	Settings.Night.AmbientSpecular = TheSettingManager->GetSettingF("Shaders.PBR.Night", "AmbientSpecular");
 
 	Settings.NightRain.Saturation = TheSettingManager->GetSettingF("Shaders.PBR.NightRain", "Saturation");
 	Settings.NightRain.Metallicness = TheSettingManager->GetSettingF("Shaders.PBR.NightRain", "Metallicness");
 	Settings.NightRain.Roughness = TheSettingManager->GetSettingF("Shaders.PBR.NightRain", "Roughness");
 	Settings.NightRain.LightScale = TheSettingManager->GetSettingF("Shaders.PBR.NightRain", "LightingScale");
 	Settings.NightRain.AmbientScale = TheSettingManager->GetSettingF("Shaders.PBR.NightRain", "AmbientScale");
+	Settings.NightRain.HemisphereStrength = TheSettingManager->GetSettingF("Shaders.PBR.NightRain", "HemisphereStrength");
+	Settings.NightRain.AmbientSpecular = TheSettingManager->GetSettingF("Shaders.PBR.NightRain", "AmbientSpecular");
 
 	Settings.Interiors.Saturation = TheSettingManager->GetSettingF("Shaders.PBR.Interiors", "Saturation");
 	Settings.Interiors.Metallicness = TheSettingManager->GetSettingF("Shaders.PBR.Interiors", "Metallicness");
 	Settings.Interiors.Roughness = TheSettingManager->GetSettingF("Shaders.PBR.Interiors", "Roughness");
 	Settings.Interiors.LightScale = TheSettingManager->GetSettingF("Shaders.PBR.Interiors", "LightingScale");
 	Settings.Interiors.AmbientScale = TheSettingManager->GetSettingF("Shaders.PBR.Interiors", "AmbientScale");
+	Settings.Interiors.HemisphereStrength = TheSettingManager->GetSettingF("Shaders.PBR.Interiors", "HemisphereStrength");
+	Settings.Interiors.AmbientSpecular = TheSettingManager->GetSettingF("Shaders.PBR.Interiors", "AmbientSpecular");
 }
 
 void PBRShaders::UpdateConstants() {
@@ -44,6 +78,19 @@ void PBRShaders::UpdateConstants() {
 
 	Constants.ExtraData.x = std::lerp(TheShaderManager->GetTransitionValue(Settings.Default.Saturation, Settings.Night.Saturation, Settings.Interiors.Saturation),
 		TheShaderManager->GetTransitionValue(Settings.Rain.Saturation, Settings.NightRain.Saturation, Settings.Interiors.Saturation), rainFactor);
+
+	Constants.ExtraData.y = (float)Settings.DebugView;
+	Constants.ExtraData.z = Settings.SpecularLevel;
+	Constants.ExtraData.w = Settings.GlossInfluence;
+
+	auto blend = [&](float PBRSettings::* m) {
+		return std::lerp(TheShaderManager->GetTransitionValue(Settings.Default.*m, Settings.Night.*m, Settings.Interiors.*m),
+			TheShaderManager->GetTransitionValue(Settings.Rain.*m, Settings.NightRain.*m, Settings.Interiors.*m), rainFactor);
+	};
+	Constants.AmbientData.x = blend(&PBRSettings::HemisphereStrength);
+	Constants.AmbientData.y = blend(&PBRSettings::AmbientSpecular);
+	Constants.AmbientData.z = Settings.LinearLighting ? 1.0f : 0.0f;
+	Constants.AmbientData.w = TheShaderManager->GetTransitionValue(1.0f, 1.0f, 0.0f);
 
 	Constants.Data.x = std::lerp(TheShaderManager->GetTransitionValue(Settings.Default.Metallicness, Settings.Night.Metallicness, Settings.Interiors.Metallicness),
 		TheShaderManager->GetTransitionValue(Settings.Rain.Metallicness, Settings.NightRain.Metallicness, Settings.Interiors.Metallicness), rainFactor);

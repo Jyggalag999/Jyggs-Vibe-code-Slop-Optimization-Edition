@@ -189,6 +189,9 @@ std::vector<std::string> LocationConfig::KeywordFilesFor(const std::string& edit
 
 void LocationConfig::Load(const std::string& dataDir, const LogFn& log) {
 	std::string root = dataDir + "\\Config\\Cartographer";
+	Root = root;	// used by the weather preset save, Dump weathers and the Presets page
+	DataDir = dataDir;
+	SettingsPath = root + "\\Settings.ini";
 	Aliases.clear();
 	Keywords.clear();
 	KeywordFiles = KeywordLines = 0;
@@ -211,6 +214,7 @@ void LocationConfig::Load(const std::string& dataDir, const LogFn& log) {
 	for (int i = 0; i < FeatureCount; i++) {
 		FeatureConfig& fc = Features[i];
 		fc.Presets.clear();
+		fc.Companions.clear();
 		fc.KeywordOrder.clear();
 		fc.Excludes.clear();
 		fc.Ini = IniFile();
@@ -234,6 +238,12 @@ void LocationConfig::Load(const std::string& dataDir, const LogFn& log) {
 		// Cartographer sorts the file names descending and appends them walking from the end, which gives
 		// ascending order: a later name in the alphabet is added later and wins a tie.
 		std::sort(fc.KeywordOrder.begin(), fc.KeywordOrder.end());
+		for (auto& kv : fc.Presets) {	// "A+B" is a companion of "A" ("A+B+C" of "A+B")
+			size_t plus = kv.second.name.rfind('+');
+			if (plus == std::string::npos || plus == 0 || plus + 1 == kv.second.name.size()) continue;
+			fc.Companions[Lower(kv.second.name.substr(0, plus))].push_back(kv.second.name);
+		}
+		for (auto& kv : fc.Companions) std::sort(kv.second.begin(), kv.second.end(), [](const std::string& a, const std::string& b) { return Lower(a) < Lower(b); });
 
 		if (i == FeatureLighting) {
 			if (const IniFile::Section* s = fc.Ini.FindSection("Exclude"))

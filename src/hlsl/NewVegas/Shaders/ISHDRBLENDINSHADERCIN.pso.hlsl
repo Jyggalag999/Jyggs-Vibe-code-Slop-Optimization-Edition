@@ -16,6 +16,7 @@ float4 TESR_LotteData : register(c28); //
 float4 TESR_ToneMapping : register(c29); //
 float4 TESR_ReciprocalResolution : register(c30); //
 float4 TESR_BloomExtraData : register(c31); // .x - NVR bloom on/off.
+float4 TESR_ToneMappingClip : register(c32); // x: HueSafeClip on/off (p84)
 
 sampler2D Src0 : register(s0);
 sampler2D DestBlend : register(s1);    // base non tonemapped image
@@ -131,6 +132,15 @@ VS_OUTPUT main(VS_INPUT IN) {
         final.rgb = delinearize(final.rgb);
     }
     
+    // HueSafeClip (from NVR Unofficial Optimized p84): over-bright colours keep their hue instead of clipping to white/yellow
+    [branch] if (TESR_ToneMappingClip.x > 0.5f) {
+        const float peak = max(final.r, max(final.g, final.b));
+        [branch] if (peak > 1.0f) {
+            const float brightness = saturate(luma(final.rgb));
+            final.rgb = brightness + (final.rgb - brightness) * saturate((1.0f - brightness) / max(peak - brightness, 1e-4f));
+        }
+    }
+
     final.rgb = lerp(final.rgb, (Cinematic.z * (final.rgb - Cinematic.y)) + Cinematic.y, cinematicScalar * TESR_ToneMapping.y); // apply contrast from Cinematic, scaled by modifier
     final.rgb = lerp(final.rgb, fade, Fade.a); // apply night eye and fade
 
@@ -138,6 +148,13 @@ VS_OUTPUT main(VS_INPUT IN) {
         final.rgb = pows(final.rgb, 1/TESR_HDRData.w); // delinearize
     }
     
+    [branch] if (TESR_ToneMappingClip.y > 0.0f) {
+        const float2 p = IN.pos + TESR_ToneMappingClip.z * float2(5.588238f, 3.235f);
+        const float n = frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f)))) +
+            frac(52.9829189f * frac(dot(p + float2(47.0f, 17.0f), float2(0.06711056f, 0.00583715f)))) - 1.0f;
+        final.rgb += n * TESR_ToneMappingClip.y * saturate(final.rgb * 128.0f);
+    }
+
     OUT.color_0 = float4(final.rgb,BlurScale.z); 
 
     return OUT;

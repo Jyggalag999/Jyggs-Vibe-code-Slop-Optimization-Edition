@@ -22,8 +22,15 @@ float3 Fresnel(float3 f0, float3 f90, float cosine) {
     return f0 + (f90 - f0) * pow(1 - cosine, 5.f);
 }
 
+// Grazing reflectance: full (1) only for shiny surfaces and metals, low for dull ones (F0 0.08 or more -> 1, the 0.02 floor -> 0.25),
+// so matte rock, wood and sand don't light up toward the sun at low angles.
+float3 FresnelF90(float3 f0) {
+    return saturate(f0 * 12.5);
+}
+
 // Diffuse
 // Lambert
+// Takes F0 (not the view-dependent Fresnel): the diffuse share must not change with the camera angle.
 float3 LambertianDiffuse(float3 albedo, float3 fresnel) {
     return (1 - fresnel) * albedo / PI;
 }
@@ -73,8 +80,8 @@ float3 BRDF(float roughness, float3 fresnel, float NdotV, float NdotL, float Ndo
     return num/denom;
 }
 
-float3 PBRDiffuse(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
-    const float3 reflectance = lerp(float(0.04).rrr, albedo, metallicness);
+float3 PBRDiffuse(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
     normal = normalize(normal);
     eyeDir = normalize(eyeDir);
@@ -84,15 +91,15 @@ float3 PBRDiffuse(float metallicness, float roughness, float3 albedo, float3 nor
     const float NdotL = shades(normal, lightDir);
     const float LdotH = shades(lightDir, halfway);
     
-    const float3 fresnel = Fresnel(reflectance, (1.0).xxx, LdotH);
+    const float3 fresnel = Fresnel(reflectance, FresnelF90(reflectance), LdotH);
     
-    const float3 diffuse = (1 - metallicness) * LambertianDiffuse(albedo, fresnel);
+    const float3 diffuse = (1 - metallicness) * LambertianDiffuse(albedo, reflectance);
     
     return diffuse * NdotL * lightColor * PI;
 }
 
-float3 PBRSpecular(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
-    const float3 reflectance = lerp(float(0.04).rrr, albedo, metallicness);
+float3 PBRSpecular(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
     normal = normalize(normal);
     eyeDir = normalize(eyeDir);
@@ -104,15 +111,15 @@ float3 PBRSpecular(float metallicness, float roughness, float3 albedo, float3 no
     const float NdotH = shades(normal, halfway);
     const float LdotH = shades(lightDir, halfway);
 
-    const float3 fresnel = Fresnel(reflectance, (1.0).xxx, LdotH);
+    const float3 fresnel = Fresnel(reflectance, FresnelF90(reflectance), LdotH);
     
     const float3 spec = BRDF(roughness, fresnel, NdotV, NdotL, NdotH);
 
     return spec * NdotL * lightColor * PI;
 }
 
-float3 PBR(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
-    const float3 reflectance = lerp(float(0.04).rrr, albedo, metallicness);
+float3 PBR(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
     normal = normalize(normal);
     eyeDir = normalize(eyeDir);
@@ -124,9 +131,9 @@ float3 PBR(float metallicness, float roughness, float3 albedo, float3 normal, fl
     const float NdotH = shades(normal, halfway);
     const float LdotH = shades(lightDir, halfway);
 
-    const float3 fresnel = Fresnel(reflectance, (1.0).xxx, LdotH);
+    const float3 fresnel = Fresnel(reflectance, FresnelF90(reflectance), LdotH);
     
-    const float3 diffuse = (1 - metallicness) * LambertianDiffuse(albedo, fresnel);
+    const float3 diffuse = (1 - metallicness) * LambertianDiffuse(albedo, reflectance);
     
     const float3 spec = BRDF(roughness, fresnel, NdotV, NdotL, NdotH);
 
@@ -135,8 +142,8 @@ float3 PBR(float metallicness, float roughness, float3 albedo, float3 normal, fl
 
 #define SUN_RADIUS 0.00918043
 
-float3 PBRSunSpecular(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
-    const float3 reflectance = lerp(float(0.04).rrr, albedo, metallicness);
+float3 PBRSunSpecular(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
     normal = normalize(normal);
     eyeDir = normalize(eyeDir);
@@ -158,15 +165,15 @@ float3 PBRSunSpecular(float metallicness, float roughness, float3 albedo, float3
     const float NdotL = shades(normal, lightDir);
     const float LdotH = shades(lightDir, halfway);
 
-    const float3 fresnel = Fresnel(reflectance, (1.0).xxx, LdotH);
+    const float3 fresnel = Fresnel(reflectance, FresnelF90(reflectance), LdotH);
     
     const float3 spec = BRDF(roughness, fresnel, NdotV, NdotS, NdotH);
 
     return spec * NdotS * lightColor * PI;
 }
 
-float3 PBRSun(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
-    const float3 reflectance = lerp(float(0.04).rrr, albedo, metallicness);
+float3 PBRSun(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
     normal = normalize(normal);
     eyeDir = normalize(eyeDir);
@@ -188,11 +195,28 @@ float3 PBRSun(float metallicness, float roughness, float3 albedo, float3 normal,
     const float NdotL = shades(normal, lightDir);
     const float LdotH = shades(lightDir, halfway);
 
-    const float3 fresnel = Fresnel(reflectance, (1.0).xxx, LdotH);
+    const float3 fresnel = Fresnel(reflectance, FresnelF90(reflectance), LdotH);
     
-    const float3 diffuse = (1 - metallicness) * LambertianDiffuse(albedo, fresnel);
+    const float3 diffuse = (1 - metallicness) * LambertianDiffuse(albedo, reflectance);
     
     const float3 spec = BRDF(roughness, fresnel, NdotV, NdotS, NdotH);
 
     return (diffuse * NdotL + spec * NdotS) * lightColor * PI;
+}
+
+// Overloads without an explicit dielectric F0 (terrain, parallax, water): the fixed 0.04.
+float3 PBRDiffuse(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    return PBRDiffuse(metallicness, roughness, 0.04, albedo, normal, eyeDir, lightDir, lightColor);
+}
+float3 PBRSpecular(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    return PBRSpecular(metallicness, roughness, 0.04, albedo, normal, eyeDir, lightDir, lightColor);
+}
+float3 PBR(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    return PBR(metallicness, roughness, 0.04, albedo, normal, eyeDir, lightDir, lightColor);
+}
+float3 PBRSunSpecular(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    return PBRSunSpecular(metallicness, roughness, 0.04, albedo, normal, eyeDir, lightDir, lightColor);
+}
+float3 PBRSun(float metallicness, float roughness, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
+    return PBRSun(metallicness, roughness, 0.04, albedo, normal, eyeDir, lightDir, lightColor);
 }

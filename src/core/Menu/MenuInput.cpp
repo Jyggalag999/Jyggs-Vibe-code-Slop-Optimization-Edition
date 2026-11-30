@@ -1,6 +1,9 @@
 #include "MenuInput.h"
 #include "MenuUI.h"
 #include "../Locations/LocationApply.h"
+#ifdef NVR_DEV
+#include "../TestRunner.h"	// dev build only
+#endif
 #include "../../../lib/imgui/imgui.h"
 #include "../../../lib/imgui/backends/imgui_impl_win32.h"
 
@@ -173,6 +176,9 @@ namespace {
 		// Go (coc/cow) from the Locations window runs here, in the main loop. Run from the render hook it did the
 		// whole cell load in the middle of drawing a frame and the game froze.
 		if (TheLocationManager) TheLocationManager->RunPendingGo();
+#ifdef NVR_DEV
+		TestRunner::Update();	// dev build only
+#endif
 
 		GameMenuManager* menu = TheGameMenuManager;
 		InputControl* input = (InputControl*)apControls;

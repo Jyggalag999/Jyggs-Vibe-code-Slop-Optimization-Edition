@@ -29,6 +29,8 @@ void AmbientOcclusionEffect::UpdateSettings() {
 }
 
 bool AmbientOcclusionEffect::ShouldRender() {
+	AmbientLightEffect* light = TheShaderManager->Effects.AmbientLight;
+	if (light && light->Enabled && light->Effect && light->ShouldRender()) return false; // ambient light does the occlusion instead
 	return Constants.Enabled && !bNVAOLoaded;
 }
 

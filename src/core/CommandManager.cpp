@@ -307,7 +307,7 @@ void CommandManager::PluginCommands::SetSetting(double* result, const char* Sect
 	
 	LONGLONG profileStart = CellProfiler::Tick();
 	TheSettingManager->SetSettingF(Section, Key, Value);
-	if (!TheSettingManager->SettingsMain.Main.BatchScriptSettings) TheSettingManager->FlushPendingReload(); // 4.4.1: rebuild right away
+	if (!TheSettingManager->SettingsMain.Main.BatchScriptSettings) TheSettingManager->FlushPendingReload(); // original behaviour: rebuild right away
 	CellProfiler::OnScriptSetting(profileStart);
 	*result = 1; 
 

@@ -14,6 +14,7 @@ public:
 		D3DXVECTOR4		Aspect;
 	};
 	RainStruct	Constants;
+	bool		hideDrops = false;
 
 	void	UpdateConstants();
 	void	RegisterConstants();

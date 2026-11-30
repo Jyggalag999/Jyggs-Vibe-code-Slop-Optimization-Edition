@@ -131,6 +131,9 @@
 #include "OcclusionMath.h"
 #include "Scheduler.h"
 
+void (*GpuItemBegin)(void* device, const char* name) = nullptr;
+void (*GpuItemEnd)(void* device) = nullptr;
+
 namespace Occ {
 
 // Developer tools (log blocks of numbers and their timers, debug boxes, the compare key) are a setting here (Config::devTools).
@@ -321,6 +324,7 @@ struct Record {
 	uint32_t flapFrame = 0;                    // first quick re-hide of the current window
 	uint8_t flaps = 0;                         // quick re-hides in that window
 	bool unstable = false;                     // kept hiding its own box: never tested or hidden again (see CheckFlap)
+	bool dbgHide = false;                      // dev log: the hide decision last frame (transitions are logged)
 	bool sawPixels = false;                    // an ungrown box of it showed pixels since we last hid it
 	float tmn[3] = {}, tmx[3] = {};            // the box its pending query was drawn with
 	float amn[3] = {}, amx[3] = {};            // the box its newest answer was about
@@ -927,6 +931,16 @@ static __declspec(noinline) bool Collect(void* node, bool tree) {
 		gStats.treeCands += 1;
 		gStats.treeGeoms += rec.geoms;
 		if (hide && gCullingOn) { gStats.treeHidden += 1; gStats.treeHiddenGeoms += rec.geoms; }
+	}
+	if (kDevTools && rec.dbgHide != hide) {   // dev log: every hide/show change of an ordinary object (capped)
+		static int logged = 0;
+		if (logged++ < 3000) {
+			void* b = Game::At<void*>(ref, Game::Ref_Base);
+			Log("[frame %u] %s ref %08X base %08X pixels %u streak %u r %.0f box %.0f x %.0f x %.0f cam %s", gFrame, hide ? "HIDE" : "show",
+				formID, b ? Game::At<uint32_t>(b, Game::Form_ID) : 0u, rec.pixels, (unsigned)rec.zeroStreak, bound[3],
+				rec.mx[0] - rec.mn[0], rec.mx[1] - rec.mn[1], rec.mx[2] - rec.mn[2], gCullingOn ? "culling" : "measuring");
+		}
+		rec.dbgHide = hide;
 	}
 	return hide;
 }
@@ -1789,7 +1803,14 @@ static void __cdecl OpaqueHook(void* camera, void* accumulator) {
 		Log("[frame %u] compare key: land %s, grass %s, actor bone throttle %s", gFrame, gLandOn ? "ON" : "OFF",
 			gGrassOn ? "ON" : "OFF", gAnimThrottleOn ? "ON" : "OFF");
 	}
+	IDirect3DDevice9* profDevice = nullptr;
+	if (GpuItemBegin) {	// GPU profiler world breakdown (reused by the bridge, no-op when off)
+		char* r = *(char**)Game::RendererPtr;
+		if (r) profDevice = *(IDirect3DDevice9**)(r + Game::R_Device);
+		if (profDevice) GpuItemBegin(profDevice, "Occlusion queries");
+	}
 	SafeRunQueries(camera);
+	if (profDevice) GpuItemEnd(profDevice);
 	if (kDevTools) gStats.queryUs += MicrosSince(start);
 	gCandidates.clear();
 	gLampCandidates.clear();
@@ -1961,6 +1982,7 @@ static void ApplyConfig(const Config& c) {
 	gSet = c;
 	gSet.debugBoxes = kDevTools && c.debugBoxes;
 	gSet.compareKey = kDevTools ? c.compareKey : 0;
+	gSet.toggleKey = kDevTools ? c.toggleKey : 0;	// players keep culling on; the on/off key is a DevTools aid only
 }
 
 static Occlusion::State gState = Occlusion::kNotInstalled;
@@ -2050,6 +2072,8 @@ namespace Occlusion {
 		if (c.landCulling != old.landCulling) gLandOn = c.landCulling;
 		if (c.grassCulling != old.grassCulling) gGrassOn = c.grassCulling;
 	}
+
+	void SetCulling(bool on) { if (Occ::gState == kInstalled) { Occ::gCullingOn = on; Occ::Log("[test] hiding set %s", on ? "ON" : "OFF"); } }
 
 	State GetState() { return Occ::gState; }
 

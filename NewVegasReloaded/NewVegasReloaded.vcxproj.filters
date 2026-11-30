@@ -133,6 +133,12 @@
     <ClInclude Include="..\src\effects\ShadowsExterior.h">
       <Filter>Effects</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\effects\Lut.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\effects\VolumetricClouds.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\effects\Sharpening.h">
       <Filter>Effects</Filter>
     </ClInclude>
@@ -266,6 +272,9 @@
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="..\src\core\GameMenuManager.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\core\TestRunner.h">
       <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="..\src\core\Menu\MenuBackend.h">
@@ -423,6 +432,12 @@
     <ClCompile Include="..\src\effects\ShadowsInteriors.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\effects\Lut.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\effects\VolumetricClouds.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\effects\Sharpening.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
@@ -529,6 +544,12 @@
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="..\src\core\GameMenuManager.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\core\TestRunner.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\core\Locations\LocationTests.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="..\lib\imgui\imgui.cpp">

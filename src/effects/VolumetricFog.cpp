@@ -1,3 +1,4 @@
+#include <cmath>
 #include "VolumetricFog.h"
 #include "../core/GpuProfiler.h"
 
@@ -44,6 +45,15 @@ void VolumetricFogEffect::UpdateSettings(){
 		Constants.SimpleFog.z = TheSettingManager->GetSettingF(SettingCategory, "FogNight");
 		Constants.SimpleFog.w = TheSettingManager->GetSettingF(SettingCategory, "SimpleFogSkyColor");
 		Constants.HighFog.w = TheSettingManager->GetSettingF(SettingCategory, "HeightFogSkyColor");
+
+		// Optional analytic height fog with a sun lobe (exteriors). Amount 0 = off, the shader skips it.
+		Constants.Scatter.x = TheSettingManager->GetSettingF(SettingCategory, "ScatterFogAmount");
+		Constants.Scatter.y = TheSettingManager->GetSettingF(SettingCategory, "ScatterFogDensity");
+		Constants.Scatter.z = TheSettingManager->GetSettingF(SettingCategory, "ScatterFogFalloff");
+		Constants.Scatter.w = TheSettingManager->GetSettingF(SettingCategory, "ScatterFogBaseHeight");
+		Constants.Scatter2.x = TheSettingManager->GetSettingF(SettingCategory, "ScatterFogSun");
+		Constants.Scatter2.y = TheSettingManager->GetSettingF(SettingCategory, "ScatterFogAnisotropy");
+		Constants.Scatter2.z = TheSettingManager->GetSettingF(SettingCategory, "ScatterFogStart");
 	}
 	else {
 		// these settings don't do anything in interiors
@@ -55,6 +65,49 @@ void VolumetricFogEffect::UpdateSettings(){
 		Constants.SimpleFog.z = 1.0;
 		Constants.SimpleFog.w = 0.0;
 		Constants.HighFog.w = 0.0;
+		Constants.Scatter = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
+		Constants.Scatter2 = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+
+	// p84 fog model (UNOFFICIAL, off by default): Modern = true switches the fog pass to the ported p84 model.
+	{
+		const bool ext = TheShaderManager->GameState.isExterior;
+		const bool original = TheSettingManager->Original();
+		const bool p84Preset = OurFeatures::Active(OurFeatures::FogAliases) && TheSettingManager->HasUserKey(SettingCategory, "LegacyFog");	// only a p84 preset (it has this key) feeds aliases
+		// p84 preset keys: a Modern* key that is absent from the user's toml reads the p84 name (Modern prefix dropped) from it.
+		// Night keys live in p84's own [Night] section. Never written. A p84 preset with LegacyFog = true runs our stock fog.
+		auto F = [&](const char* key) {
+			if (p84Preset && !TheSettingManager->HasUserKey(SettingCategory, key)) {
+				static const struct { const char* ours; const char* section; const char* p84; } alias[] = {
+					{ "ModernDensity", "", "BaseDensity" }, { "ModernMorningFogDip", "", "MorningFogDip" }, { "ModernSunriseSunsetBoost", "", "SunriseSunsetBoost" },
+					{ "ModernHeightFalloff", "", "HeightFalloff" }, { "ModernMaxHeight", "", "MaxHeight" }, { "ModernHeightInfluence", "", "HeightInfluence" },
+					{ "ModernMinDensityFloor", "", "MinDensityFloor" }, { "ModernExtinction", "", "Extinction" }, { "ModernInscattering", "", "Inscattering" },
+					{ "ModernNoiseStrength", "", "NoiseStrength" }, { "ModernNoiseScale", "", "NoiseScale" }, { "ModernWindAngle", "", "WindAngle" },
+					{ "ModernWindSpeed", "", "WindSpeed" }, { "ModernPhaseAsymmetry", "", "PhaseAsymmetry" }, { "ModernSunGlow", "", "SunGlow" },
+					{ "ModernAerialStrength", "", "AerialStrength" }, { "ModernAerialRangeStart", "", "AerialRangeStart" },
+					{ "ModernAerialDayFadeStart", "", "AerialDayFadeStart" }, { "ModernEdgeAA", "", "EdgeAA" },
+					{ "ModernNightDensityScale", ".Night", "DensityScale" }, { "ModernNightAmbientStrength", ".Night", "NightAmbientStrength" } };
+				for (const auto& a : alias) {
+					if (strcmp(a.ours, key)) continue;
+					std::string section = a.section[0] ? "Shaders.VolumetricFog.Night" : SettingCategory;
+					float v;
+					if (TheSettingManager->GetAliasF(section.c_str(), a.p84, v)) return v;
+					break;
+				}
+			}
+			return TheSettingManager->GetSettingF(SettingCategory, key);
+		};
+		bool modern = !original && TheSettingManager->GetSettingI(SettingCategory, "Modern") != 0;
+		bool legacyAlias;
+		if (p84Preset && !TheSettingManager->HasUserKey(SettingCategory, "Modern") && TheSettingManager->GetAliasB(SettingCategory, "LegacyFog", legacyAlias)) modern = !legacyAlias;
+		const float wind = F("ModernWindAngle") * 3.14159265f / 180.0f;
+		const float speed = F("ModernWindSpeed");
+		Constants.Modern[0] = D3DXVECTOR4(modern ? 1.0f : 0.0f, F("ModernDensity"), F("ModernMorningFogDip"), F("ModernSunriseSunsetBoost"));
+		Constants.Modern[1] = D3DXVECTOR4(F("ModernHeightFalloff"), F("ModernMaxHeight"), F("ModernHeightInfluence"), F("ModernMinDensityFloor"));
+		Constants.Modern[2] = D3DXVECTOR4(F("ModernExtinction"), F("ModernInscattering"), F("ModernNoiseStrength"), F("ModernNoiseScale"));
+		Constants.Modern[3] = D3DXVECTOR4(cosf(wind) * speed, sinf(wind) * speed, F("ModernPhaseAsymmetry"), ext ? F("ModernSunGlow") : 0.0f);
+		Constants.Modern[4] = D3DXVECTOR4(ext ? F("ModernAerialStrength") : 0.0f, F("ModernAerialRangeStart"), F("ModernAerialDayFadeStart"), ext ? F("ModernEdgeAA") : 0.0f);
+		Constants.Modern[5] = D3DXVECTOR4(F("ModernSkyExclusion"), F("ModernNightDensityScale"), F("ModernNightAmountScale"), F("ModernNightAmbientStrength"));
 	}
 
 
@@ -67,6 +120,14 @@ void VolumetricFogEffect::RegisterConstants(){
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogBlend", &Constants.Blend);
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogHeight", &Constants.Height);
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogData", &Constants.Data);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogScatter", &Constants.Scatter);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogScatter2", &Constants.Scatter2);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogModern", &Constants.Modern[0]);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogModern2", &Constants.Modern[1]);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogModern3", &Constants.Modern[2]);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogModern4", &Constants.Modern[3]);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogModern5", &Constants.Modern[4]);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogModern6", &Constants.Modern[5]);
 }
 
 
