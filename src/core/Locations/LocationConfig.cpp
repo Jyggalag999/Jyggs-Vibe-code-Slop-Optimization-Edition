@@ -129,6 +129,7 @@ LocationConfig::LocationConfig() {
 		Features[i].IniName = names[i][2];
 		Features[i].PresetFolder = names[i][3];
 	}
+	Features[FeatureNVR].IniOptional = true;
 }
 
 bool LocationConfig::PresetExists(Feature f, const std::string& name) const {
@@ -199,7 +200,9 @@ void LocationConfig::Load(const std::string& dataDir, const LogFn& log) {
 
 	IniFile settings;
 	bool haveSettings = settings.Load(root + "\\Settings.ini");
-	if (!haveSettings) log("Settings.ini not found, all features stay off.");
+	// No Settings.ini (no preset mod installed): built-in defaults, NVR presets on, the other features off. The same folders are
+	// used, so a preset mod's files win as soon as they are there.
+	if (!haveSettings) log("Settings.ini not found: built-in defaults (NVR presets on; Lighting, Fog and GameSettings off).");
 
 	if (const IniFile::Section* s = settings.FindSection("Keywords")) {
 		for (auto& e : s->entries) {
@@ -219,10 +222,11 @@ void LocationConfig::Load(const std::string& dataDir, const LogFn& log) {
 		fc.Excludes.clear();
 		fc.Ini = IniFile();
 		const std::string* sw = settings.Get("General", fc.SwitchKey);
-		fc.SwitchOn = sw && atof(sw->c_str()) != 0.0;
+		fc.SwitchOn = sw ? atof(sw->c_str()) != 0.0 : (!haveSettings && i == FeatureNVR);
 		fc.IniPath = root + "\\" + fc.IniName;
 		fc.HasIni = fc.Ini.Load(fc.IniPath);
-		if (fc.SwitchOn && !fc.HasIni) log(std::string(fc.Name) + " is switched on but " + fc.IniName + " is missing.");
+		if (fc.SwitchOn && !fc.HasIni) log(fc.IniOptional ? std::string(fc.IniName) + " not found: no location presets yet (weather presets still apply)."
+			: std::string(fc.Name) + " is switched on but " + fc.IniName + " is missing.");
 		if (!fc.Active()) continue;
 
 		for (auto& file : ListFiles(root + "\\" + fc.PresetFolder, ".ini")) {

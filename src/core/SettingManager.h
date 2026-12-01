@@ -163,6 +163,8 @@ struct SettingsMainStruct {
 		UInt8	KeyEnable;
 		UInt8	KeySave;
 		UInt8	KeyLocations;
+		UInt8	KeySeeThrough;		// menu open: switches see-through edit mode (faint backgrounds)
+		float	EditOpacity;		// background opacity in see-through mode (0..1)
 		UInt8	AccentColor[3];
 		UInt8	BackgroundColor[3];
 		UInt8	PanelColor[3];

@@ -115,6 +115,19 @@ std::vector<std::string> IniDocument::Sections() const {
 	return out;
 }
 
+bool IniDocument::SpacedStyle(size_t sec) const {
+	int spaced = 0, tight = 0;
+	auto count = [&](const Line& l) {
+		const size_t eq = l.raw.find('=');
+		if (eq == std::string::npos || eq == 0) return;
+		if (l.raw[eq - 1] == ' ' || l.raw[eq - 1] == '\t') spaced++; else tight++;
+	};
+	if (sec != (size_t)-1)
+		for (size_t j = sec + 1; j < Lines.size() && Lines[j].kind != SectionLine; j++) if (Lines[j].kind == KeyLine) count(Lines[j]);
+	if (!spaced && !tight) for (const Line& l : Lines) if (l.kind == KeyLine) count(l);
+	return spaced > tight;
+}
+
 bool IniDocument::Set(const std::string& section, const std::string& key, const std::string& value) {
 	int i = FindKey(section, key);
 	if (i >= 0) {
@@ -135,7 +148,7 @@ bool IniDocument::Set(const std::string& section, const std::string& key, const 
 	std::string sl = Lower(section);
 	size_t sec = (size_t)-1;
 	for (size_t j = 0; j < Lines.size(); j++) if (Lines[j].kind == SectionLine && Lower(Lines[j].section) == sl) { sec = j; break; }
-	Line nl; nl.raw = key + "=" + value; nl.kind = KeyLine; nl.section = section; nl.key = key; nl.value = value;
+	Line nl; nl.raw = key + (SpacedStyle(sec) ? " = " : "=") + value; nl.kind = KeyLine; nl.section = section; nl.key = key; nl.value = value;
 	if (sec != (size_t)-1) {
 		size_t last = sec;
 		for (size_t j = sec + 1; j < Lines.size(); j++) {
@@ -165,8 +178,17 @@ bool IniDocument::Remove(const std::string& section, const std::string& key) {
 
 static std::set<std::string>& BackedUp() { static std::set<std::string> s; return s; }
 
+// Creates every missing folder of path's parent (Data\Config\Cartographer\<preset folder> may not exist yet: no preset mod installed).
+static void EnsureParentDir(const std::string& path) {
+	for (size_t p = path.find_first_of("\\/", 3); p != std::string::npos; p = path.find_first_of("\\/", p + 1)) {
+		const std::string dir = path.substr(0, p);
+		if (GetFileAttributesA(dir.c_str()) == INVALID_FILE_ATTRIBUTES) CreateDirectoryA(dir.c_str(), nullptr);
+	}
+}
+
 bool IniDocument::Save(const std::string& path, std::string* error) {
 	auto fail = [&](const std::string& m) { if (error) *error = m; return false; };
+	EnsureParentDir(path);
 	std::string lp = Lower(path);
 	if (!BackedUp().count(lp)) {
 		DWORD attr = GetFileAttributesA(path.c_str());

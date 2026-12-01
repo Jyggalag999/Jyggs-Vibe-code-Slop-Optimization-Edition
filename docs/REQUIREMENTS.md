@@ -33,6 +33,9 @@ DLL:
   `Lighting.ini`, `Fog.ini`, `GameSettings.ini` and the `*Presets` folders), e.g. Mojave Nights NVR and Mojave
   Nights Performance Mode.
 - Cell keywords from `Data\KEYWORDS\*.ini` (all three formats: `[0]`, `[1]`, `[Keyword]`).
+- No preset mod needed: without `Settings.ini` the NVR presets are on (Lighting, Fog and GameSettings off), and without
+  `NVR.ini` there are just no location presets yet; weather presets and the Presets page still work and create the
+  folders and files on the first save.
 
 ## Conflicts
 

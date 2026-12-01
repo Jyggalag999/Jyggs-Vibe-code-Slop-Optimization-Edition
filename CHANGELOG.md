@@ -2,6 +2,20 @@
 
 Jyggs NVR Unofficial Vibecode Slop (Optimization Edition), newest first. Dates are YYYY-MM-DD.
 
+## 2.1 (2026-11-30)
+
+**Menu**
+- New **see-through edit mode**: press Home while the menu is open and its backgrounds go almost clear, so you see the picture change as you edit. Text and controls stay solid, with a dark shadow so they read over a bright sky. The key is on the Keybinds page, and the opacity (`EditOpacity`, 0.1 by default) is on the Style page.
+
+**Preset editor (Locations > Presets)**
+- New **Add NVR settings...** button for NVR presets: pick an effect section from a searchable list and add some or all of its settings with their current values.
+- NVR settings in a preset now get proper controls: a checkbox for on/off values, a number box for whole numbers, a slider for decimals, and the setting's description as a tooltip.
+- New keys follow the file's own style (`key = value` or `key=value`).
+- Locations no longer needs any Cartographer files. Without `Settings.ini` the NVR presets are on, without `NVR.ini` weather presets still apply, and the editor creates the folders and files when you save. Cartographer preset mods still work and take over when installed.
+
+**Fixes**
+- PBR mode 2 and material rules: objects no longer blink or swap their metal look when you turn the camera. Objects drawn in one batch used to keep the first object's material values; every object now gets its own.
+
 ## 2.0 (2026-11-30)
 
 The first release under version 2.0, and the name changes again: the DLL and the menu now say **Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)**. Measured against the unmodified Boutique fork on the same save and settings, this build averages 27.7 FPS more (+42%), and the Outpost save spot holds 67-68 FPS.

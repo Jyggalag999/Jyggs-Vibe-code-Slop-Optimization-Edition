@@ -16,5 +16,7 @@ namespace MenuUI {
 #ifdef NVR_DEV
 	// Dev build only: drives the pages' own write path and reads back (pages|features|sun|style|lut). One line per finding in out.
 	bool		DevRoundTrip(const std::string& what, std::vector<std::string>& out);
+	// Dev build only: writes one value the way a page's slider does (SetSetting, reload next frame, page rebuilt).
+	bool		DevSet(const std::string& section, const std::string& key, const std::string& value);
 #endif
 }

@@ -1012,6 +1012,20 @@ namespace {
 			}
 			if (cursorRow && matches) ImGui::EndDisabled();
 		}
+		{
+			float opacity = Data().SettingF("Main.Menu.Style", "EditOpacity");
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("See-through opacity");
+			Tip("Background opacity in see-through edit mode (" + Data().KeyName((int)Data().SettingF("Main.Menu.Keys", "KeySeeThrough")) + " while the menu is open): low values show the picture behind the menu as you edit.");
+			ImGui::SameLine(labelW);
+			ImGui::SetNextItemWidth(-1);
+			if (ImGui::SliderFloat("##EditOpacity", &opacity, 0.0f, 1.0f, "%.2f")) {
+				char v[16];
+				snprintf(v, sizeof(v), "%.2f", opacity);
+				CommitStyleString("EditOpacity", v);
+				gNeedLoad = true;
+			}
+		}
 
 		ImGui::Spacing();
 		ImGui::Separator();
@@ -1129,6 +1143,7 @@ namespace {
 	const Binding kBindings[] = {
 		{ "Menu", "Main.Menu.Keys", "KeyEnable", "Opens and closes this menu.", false },	// 0 would lock the menu away
 		{ "Menu", "Main.Menu.Keys", "KeyLocations", "Opens and closes the Locations window.", true },
+		{ "Menu", "Main.Menu.Keys", "KeySeeThrough", "While the menu is open: see-through edit mode (faint backgrounds, so you see the picture change as you edit). Opacity: Style page, EditOpacity.", true },
 		{ "Menu", "Main.Menu.Keys", "KeySave", "Saves the settings while the menu is open.", true },
 		{ "Occlusion culling", "Main.Main.Occlusion", "ToggleKey", "With DevTools: turns occlusion culling on and off while you play.", true },
 		{ "Occlusion culling", "Main.Main.OcclusionTuning", "CompareKey", "With DevTools: switches one occlusion feature at a time.", true },
@@ -1729,6 +1744,18 @@ void MenuUI::Draw() {
 }
 
 #ifdef NVR_DEV
+bool MenuUI::DevSet(const std::string& section, const std::string& key, const std::string& value) {
+	ConfigNode n;
+	if (!Data().FillNode(n, section, key)) return false;
+	strncpy(n.Value, value.c_str(), sizeof(n.Value) - 1);
+	n.Value[sizeof(n.Value) - 1] = 0;
+	if (Data().IsPresetOverridden(n.Section, n.Key)) Data().SetPresetSetting(n);
+	else Data().SetSetting(n);
+	gNeedLoad = true;
+	gModelDirty = true;
+	return true;
+}
+
 // DEV ONLY (NVR_DEV): drives the menu's own write path (Commit, WriteFeatureKey, SetSunValue, CommitStyle, SetLutFile) and reads back
 // through the same model builders the pages use ("reopen the page"), then reloads (ApplyChanges) and reads again, then restores.
 #include <cstdarg>

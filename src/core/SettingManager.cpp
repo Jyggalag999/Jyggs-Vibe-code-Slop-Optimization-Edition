@@ -696,6 +696,8 @@ void SettingManager::LoadSettings() {
 	SettingsMain.Menu.KeyEnable = GetSettingI("Main.Menu.Keys", "KeyEnable");
 	SettingsMain.Menu.KeySave = GetSettingI("Main.Menu.Keys", "KeySave");
 	SettingsMain.Menu.KeyLocations = GetSettingI("Main.Menu.Keys", "KeyLocations");
+	SettingsMain.Menu.KeySeeThrough = GetSettingI("Main.Menu.Keys", "KeySeeThrough");
+	SettingsMain.Menu.EditOpacity = std::clamp(GetSettingF("Main.Menu.Style", "EditOpacity"), 0.0f, 1.0f);
 	{
 		// A user toml written before the black-and-blue style holds the old default accent and none of the new keys.
 		// Treat that as unset (the file is left alone until the user saves from the Style page).

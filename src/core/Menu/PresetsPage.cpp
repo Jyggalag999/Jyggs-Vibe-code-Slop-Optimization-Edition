@@ -4,10 +4,12 @@
 #include "MenuData.h"
 #include "MenuWidgets.h"
 #include "../Locations/IniDocument.h"
+#include "LocationsWindow.h"
 #include "../../../lib/imgui/imgui.h"
 #include <map>
 #include <set>
 #include <algorithm>
+#include <cmath>
 
 // The game headers define min/max macros.
 #undef min
@@ -109,8 +111,6 @@ namespace {
 
 	void CreatePreset(const LocationConfig& cfg, int f, const std::string& name, const Preset* from) {
 		std::string path = PresetPath(cfg, f, name);
-		CreateDirectoryA(cfg.Root.c_str(), nullptr);
-		CreateDirectoryA((cfg.Root + "\\" + cfg.Features[f].PresetFolder).c_str(), nullptr);
 		if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES) { SetStatus("A file named " + FileName(path) + " already exists.", true); return; }
 		IniDocument doc;
 		if (from) {
@@ -194,6 +194,211 @@ namespace {
 	// A table cell with one line of text, cut with "..." (full text as tooltip when cut).
 	void CellText(const std::string& text) {
 		if (MenuWidgets::Ellipsized(text)) Tip(text);
+	}
+
+	/* ------------------------------------------------------------ NVR settings: typed values and the picker */
+
+	// Same text the weather preset save writes: bool true/false, int %d, float %.6g.
+	std::string FormatTyped(int type, double v) {
+		char t[64];
+		if (type == MenuNodeType::Boolean) return v != 0.0 ? "true" : "false";
+		if (type == MenuNodeType::Integer) snprintf(t, sizeof(t), "%d", (int)floor(v + 0.5));
+		else snprintf(t, sizeof(t), "%.6g", v);
+		return t;
+	}
+
+	std::string LiveText(const MenuNode& n) {
+		if (n.Type == MenuNodeType::String) return n.Value;
+		return FormatTyped((int)n.Type, Data().SettingF(n.Section, n.Key));
+	}
+
+	bool ParseBool(const std::string& v) {
+		const std::string l = Lower(v);
+		if (l == "true" || l == "yes" || l == "on") return true;
+		return atof(l.c_str()) != 0.0;
+	}
+
+	// What the menu knows about a key (FillNode), cached: the definitions do not change while the game runs.
+	struct KeyInfo { bool ok = false; int type = -1; std::string desc; bool range = false; float lo = 0.0f, hi = 1.0f; };
+	std::map<std::string, KeyInfo> gKeyInfo;
+
+	const KeyInfo& Info(const std::string& section, const std::string& key) {
+		const std::string id = Lower(section) + "|" + Lower(key);
+		auto it = gKeyInfo.find(id);
+		if (it != gKeyInfo.end()) return it->second;
+		KeyInfo& k = gKeyInfo[id];
+		MenuNode n;
+		if (!Data().FillNode(n, section, key)) return k;
+		k.ok = true; k.type = (int)n.Type; k.desc = n.Description;
+		// "[a-b] ..." in the description: the same range the menu's sliders use
+		const size_t open = n.Description.find('[');
+		if (open != std::string::npos) {
+			const char* p = n.Description.c_str() + open + 1;
+			char* end = nullptr;
+			const float a = strtof(p, &end);
+			if (end != p && *end == '-') {
+				const char* q = end + 1;
+				char* end2 = nullptr;
+				const float b = strtof(q, &end2);
+				if (end2 != q && *end2 == ']' && b > a) { k.range = true; k.lo = a; k.hi = b; }
+			}
+		}
+		return k;
+	}
+
+	void SetTyped(IniDocument& doc, const std::string& section, const std::string& key, int type, double v) { doc.Set(section, key, FormatTyped(type, v)); }
+
+	// The value cell of an NVR setting: checkbox, integer box or float slider (range from the description, else a drag box).
+	// False: not a typed NVR setting, the caller draws the text box.
+	bool DrawTypedValue(OpenFile& f, const IniDocument::Item& it) {
+		const KeyInfo& k = Info(it.section, it.key);
+		if (!k.ok || k.type == MenuNodeType::String) return false;
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (k.type == MenuNodeType::Boolean) {
+			bool b = ParseBool(it.value);
+			if (ImGui::Checkbox("##v", &b)) SetTyped(f.doc, it.section, it.key, k.type, b ? 1.0 : 0.0);
+		}
+		else if (k.type == MenuNodeType::Integer) {
+			int v = (int)floor(atof(it.value.c_str()) + 0.5);
+			if (ImGui::InputInt("##v", &v)) SetTyped(f.doc, it.section, it.key, k.type, v);
+		}
+		else {
+			float v = (float)atof(it.value.c_str());
+			bool changed;
+			if (k.range) changed = ImGui::SliderFloat("##v", &v, std::min(k.lo, v), std::max(k.hi, v), "%.4g");
+			else changed = ImGui::DragFloat("##v", &v, std::max(0.001f, fabsf(v) * 0.01f), 0.0f, 0.0f, "%.4g");
+			if (changed) SetTyped(f.doc, it.section, it.key, k.type, v);
+			Tip(k.range ? "Drag, or Ctrl+click to type any value." : "Drag sideways, or double click to type a value.");
+		}
+		return true;
+	}
+
+	// "Add NVR settings": the menu's Shaders sections (Shaders.<effect>.<group>), searchable by section and key names.
+	struct PickSection { std::string full, label, blob; };
+	std::vector<PickSection>	gPickSections;
+	bool						gPickOpen = false;
+	char						gPickFilter[64] = {};
+	std::string					gPickSel;			// full section path
+	std::vector<MenuNode>		gPickKeys;			// its keys, menu order
+	std::set<std::string>		gPickChecked;		// lowercase keys
+
+	void BuildPickSections() {
+		if (!gPickSections.empty()) return;
+		std::vector<std::string> effects;
+		Data().MenuSections(effects, "Shaders");
+		for (const std::string& e : effects) {
+			std::vector<std::string> groups;
+			Data().MenuSections(groups, ("Shaders." + e).c_str());
+			for (const std::string& g : groups) {
+				PickSection ps;
+				ps.full = "Shaders." + e + "." + g;
+				std::vector<MenuNode> keys;
+				Data().MenuSettings(keys, ps.full);
+				if (keys.empty()) continue;
+				ps.label = e + " / " + g;
+				ps.blob = Lower(ps.full);
+				for (const MenuNode& n : keys) ps.blob += " " + Lower(n.Key);
+				gPickSections.push_back(std::move(ps));
+			}
+		}
+	}
+
+	void PickSelect(const std::string& full) {
+		gPickSel = full;
+		gPickChecked.clear();
+		gPickKeys.clear();
+		if (!full.empty()) Data().MenuSettings(gPickKeys, full);
+	}
+
+	// Adds the keys of an NVR menu section with their live values, in menu order (only = lowercase key names, null = all).
+	// Keys already in the file stay as they are; keys the Performance preset sets are skipped (presets cannot change them).
+	int AddNvrKeys(IniDocument& doc, const std::string& section, const std::set<std::string>* only, int* skipped) {
+		std::vector<MenuNode> keys;
+		Data().MenuSettings(keys, section);
+		int added = 0;
+		for (const MenuNode& n : keys) {
+			if (only && !only->count(Lower(n.Key))) continue;
+			if (doc.Get(section, n.Key)) continue;
+			if (Data().IsPresetOverridden(n.Section, n.Key)) { if (skipped) (*skipped)++; continue; }
+			doc.Set(section, n.Key, LiveText(n));
+			added++;
+		}
+		return added;
+	}
+
+	void AddPicked(OpenFile& f, bool all) {
+		int skipped = 0;
+		const int added = AddNvrKeys(f.doc, gPickSel, all ? nullptr : &gPickChecked, &skipped);
+		gPickChecked.clear();
+		std::string m = "Added " + std::to_string(added) + (added == 1 ? " key" : " keys") + " to [" + gPickSel + "] with their current values";
+		if (skipped) m += " (" + std::to_string(skipped) + " skipped: set by the Performance preset)";
+		SetStatus(m + ". Save to apply.", false);
+	}
+
+	void DrawPicker(OpenFile& f) {
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float s = MenuBackend::Scale();
+		ImGui::Spacing();
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::InputTextWithHint("##pf", "search NVR settings (effect, group or key name)", gPickFilter, sizeof(gPickFilter));
+		const std::string filter = Lower(gPickFilter);
+		std::set<std::string> fileSections;
+		for (const std::string& x : f.doc.Sections()) fileSections.insert(Lower(x));
+		const float h = 300.0f * s;
+		if (!ImGui::BeginTable("##pick", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) return;
+		ImGui::TableSetupColumn("sections", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+		ImGui::TableSetupColumn("keys", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+		ImGui::TableNextRow();
+
+		ImGui::TableNextColumn();
+		ImGui::BeginChild("##ps", ImVec2(0, h), ImGuiChildFlags_None);
+		int shown = 0;
+		for (const PickSection& ps : gPickSections) {
+			if (!filter.empty() && ps.blob.find(filter) == std::string::npos) continue;
+			shown++;
+			const bool inFile = fileSections.count(Lower(ps.full)) > 0;
+			ImGui::PushID(ps.full.c_str());
+			const float x0 = ImGui::GetCursorPosX();
+			ImGui::SetNextItemAllowOverlap();
+			if (ImGui::Selectable("##s", gPickSel == ps.full)) PickSelect(ps.full);
+			ImGui::SameLine(x0 + style.ItemSpacing.x * 0.5f);
+			if (inFile) ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Accent());
+			if (MenuWidgets::Ellipsized(ps.label)) Tip(ps.full);
+			if (inFile) ImGui::PopStyleColor();
+			ImGui::PopID();
+		}
+		if (!shown) Muted("Nothing matches.");
+		ImGui::EndChild();
+
+		ImGui::TableNextColumn();
+		const float btnH = ImGui::GetFrameHeightWithSpacing();
+		ImGui::BeginChild("##pk", ImVec2(0, h - btnH), ImGuiChildFlags_None);
+		if (gPickSel.empty()) Muted("Pick a section on the left. Sections already in this preset are in the accent colour.");
+		for (const MenuNode& n : gPickKeys) {
+			ImGui::PushID(n.Key);
+			const bool present = f.doc.Get(gPickSel, n.Key) != nullptr;
+			const bool over = !present && Data().IsPresetOverridden(n.Section, n.Key);
+			bool c = present || gPickChecked.count(Lower(n.Key)) > 0;
+			ImGui::BeginDisabled(present || over);
+			if (ImGui::Checkbox(n.Key, &c)) { if (c) gPickChecked.insert(Lower(n.Key)); else gPickChecked.erase(Lower(n.Key)); }
+			ImGui::EndDisabled();
+			if (!n.Description.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) Tip(n.Description);
+			ImGui::SameLine();
+			ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Muted());
+			MenuWidgets::Ellipsized(present ? std::string("in the file") : over ? std::string("set by the Performance preset") : "= " + LiveText(n));
+			ImGui::PopStyleColor();
+			ImGui::PopID();
+		}
+		ImGui::EndChild();
+		ImGui::BeginDisabled(gPickSel.empty() || gPickChecked.empty());
+		if (ImGui::Button(("Add selected (" + std::to_string(gPickChecked.size()) + ")").c_str())) AddPicked(f, false);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(gPickSel.empty());
+		if (ImGui::Button("Add whole section")) AddPicked(f, true);
+		ImGui::EndDisabled();
+		Tip("Adds every key of the section that is not in the file yet, with its current value.");
+		ImGui::EndTable();
 	}
 
 	/* ------------------------------------------------------------ left pane */
@@ -447,11 +652,15 @@ namespace {
 						if (changed) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(MenuTheme::AccentDim()));
 						ImGui::TableNextColumn();
 						ImGui::AlignTextToFramePadding();
-						CellText(it.key);
+						{
+							const bool cut = MenuWidgets::Ellipsized(it.key);
+							const std::string desc = nvr ? Info(it.section, it.key).desc : std::string();
+							if (cut || !desc.empty()) Tip(cut ? (desc.empty() ? it.key : it.key + "\n" + desc) : desc);
+						}
 						ImGui::TableNextColumn();
 						if (dup) {
 							Muted(("ignored duplicate: " + it.value).c_str());
-						} else {
+						} else if (!nvr || !DrawTypedValue(f, it)) {
 							char buf[256];
 							strncpy_s(buf, it.value.c_str(), _TRUNCATE);
 							ImGui::SetNextItemWidth(-FLT_MIN);
@@ -491,8 +700,13 @@ namespace {
 		}
 		if (doRemove) f.doc.Remove(removeSec, removeKey);
 
-		// Add section row
+		// Add NVR settings / Add section row
 		ImGui::Separator();
+		if (nvr) {
+			if (ImGui::Button(gPickOpen ? "Close NVR settings" : "Add NVR settings...")) { gPickOpen = !gPickOpen; if (gPickOpen) { BuildPickSections(); gAddSectionOpen = false; } }
+			Tip("Pick an NVR effect section and add its settings to this preset with their current values.");
+			if (!gAddSectionOpen) ImGui::SameLine();
+		}
 		if (!gAddSectionOpen) {
 			if (ImGui::Button("Add section...")) { gAddSectionOpen = true; gAddKeyIn.clear(); gAddSection[0] = gAddKey[0] = gAddValue[0] = 0; }
 		}
@@ -514,6 +728,7 @@ namespace {
 			ImGui::SameLine();
 			if (ImGui::Button("Cancel", ImVec2(bw, 0))) gAddSectionOpen = false;
 		}
+		if (nvr && gPickOpen) DrawPicker(f);
 		ImGui::EndChild();
 	}
 
@@ -725,3 +940,140 @@ void Draw() {
 }
 
 }
+
+#ifdef NVR_DEV
+// DEV ONLY - remove before publishing (see _PLAN/TEST_RUNNER.md). Test runner command "presetedit".
+namespace {
+	std::string							gDevPath;		// the temporary weather preset
+	struct DevExpect { std::string section, key; int type; double value; };
+	std::vector<DevExpect>				gDevExpect;
+
+	bool DevFormat(std::vector<std::string>& lines) {
+		struct Case { const char* name; const char* in; const char* sec1; const char* key1; const char* sec2; const char* key2; const char* want; };
+		const Case cases[] = {
+			{ "spaced", "[A]\r\nx = 1\r\ny = 2\r\n", "A", "z", "B", "k", "[A]\r\nx = 1\r\ny = 2\r\nz = v\r\n\r\n[B]\r\nk = v\r\n" },
+			{ "tight", "[A]\nx=1\n", "A", "z", "B", "k", "[A]\nx=1\nz=v\n\n[B]\nk=v\n" },
+			{ "mixed", "[A]\nx = 1\n[B]\nq=1\nr=2\n", "B", "s", "A", "y", "[A]\nx = 1\ny = v\n[B]\nq=1\nr=2\ns=v\n" },
+			{ "empty", "", "A", "k", "A", "j", "[A]\r\nk=v\r\nj=v\r\n" },
+			{ "existing", "[A]\nKey = 1\n", "a", "key", "A", "n", "[A]\nKey = v\nn = v\n" },
+		};
+		bool ok = true;
+		for (const Case& c : cases) {
+			IniDocument d;
+			d.Parse(c.in);
+			d.Set(c.sec1, c.key1, "v");
+			d.Set(c.sec2, c.key2, "v");
+			const bool pass = d.Text() == c.want;
+			ok = ok && pass;
+			std::string got = d.Text();
+			for (size_t p; (p = got.find("\r")) != std::string::npos;) got.replace(p, 1, "\\r");
+			for (size_t p; (p = got.find("\n")) != std::string::npos;) got.replace(p, 1, "\\n");
+			lines.push_back(std::string("format ") + c.name + (pass ? " OK" : " FAILED, got: " + got));
+		}
+		return ok;
+	}
+
+	// Creates Weather_<current weather>.ini (refuses if it exists), adds two sections through the picker path, changes one bool,
+	// int and float through the typed path, saves (the save reloads the presets).
+	bool DevRun(std::vector<std::string>& lines) {
+		const LocationConfig& cfg = Data().LocConfig();
+		const std::string weather = Data().CurrentWeather();
+		if (weather.empty()) { lines.push_back("no current weather"); return false; }
+		if (!cfg.Features[FeatureNVR].Active()) { lines.push_back("NVR feature off"); return false; }
+		const std::string name = Data().WeatherFileName(weather, "", false);
+		const std::string path = PresetPath(cfg, FeatureNVR, name);
+		if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES) { lines.push_back(path + " exists already: not touching it"); return false; }
+		CreatePreset(Data().LocConfig(), FeatureNVR, name, nullptr);
+		if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) { lines.push_back("could not create " + path + ": " + gStatus); return false; }
+		gDevPath = path;
+		OpenFile& f = Open(path);
+		const char* sections[2] = { "Shaders.VolumetricClouds.Main", "Shaders.PBR.Metal" };
+		for (const char* sec : sections) {
+			int skipped = 0;
+			const int added = AddNvrKeys(f.doc, sec, nullptr, &skipped);
+			lines.push_back(std::string("added ") + sec + ": " + std::to_string(added) + " keys, " + std::to_string(skipped) + " skipped");
+		}
+		gDevExpect.clear();
+		bool have[3] = { false, false, false };
+		for (const IniDocument::Item& it : f.doc.Items()) {
+			const KeyInfo& k = Info(it.section, it.key);
+			if (!k.ok || k.type > MenuNodeType::Float || have[k.type]) continue;
+			if (_stricmp(it.key.c_str(), "Enabled") == 0) continue;	// keep the effect on
+			const double live = Data().SettingF(it.section.c_str(), it.key.c_str());
+			double v;
+			if (k.type == MenuNodeType::Boolean) v = live != 0.0 ? 0.0 : 1.0;
+			else if (k.type == MenuNodeType::Integer) v = floor(live + 0.5) + 1.0;
+			else v = k.range ? k.lo + (k.hi - k.lo) * 0.37 : live * 0.5 + 0.25;
+			if (k.type == MenuNodeType::Float) v = atof(FormatTyped(k.type, v).c_str());
+			SetTyped(f.doc, it.section, it.key, k.type, v);
+			gDevExpect.push_back({ it.section, it.key, k.type, v });
+			have[k.type] = true;
+			lines.push_back("typed " + it.section + " " + it.key + " = " + FormatTyped(k.type, v) + " (live " + FormatTyped(k.type, live) + ")");
+		}
+		SaveFile(f);
+		lines.push_back("saved: " + gStatus);
+		return have[0] && have[1] && have[2] && !gStatusError;
+	}
+
+	// The file on disk reads back the same keys, and the running values match (the preset applies to the current weather).
+	bool DevCheck(std::vector<std::string>& lines) {
+		if (gDevPath.empty()) { lines.push_back("run first"); return false; }
+		IniDocument d;
+		if (!d.Load(gDevPath)) { lines.push_back("could not read " + gDevPath); return false; }
+		std::string text = d.Text();
+		for (size_t p; (p = text.find("\r\n")) != std::string::npos;) text.replace(p, 2, " | ");
+		lines.push_back("file: " + text);
+		bool ok = true;
+		for (const DevExpect& e : gDevExpect) {
+			const std::string* v = d.Get(e.section, e.key);
+			const double live = Data().SettingF(e.section.c_str(), e.key.c_str());
+			const bool fileOk = v && *v == FormatTyped(e.type, e.value);
+			const bool liveOk = fabs(live - e.value) <= 1e-4 * std::max(1.0, fabs(e.value));
+			ok = ok && fileOk && liveOk;
+			lines.push_back(e.section + " " + e.key + ": file " + (v ? *v : std::string("-")) + (fileOk ? " OK" : " WRONG") + ", live " + FormatTyped(e.type, live) + (liveOk ? " OK" : " WRONG"));
+		}
+		return ok;
+	}
+
+	bool DevCleanup(std::vector<std::string>& lines) {
+		if (gDevPath.empty()) { lines.push_back("nothing to clean up"); return true; }
+		const bool ok = DeleteFileA(gDevPath.c_str()) != 0;
+		// folders the run created (no preset mod installed): removed only when empty
+		for (std::string dir = gDevPath; ;) {
+			const size_t cut = dir.find_last_of("\\/");
+			if (cut == std::string::npos) break;
+			dir = dir.substr(0, cut);
+			if (Lower(dir).size() < 6 || Lower(dir).rfind("\\data") == Lower(dir).size() - 5 || !RemoveDirectoryA(dir.c_str())) break;
+			lines.push_back("removed empty folder " + dir);
+		}
+		gOpen.erase(Lower(gDevPath));
+		gSel = Selection();
+		gPickOpen = false;
+		ReloadConfig();
+		lines.push_back((ok ? "deleted " : "could not delete ") + gDevPath);
+		gDevPath.clear();
+		return ok;
+	}
+}
+
+namespace PresetsPage {
+bool DevTest(const std::string& mode, std::vector<std::string>& lines) {
+	if (mode == "format") return DevFormat(lines);
+	if (mode == "run") return DevRun(lines);
+	if (mode == "check") return DevCheck(lines);
+	if (mode == "cleanup") return DevCleanup(lines);
+	if (mode == "show" || mode == "showempty") {	// the page as a user sees it: the test preset selected, the picker open on clouds
+		if (gDevPath.empty()) { lines.push_back("run first"); return false; }
+		OpenFile(gDevPath, FileName(gDevPath), FeatureNVR, FileName(gDevPath).substr(0, FileName(gDevPath).size() - 4));
+		gPickOpen = true;
+		BuildPickSections();
+		PickSelect(mode == "show" ? "Shaders.VolumetricClouds.Main" : "");
+		LocationsWindow::ShowTab(0);
+		Data().OpenLocationsWindow();
+		return true;
+	}
+	lines.push_back("usage: presetedit format|run|check|show|showempty|cleanup");
+	return false;
+}
+}
+#endif

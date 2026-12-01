@@ -86,14 +86,22 @@ Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string
 	const std::string* def = nullptr;
 	if (feature == FeatureNVR || feature == FeatureGameSettings) def = fc.Ini.Get("Main", interior ? "Interior" : "Exterior");
 	else def = fc.Ini.Get("Main", "DefaultPreset");
-	if (!def || def->empty()) { r.reason = "no default preset set"; return r; }
-	auto defIt = fc.Presets.find(Lower(*def));
-	if (defIt == fc.Presets.end()) { r.reason = "default preset '" + *def + "' does not exist"; return r; }
-	r.defaultPreset = defIt->second.name;
+	// NVR without a default preset (no NVR.ini, or no Exterior/Interior line): an empty base, so the other presets of the stack
+	// (keywords, overrides, weather) still apply as extra keys. The other features need their default preset, as in Cartographer.
+	const Preset* defPreset = nullptr;
+	if (!def || def->empty()) {
+		if (feature != FeatureNVR) { r.reason = "no default preset set"; return r; }
+	}
+	else {
+		auto defIt = fc.Presets.find(Lower(*def));
+		if (defIt == fc.Presets.end()) { r.reason = "default preset '" + *def + "' does not exist"; return r; }
+		defPreset = &defIt->second;
+		r.defaultPreset = defPreset->name;
+	}
 
 	// CRTBuildPresets: default, alias presets, keyword presets, overrides.
 	std::vector<std::string> stack;
-	stack.push_back(defIt->second.name);
+	if (defPreset) stack.push_back(defPreset->name);
 
 	for (auto& a : cfg.Aliases) {
 		if (!cfg.HasKeyword(target, Lower(a.name))) continue;
@@ -141,7 +149,7 @@ Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string
 	std::vector<const Preset*> presets;
 	for (auto& n : stack) presets.push_back(&fc.Presets.at(Lower(n)));
 	std::unordered_set<std::string> seenSections;
-	for (auto& sec : defIt->second.ini.sections) {
+	if (defPreset) for (auto& sec : defPreset->ini.sections) {
 		std::string sl = Lower(sec.name);
 		if (!seenSections.insert(sl).second) continue;
 		std::unordered_set<std::string> seenKeys;
@@ -153,7 +161,7 @@ Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string
 			v.section = sec.name;
 			v.key = e.key;
 			v.value = e.value;
-			v.source = defIt->second.name;
+			v.source = defPreset->name;
 			for (size_t i = presets.size(); i-- > 0;) {
 				const std::string* o = presets[i]->ini.Get(sec.name, e.key);
 				if (o && !o->empty()) { v.value = *o; v.source = presets[i]->name; break; }
@@ -168,7 +176,7 @@ Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string
 		std::unordered_set<std::string> known;
 		for (auto& v : r.values) known.insert(Lower(v.section + ":" + v.key));
 		for (size_t i = presets.size(); i-- > 0;) {
-			if (presets[i] == &defIt->second) continue;
+			if (presets[i] == defPreset) continue;
 			for (auto& sec : presets[i]->ini.sections) {
 				for (auto& e : sec.entries) {
 					if (e.value.empty()) continue;

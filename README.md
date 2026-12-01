@@ -1,4 +1,4 @@
-# Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) v2.0
+# Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) v2.1
 
 ![Jyggs Vibe-code Slop banner](docs/images/banner.png)
 
@@ -13,21 +13,14 @@ shadows (shorter range, a bit softer, fewer tiny objects casting them) for rough
 (`IsoHeightTaps`, `ParallaxLite`) are on by default too and change the picture slightly. Don't want any of that? Switch
 them off on the menu's Performance page and you have the full 4.4.1 picture again. Your own settings are never touched.
 
-## New in 2.0
+## What's changed
 
-- **More speed.** Shader constants that didn't change aren't sent to the GPU again, and skinned meshes upload their bones
-  in one go. Against the unmodified Boutique fork on the same save and settings, that's 27.7 FPS more on average (+42%), and
-  the Mojave Outpost spot holds 67-68 FPS on my PC.
-- **New looks, all off until you turn them on.** Volumetric clouds that follow the weather (heaped clouds when it's fair,
-  flat grey layers and dark storm skies when it rains, with cloud shadows and water reflections), distant lightning with
-  thunder, a physical sky, volumetric fog and light, TAA, heat haze, sandstorms, terrain variation and blending, night and
-  interior LUT slots, and a PBR mode switch.
-- **New features page.** Every addition has its own switch, sorted into Look, Effects, PBR and Performance tabs. One
-  switch at the top gives you stock NVR back.
-- **PBR fixed.** Objects no longer get brighter or darker as you turn the camera.
-- **New name** in the menu and the DLL, drawn in whatever menu colour you pick.
+Each version's changes are in [CHANGELOG.md](CHANGELOG.md), newest first. In short, 2.0 is faster, adds a pile of new
+looks that stay off until you switch them on (volumetric clouds, distant lightning, physical sky, fog, TAA and more) with
+a switch for each on the New features page, and fixes PBR changing brightness as you turn the camera.
 
-Where the borrowed code and art came from is credited in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+2.1 adds a see-through mode for the menu (press Home to watch the picture change while you edit), an "Add NVR
+settings" button and proper controls in the preset editor, and fixes metal objects blinking in PBR mode 2.
 
 ## 2.0 against Boutique
 
@@ -58,23 +51,6 @@ the added features and the Boutique performance work. Average FPS:
 That's +27.7 FPS on average (+42%). The one place it's slower is the Sierra Madre fountain at noon, where Boutique already
 runs 243 FPS. Run-to-run spread stayed smaller than the gap between builds at every spot. Every run, min/max FPS and the
 GPU profiler numbers are in the [full benchmark sheet](https://docs.google.com/spreadsheets/d/18Br7M_73E9W87thd2yU10Rmup6kSgJCXjlkuSocDEVI/edit?gid=0#gid=0).
-
-## New in 1.2
-
-- **Menu redone.** Search, Save and Revert sit in a fixed bar at the top, the sidebar resizes, long names don't get cut
-  off any more, and tables with several columns scroll sideways instead of squashing.
-- **Typing works.** On some setups the menu never got key presses from Windows, so you couldn't type values. It now
-  reads the keyboard the same way the game does.
-- **Keybinds page.** Every hotkey (menu, Locations window, save, occlusion toggle, screenshot...) can be rebound in the
-  menu: hit Rebind, press the new key. It warns you if a key is already taken.
-- **Preset values are editable.** Rows set by the Performance preset used to be greyed out. Now you can change them;
-  your value is saved as your own override of the preset, and Reset puts the preset's value back.
-- **Locations window (Delete key).** A preset manager for your Cartographer INIs: create, copy, edit and delete
-  presets, see every cell and worldspace that uses one, and hit **Go** to teleport there.
-- **More speed work, on by default:** built-in occlusion culling (Conor's Occlusion Culling 1.2.3), terrain
-  `SkipEmptyLayers`, and `HiddenObjectCulling`. Numbers below.
-
-Full list in [CHANGELOG.md](CHANGELOG.md).
 
 ## The door freeze is gone
 

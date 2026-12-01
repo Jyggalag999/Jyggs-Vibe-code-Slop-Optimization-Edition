@@ -137,7 +137,7 @@ ForceReflections = true     # Always render the full world in reflection for HD 
 RemoveUnderwater = false    # Disables fog underwater. Not compatible with custom underwater shader.
 
 [_Main.Main.Locations]
-Enabled = false         # Built-in Cartographer (off by default; turn on if you use Cartographer INIs without Cartographer.esp): picks NVR / lighting / fog / game settings presets for the current cell or worldspace from Data\Config\Cartographer. Stays off when Cartographer.esp is loaded.
+Enabled = false         # Built-in Cartographer (off by default): picks NVR / lighting / fog / game settings presets for the current cell, worldspace or weather from Data\Config\Cartographer (Cartographer's file format). No Cartographer mod needed: without Settings.ini the NVR presets are on, and the Presets page creates the files. Stays off while Cartographer.esp is loaded. Stays off when Cartographer.esp is loaded.
 BlendSeconds = 0.0      # Seconds to blend numeric values when presets change without a load (menu edits, reload). 0 = instant. Loads always switch instantly.
 BlendHz = 10.0          # How often a blend writes NVR values per second (each write rebuilds all settings once). 0 = every frame. When a blend ends, the log says how many rebuilds it cost and their ms.
 DebugLog = true         # Log what Locations picks and applies.
@@ -167,6 +167,7 @@ StartupLog = false      # Debug: log each startup step ([Startup] lines, with ti
 [_Main.Menu.Keys]
 KeyEnable = 207             # Keycode for the hotkey that opens and closes the menu.
 KeySave = 28                # Keycode for the hotkey to save changes done in the menu (if not used, will revert upon restart).
+KeySeeThrough = 199         # Keycode that switches see-through edit mode while the menu is open: the menu's backgrounds go faint so you see the picture change as you edit (text and controls stay solid). Default 199 = Home.
 KeyLocations = 211          # Keycode for the hotkey that opens and closes the Locations window (preset manager, teleport). Default 211 = Delete.
 
 [_Main.Menu.Style]
@@ -177,6 +178,7 @@ FrameColor = '22,28,40'           # Input fields, buttons and table rows (hover 
 TextColor = '226,232,242'         # Text.
 CursorColor = '255,255,255'       # Mouse cursor color, used when CursorMatchesAccent is off.
 CursorMatchesAccent = true        # Draw the mouse cursor in the accent color.
+EditOpacity = 0.1                 # [0.0-1.0] Opacity of the menu's window and panel backgrounds in see-through edit mode (KeySeeThrough). Text gets a dark shadow so it stays readable.
 
 [_Main.SleepingMode.Main]
 Enabled = false                         # Custom camera animation when player character goes to sleep.

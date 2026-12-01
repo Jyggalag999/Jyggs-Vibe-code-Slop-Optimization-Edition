@@ -6,6 +6,8 @@
 #include "../Occlusion/Occlusion.h"
 #include "../GameMenuManager.h"
 #include "../Menu/MenuUI.h"
+#include "../Menu/PresetsPage.h"
+#include "../Menu/MenuBackend.h"
 #include "../OurFeatures.h"
 #include <fstream>
 
@@ -219,6 +221,30 @@ void RegisterLocationTests() {
 		const bool ok = MenuUI::DevRoundTrip(a.empty() ? "" : a[0], lines);
 		for (const std::string& l : lines) Logger::Log("[Test] roundtrip %s", l.c_str());
 		m = ok ? "round trip OK" : "round trip FAILED";
+		return ok;
+	});
+	// menuset <Section> <Key> <value>: a value written the way the menu's sliders write it (applied next frame)
+	TestRunner::Register("menuset", [](const Args& a, std::string& m) {
+		if (a.size() < 3) { m = "usage: menuset <Section> <Key> <value>"; return false; }
+		const bool ok = MenuUI::DevSet(a[0], a[1], a[2]);
+		m = a[0] + " " + a[1] + (ok ? " = " + a[2] : std::string(": unknown setting"));
+		return ok;
+	});
+	// seethrough on|off: the menu's see-through edit mode (same as KeySeeThrough while the menu is open)
+	TestRunner::Register("seethrough", [](const Args& a, std::string& m) {
+		const bool want = !a.empty() && _stricmp(a[0].c_str(), "off") != 0;
+		if (MenuBackend::SeeThrough() != want) MenuBackend::ToggleSeeThrough();
+		m = std::string("see-through ") + (MenuBackend::SeeThrough() ? "on" : "off");
+		return true;
+	});
+	// presetedit format|run|check|show|showempty|cleanup: the preset editor's NVR settings picker and typed values (PresetsPage.cpp)
+	TestRunner::Register("presetedit", [](const Args& a, std::string& m) {
+		const std::string mode = a.empty() ? "" : a[0];
+		if (mode == "show" || mode == "showempty") TheGameMenuManager->Enabled = true;
+		std::vector<std::string> lines;
+		const bool ok = PresetsPage::DevTest(mode, lines);
+		for (const std::string& l : lines) Logger::Log("[Test] presetedit %s", l.c_str());
+		m = "presetedit " + mode + (ok ? " OK" : " FAILED");
 		return ok;
 	});
 	// setplayerz <Section> <Key> [offset]: set a float setting to the player's height + offset (e.g. the fog base height)

@@ -9,6 +9,7 @@ namespace MenuTheme {
 		UInt8	panel[3];
 		UInt8	frame[3];
 		UInt8	text[3];
+		float	backgroundAlpha = 1.0f;	// see-through edit mode: window, panel and popup backgrounds times this
 	};
 
 	// Applies the theme built from the five base colors (0..255 RGB), scaled for the screen height.

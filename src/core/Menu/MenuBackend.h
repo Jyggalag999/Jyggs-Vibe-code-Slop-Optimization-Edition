@@ -12,6 +12,10 @@ namespace MenuBackend {
 	// Marks the style (scale, accent color) for rebuilding before the next frame.
 	void		RequestStyleRefresh();
 
+	// See-through edit mode (KeySeeThrough): faint backgrounds, text with a dark shadow. Same windows, page and scroll.
+	void		ToggleSeeThrough();
+	bool		SeeThrough();
+
 	// Rebuilds the font/style if needed, starts an ImGui frame. Returns false if nothing can be drawn.
 	bool		BeginFrame(bool menuOpen);
 	// Renders the frame started by BeginFrame to the device.

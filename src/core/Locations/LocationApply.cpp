@@ -1244,7 +1244,7 @@ bool LocationManager::SaveWeatherPreset(const std::string& asWeather, const std:
 	if (!Active()) { arMessage = "Locations is off."; return false; }
 	if (asWeather.empty()) { arMessage = "This weather has no editor ID."; return false; }
 	const FeatureConfig& fc = Config.Features[FeatureNVR];
-	if (!fc.Active()) { arMessage = "The NVR feature is off or NVR.ini is missing (Cartographer Settings.ini)."; return false; }
+	if (!fc.Active()) { arMessage = "NVR presets are switched off (bNVR in Data\\Config\\Cartographer\\Settings.ini)."; return false; }
 	if (CurrentTarget.Form && CurrentTarget.Interior) { arMessage = "Weather presets only apply outside. Save it from an exterior."; return false; }
 	if (!CurrentTarget.Form) { arMessage = "No current location yet."; return false; }
 
@@ -1334,9 +1334,7 @@ bool LocationManager::SaveWeatherPreset(const std::string& asWeather, const std:
 		if (!ExtraOwned.count(id)) ExtraOwned[id] = *e;
 	}
 
-	CreateDirectoryA(Config.Root.c_str(), nullptr);
-	CreateDirectoryA(folder.c_str(), nullptr);
-	std::string err;
+	std::string err;	// Save creates the folders
 	if (!doc.Save(path, &err)) { arMessage = "Save failed: " + err; return false; }
 	Logger::Log("[Locations] saved weather preset %s (%u value(s) changed, %u kept, %zu new key(s))", path.c_str(), changed, kept, added.size());
 	arMessage = "Saved " + fileName + ".ini (" + std::to_string(changed) + " value(s) changed" + (kept ? ", " + std::to_string(kept) + " kept" : std::string()) + ").";

@@ -75,8 +75,10 @@ static int PreShaderId(NiD3DPixelShaderEx* Pixel, NiD3DVertexShaderEx* Vertex) {
 }
 
 // Material rules (core/MaterialRules.h, from NVR Unofficial Optimized p84, GPL): per object, the diffuse texture's path picks a class from
-// NewVegasReloaded.dll.materials.txt; its values go to pixel shader constants c197-c199 for the object shaders. Called from SetShadersHook
-// (no new hook). Does nothing unless [Shaders.PBR.MaterialRules] Enabled and PBR on.
+// NewVegasReloaded.dll.materials.txt; its values go to pixel shader constants c197-c199 for the object shaders. Called per object from the
+// RenderPassImmediately_Standard/_Skinned detours (BeginPass, so SetShadersHook, runs only when the shader or pass changes: later objects of a
+// batch would keep the first one's values and blink), and from SetShadersHook as a fallback for draws that skip those entries.
+// Does nothing unless [Shaders.PBR.MaterialRules] Enabled and PBR on.
 namespace MaterialRulesDraw {
 	static MaterialRules::Table Table;
 	static bool Loaded = false;
@@ -84,6 +86,7 @@ namespace MaterialRulesDraw {
 	static std::unordered_map<const NiSourceTexture*, Entry> ByTexture;
 	static float Current[12] = {};
 	static bool Active = false;
+	static bool PerObject = false;	// the RenderPassImmediately detours call ForObject for every object
 
 	static void Load() {
 		Loaded = true;
@@ -199,6 +202,7 @@ void __fastcall SetShadersHook(BSShader* This, UInt32 edx, UInt32 PassIndex) {
 	HiddenObjectCulling::OnBind(PixelShader);	// Vegas Shaders port: only lamp-only passes may be skipped
 	if (GpuProfiler::PreOn) GpuProfiler::PreStack(PixelShader ? PixelShader->Name : (VertexShader ? VertexShader->Name : NULL));
 	if (GpuProfiler::PreOn) GpuProfiler::PreBind(TheRenderManager->device, PreShaderId(PixelShader, VertexShader));
+	MaterialRulesDraw::Current[0] = -1.0f;	// new pass: NVR's SetupShader or another plugin may have written c197-c199, upload again
 	MaterialRulesDraw::ForObject(Geometry);
 	if (GpuProfiler::WorldOn) GpuProfiler::WorldBind(TheRenderManager->device, ClassifyWorldPass(PixelShader));
 
@@ -258,26 +262,33 @@ void __fastcall RenderFirstPersonHook(Main* This, UInt32 edx, NiDX9Renderer* Ren
 
 // HiddenObjectCulling (Vegas Shaders port, core/HiddenObjectCulling.h): detours on the entries of BSBatchRenderer::RenderPassImmediately_Standard
 // (0xB98E80) and _Skinned (0xB99110). Before() may skip a later lamp-only pass of an object judged hidden; otherwise the original runs and After()
-// ends the occlusion query. Installed at deferred init, only when the setting is on at start.
+// ends the occlusion query. The same detours upload the material rules per object (MaterialRulesDraw). Installed at deferred init, only when
+// culling or material rules/metal is on at start.
 static void(__cdecl* RenderPassStandard)(void*, UInt32, UInt32, UInt32) = (void(__cdecl*)(void*, UInt32, UInt32, UInt32))0x00B98E80;
 static void(__cdecl* RenderPassSkinned)(void*, UInt32, UInt32, UInt32) = (void(__cdecl*)(void*, UInt32, UInt32, UInt32))0x00B99110;
 
 static void __cdecl RenderPassStandardHook(void* Pass, UInt32 Arg2, UInt32 Arg3, UInt32 Arg4) {
 	if (HiddenObjectCulling::Before(Pass, true)) return;
+	if (MaterialRulesDraw::PerObject && Pass) MaterialRulesDraw::ForObject(*(NiGeometry**)Pass);
 	RenderPassStandard(Pass, Arg2, Arg3, Arg4);
 	HiddenObjectCulling::After();
 }
 
 static void __cdecl RenderPassSkinnedHook(void* Pass, UInt32 Arg2, UInt32 Arg3, UInt32 Arg4) {
 	if (HiddenObjectCulling::Before(Pass, true)) return;
+	if (MaterialRulesDraw::PerObject && Pass) MaterialRulesDraw::ForObject(*(NiGeometry**)Pass);
 	RenderPassSkinned(Pass, Arg2, Arg3, Arg4);
 	HiddenObjectCulling::After();
 }
 
-void InstallHiddenObjectCulling() {
-	if (HiddenObjectCulling::Installed) return;
-	if (!TheSettingManager->SettingsMain.Main.HiddenObjectCulling) {
-		Logger::Log("[HiddenObjectCulling] off (switch it on in the Performance page or the toml and restart): no detours installed");
+void InstallRenderPassDetours() {
+	if (HiddenObjectCulling::Installed || MaterialRulesDraw::PerObject) return;
+	const bool culling = TheSettingManager->SettingsMain.Main.HiddenObjectCulling;
+	const bool materials = !TheSettingManager->Original() && (TheSettingManager->GetSettingI("Shaders.PBR.Main", "Mode") == 2
+		|| TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "Enabled") != 0 || TheSettingManager->GetSettingI("Shaders.PBR.Metal", "MetalOn") != 0);
+	if (!culling) Logger::Log("[HiddenObjectCulling] off (switch it on in the Performance page or the toml and restart)");
+	if (!culling && !materials) {
+		Logger::Log("[HiddenObjectCulling] no RenderPassImmediately detours installed (culling and material rules/metal off at start)");
 		return;
 	}
 	// Each entry: a jump there already means another plugin detoured it (Detours stacks on top; its code still runs through the trampoline).
@@ -290,8 +301,10 @@ void InstallHiddenObjectCulling() {
 	DetourAttach(&(PVOID&)RenderPassStandard, &RenderPassStandardHook);
 	DetourAttach(&(PVOID&)RenderPassSkinned, &RenderPassSkinnedHook);
 	const LONG result = DetourTransactionCommit();
-	HiddenObjectCulling::Installed = result == NO_ERROR;
-	Logger::Log("[HiddenObjectCulling] RenderPassImmediately_Standard 0xB98E80 and _Skinned 0xB99110 detoured: %s (error %ld)", HiddenObjectCulling::Installed ? "installed" : "FAILED, nothing changed", result);
+	HiddenObjectCulling::Installed = culling && result == NO_ERROR;
+	MaterialRulesDraw::PerObject = materials && result == NO_ERROR;
+	Logger::Log("[HiddenObjectCulling] RenderPassImmediately_Standard 0xB98E80 and _Skinned 0xB99110 detoured: %s (error %ld)", result == NO_ERROR ? "installed" : "FAILED, nothing changed", result);
+	if (MaterialRulesDraw::PerObject) Logger::Log("[PBR] material rules: per-object upload via RenderPassImmediately_Standard/_Skinned");
 }
 
 void (__thiscall* RenderReflections)(WaterManager*, NiCamera*, ShadowSceneNode*) = (void (__thiscall*)(WaterManager*, NiCamera*, ShadowSceneNode*))Hooks::RenderReflections;

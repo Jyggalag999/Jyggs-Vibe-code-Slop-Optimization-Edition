@@ -1,5 +1,6 @@
 #include "MenuInput.h"
 #include "MenuUI.h"
+#include "MenuBackend.h"
 #include "../Locations/LocationApply.h"
 #ifdef NVR_DEV
 #include "../TestRunner.h"	// dev build only
@@ -240,6 +241,14 @@ namespace {
 				MenuInput::OnToggled(true);
 			}
 		}
+
+		// The see-through key works while the menu is open (game input is cleared then, so it never reaches the game).
+		static bool sSeeKeyDown = false;
+		const UInt8 seeKey = TheSettingManager->SettingsMain.Menu.KeySeeThrough;
+		const bool seeKeyDown = seeKey && input->CurrentKeyState[seeKey];
+		const bool seeKeyPressed = seeKeyDown && !sSeeKeyDown && !suppressHotkeys;
+		sSeeKeyDown = seeKeyDown;
+		if (menu->Enabled && seeKeyPressed && !MenuTextActive()) MenuBackend::ToggleSeeThrough();
 
 		// The save key works while the menu is open.
 		const UInt8 saveKey = TheSettingManager->SettingsMain.Menu.KeySave;

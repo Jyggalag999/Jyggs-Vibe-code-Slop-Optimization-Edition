@@ -66,7 +66,7 @@ extern "C" {
 			// Built-in occlusion culling (Conor's plugin, integrated). Here, after every plugin's load-time patches, so its call and
 			// vtable patches chain to whatever those left at the patched sites.
 			OcclusionBridge::InstallFromSettings();
-			InstallHiddenObjectCulling();	// Vegas Shaders port, only when its setting is on
+			InstallRenderPassDetours();	// Vegas Shaders port culling + per-object material rules, only when on at start
 
 			break;
 		}

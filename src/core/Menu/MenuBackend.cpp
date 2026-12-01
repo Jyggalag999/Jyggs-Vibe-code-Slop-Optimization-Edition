@@ -2,6 +2,8 @@
 #include "MenuInput.h"
 #include "MenuTheme.h"
 #include "Fonts.h"
+#include <vector>
+#include <algorithm>
 #include "../../../lib/imgui/imgui.h"
 #include "../../../lib/imgui/imgui_internal.h" // ImGui::RenderMouseCursor
 #include "../../../lib/imgui/backends/imgui_impl_dx9.h"
@@ -55,6 +57,69 @@ ImFont* MenuBackend::FontSemiBold() { return gSemiBold; }
 float MenuBackend::Scale() { return gScale; }
 void MenuBackend::RequestStyleRefresh() { gStyleDirty = true; }
 
+namespace {
+	bool gSeeThrough = false;
+
+	// See-through mode: a dark copy of every text triangle, offset by about a pixel, drawn just before it, so text reads
+	// over a bright sky. Text quads are the ones that sample the font atlas away from its white pixel (shapes use the
+	// white pixel). Each original draw command gets a shadow command in front of it with its own vertex range, so 16-bit
+	// indices stay valid.
+	void AddTextShadow(ImDrawData* data, float offset) {
+		if (!data) return;
+		const ImVec2 white = ImGui::GetIO().Fonts->TexUvWhitePixel;
+		data->TotalVtxCount = data->TotalIdxCount = 0;
+		std::vector<int> remap;
+		for (ImDrawList* list : data->CmdLists) {
+			ImVector<ImDrawCmd> cmds;
+			ImVector<ImDrawIdx> idx;
+			cmds.reserve(list->CmdBuffer.Size * 2);
+			idx.reserve(list->IdxBuffer.Size * 2);
+			for (const ImDrawCmd& cmd : list->CmdBuffer) {
+				if (!cmd.UserCallback && cmd.ElemCount >= 3) {
+					ImDrawCmd sh = cmd;
+					sh.VtxOffset = (unsigned)list->VtxBuffer.Size;
+					sh.IdxOffset = (unsigned)idx.Size;
+					sh.ElemCount = 0;
+					remap.clear();
+					for (unsigned i = 0; i + 2 < cmd.ElemCount; i += 3) {
+						const ImDrawIdx* t = &list->IdxBuffer[cmd.IdxOffset + i];
+						bool text = true;
+						for (int k = 0; k < 3 && text; k++) {
+							const ImVec2 uv = list->VtxBuffer[cmd.VtxOffset + t[k]].uv;
+							text = uv.x != white.x || uv.y != white.y;
+						}
+						if (!text) continue;
+						for (int k = 0; k < 3; k++) {
+							if (t[k] >= remap.size()) remap.resize(t[k] + 1, -1);
+							if (remap[t[k]] < 0) {
+								ImDrawVert v = list->VtxBuffer[cmd.VtxOffset + t[k]];
+								v.pos.x += offset; v.pos.y += offset;
+								v.col = (v.col & IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 0);	// black, same alpha
+								remap[t[k]] = list->VtxBuffer.Size - (int)sh.VtxOffset;
+								list->VtxBuffer.push_back(v);
+							}
+							idx.push_back((ImDrawIdx)remap[t[k]]);
+						}
+						sh.ElemCount += 3;
+					}
+					if (sh.ElemCount) cmds.push_back(sh);
+				}
+				ImDrawCmd orig = cmd;
+				orig.IdxOffset = (unsigned)idx.Size;
+				for (unsigned i = 0; i < cmd.ElemCount; i++) idx.push_back(list->IdxBuffer[cmd.IdxOffset + i]);
+				cmds.push_back(orig);
+			}
+			list->CmdBuffer.swap(cmds);
+			list->IdxBuffer.swap(idx);
+			data->TotalVtxCount += list->VtxBuffer.Size;
+			data->TotalIdxCount += list->IdxBuffer.Size;
+		}
+	}
+}
+
+void MenuBackend::ToggleSeeThrough() { gSeeThrough = !gSeeThrough; gStyleDirty = true; Logger::Log("Menu: see-through edit mode %s.", gSeeThrough ? "on" : "off"); }
+bool MenuBackend::SeeThrough() { return gSeeThrough; }
+
 bool MenuBackend::EnsureInit() {
 	if (gInitialised) return true;
 	if (gFailed) return false;
@@ -104,6 +169,7 @@ bool MenuBackend::BeginFrame(bool menuOpen) {
 		memcpy(colors.panel, m.PanelColor, 3);
 		memcpy(colors.frame, m.FrameColor, 3);
 		memcpy(colors.text, m.TextColor, 3);
+		colors.backgroundAlpha = gSeeThrough ? m.EditOpacity : 1.0f;
 		MenuTheme::Apply(scale, colors);
 		gStyleDirty = false;
 	}
@@ -125,5 +191,6 @@ void MenuBackend::EndFrame() {
 			MenuTheme::CursorFill(TheSettingManager->SettingsMain.Menu.CursorMatchesAccent, TheSettingManager->SettingsMain.Menu.CursorColor), IM_COL32(0, 0, 0, 255), IM_COL32(0, 0, 0, 96));
 	ImGui::EndFrame();
 	ImGui::Render();
+	if (gSeeThrough && gMenuOpen) AddTextShadow(ImGui::GetDrawData(), (std::max)(1.0f, gScale * 1.25f));
 	ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
 }

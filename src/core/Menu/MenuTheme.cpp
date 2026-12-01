@@ -70,18 +70,19 @@ void MenuTheme::Apply(float scale, const Colors& colors) {
 
 	c[ImGuiCol_Text] = text;
 	c[ImGuiCol_TextDisabled] = Mix(text, bg, 0.62f);
-	c[ImGuiCol_WindowBg] = WithAlpha(bg, 0.96f);
-	c[ImGuiCol_ChildBg] = WithAlpha(panel, 0.96f);
-	c[ImGuiCol_PopupBg] = WithAlpha(panel, 0.98f);
+	const float bgA = colors.backgroundAlpha;	// see-through edit mode: only the backgrounds go faint, controls stay as they are
+	c[ImGuiCol_WindowBg] = WithAlpha(bg, 0.96f * bgA);
+	c[ImGuiCol_ChildBg] = WithAlpha(panel, 0.96f * bgA);
+	c[ImGuiCol_PopupBg] = WithAlpha(panel, 0.98f * bgA);
 	c[ImGuiCol_Border] = WithAlpha(line, 0.0f);
 	c[ImGuiCol_BorderShadow] = Hex(0x000000, 0.0f);
 	c[ImGuiCol_FrameBg] = frame;
 	c[ImGuiCol_FrameBgHovered] = frameHover;
 	c[ImGuiCol_FrameBgActive] = frameActive;
-	c[ImGuiCol_TitleBg] = bg;
-	c[ImGuiCol_TitleBgActive] = bg;
-	c[ImGuiCol_TitleBgCollapsed] = bg;
-	c[ImGuiCol_MenuBarBg] = panel;
+	c[ImGuiCol_TitleBg] = WithAlpha(bg, bgA);
+	c[ImGuiCol_TitleBgActive] = WithAlpha(bg, bgA);
+	c[ImGuiCol_TitleBgCollapsed] = WithAlpha(bg, bgA);
+	c[ImGuiCol_MenuBarBg] = WithAlpha(panel, bgA);
 	c[ImGuiCol_ScrollbarBg] = Hex(0x000000, 0.0f);
 	c[ImGuiCol_ScrollbarGrab] = Lighten(frame, 0.14f);
 	c[ImGuiCol_ScrollbarGrabHovered] = Lighten(frame, 0.24f);

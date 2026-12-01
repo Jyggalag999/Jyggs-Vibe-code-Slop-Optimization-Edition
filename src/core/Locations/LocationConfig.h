@@ -57,8 +57,9 @@ struct FeatureConfig {
 	const char*	IniName;		// feature ini file name
 	const char*	PresetFolder;	// preset folder name
 
-	bool		SwitchOn = false;	// Settings.ini says the feature is on
+	bool		SwitchOn = false;	// Settings.ini says the feature is on (no Settings.ini: NVR on, the others off)
 	bool		HasIni = false;		// the feature ini exists
+	bool		IniOptional = false;	// NVR: works without NVR.ini (no location presets yet; weather presets still apply)
 	std::string	IniPath;			// full path of the feature ini (set even when the file is missing)
 	IniFile		Ini;
 	std::unordered_map<std::string, Preset> Presets;	// by lowercase name
@@ -68,7 +69,7 @@ struct FeatureConfig {
 	// lowercase base name -> companion preset names (original case), sorted.
 	std::unordered_map<std::string, std::vector<std::string>> Companions;
 
-	bool Active() const { return SwitchOn && HasIni; }
+	bool Active() const { return SwitchOn && (HasIni || IniOptional); }
 };
 
 struct Alias {

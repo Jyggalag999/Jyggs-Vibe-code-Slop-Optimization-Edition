@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 // The "Presets" page of the settings menu: create, edit, save and delete the Cartographer-format preset INIs
 // that Locations uses, see where a preset is used and jump to those locations.
@@ -15,4 +16,8 @@ namespace PresetsPage {
 	// Right pane tab: 0 = Values, 1 = Used by (preview program).
 	void		ShowSubTab(int tab);
 	void		OpenFile(const std::string& path, const std::string& label, int feature, const std::string& preset);
+#ifdef NVR_DEV
+	// DEV ONLY (test runner "presetedit"): format|run|check|show|showempty|cleanup, see PresetsPage.cpp.
+	bool		DevTest(const std::string& mode, std::vector<std::string>& lines);
+#endif
 }

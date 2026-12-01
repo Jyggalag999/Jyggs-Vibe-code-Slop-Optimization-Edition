@@ -24,7 +24,9 @@ public:
 	std::vector<Item> Items() const;
 	std::vector<std::string> Sections() const;			// section names in file order (duplicates included)
 
-	bool Set(const std::string& section, const std::string& key, const std::string& value);	// true if anything changed
+	// true if anything changed. A new key goes after the last key of its section (new section: at the end, after a blank line),
+	// written "key = value" when most key lines of that section (else of the file) have a space before '=', else "key=value".
+	bool Set(const std::string& section, const std::string& key, const std::string& value);
 	bool Remove(const std::string& section, const std::string& key);						// removes the first match
 	bool Dirty() const { return Modified; }
 
@@ -48,6 +50,7 @@ private:
 
 	static void Classify(Line& l, const std::string& currentSection, bool& haveSection);
 	int FindKey(const std::string& section, const std::string& key) const;
+	bool SpacedStyle(size_t sectionLine) const;	// sectionLine (size_t)-1: no such section yet, the file decides
 };
 
 }
