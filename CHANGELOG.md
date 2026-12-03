@@ -43,6 +43,7 @@ NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 - No more white sun glint and ripple blowout in rain.
 - Weather transitions no longer stick or blend in from the look you had when the game loaded.
 - The lens effect is off while the Pip-Boy is open, which removes a pink tint.
+- Snow no longer flickers onto lakes and ponds for single frames.
 - Fades with a duration of zero no longer break, and loading an older save mid-fade no longer overshoots.
 
 ## 2.1 (2026-11-30)

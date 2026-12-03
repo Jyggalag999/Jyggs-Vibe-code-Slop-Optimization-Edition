@@ -369,7 +369,9 @@ float4 Snow( VSOUT IN ) : COLOR0
 	float3 norm = GetWorldNormal(IN.UVCoord);
 
 	// early out for the character gun, water surfaces/areas and surfaces above the ortho map (such as actors)
-	float waterTreshold = (depth/farZ) * 200;
+	// at least 8 units: near the camera depth/farZ*200 is under 1 unit, and a few units of frame-to-frame drift in the
+	// water height / camera height then dropped whole frames of water out of the test (snow flickered on lakes)
+	float waterTreshold = max((depth/farZ) * 200, 8.0f);
 	float isWaterSurface = (dot(norm, float3(0, 0, 1)) > 0.9) && (worldPos.z > TESR_WaterSettings.x - waterTreshold) && (worldPos.z < TESR_WaterSettings.x + waterTreshold);
 	float objectMask = 0.0f;
 	if (TESR_SnowObjectParams.x > 0.0f && !isWaterSurface && depth < TESR_OrthoData.x)
