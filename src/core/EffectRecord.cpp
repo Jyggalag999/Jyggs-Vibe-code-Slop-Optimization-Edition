@@ -110,6 +110,7 @@ bool EffectRecord::LoadEffect() {
 			success = true;
 		}
 
+		CompileSplash::Tick(Compile || !CompiledExists || !Effect);	// progress screen: one effect handled
 		if (Compile || !CompiledExists || !Effect) {
 			// compile if option was enabled or compiled version not found
 			HRESULT compiled = D3DXCreateEffectCompiler(

@@ -5,6 +5,7 @@
 #include "SkyView.h"
 #include "VolumetricLight.h"
 #include "Sandstorm.h"
+#include "SnowLens.h"
 #include "Lightning.h"
 #include "ShadowsExterior.h"
 #include "AvgLuma.h"

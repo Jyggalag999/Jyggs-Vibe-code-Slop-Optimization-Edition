@@ -150,9 +150,15 @@ void TestRunner::Update() {
 	if (!s.Started) {
 		char script[80];
 		TheSettingManager->GetSettingS("Main.Develop.Main", "TestScript", script);
-		if (!script[0] || script[0] == '"') { s.Finished = true; return; }	// off: never checked again this session
+		if (!script[0] || script[0] == '"') { Logger::Log("[Test] off (TestScript '%s')", script); s.Finished = true; return; }	// off: never checked again this session
 		// Start 5 s after the player is in the world with no menu open (a save is loaded).
 		const bool ready = Player && Player->parentCell && InterfaceManager && InterfaceManager->IsActive(Menu::MenuType::kMenuType_None);
+		static ULONGLONG lastWhy = 0;
+		if (!ready && GetTickCount64() - lastWhy > 30000) {	// why it has not started yet (once per 30 s)
+			lastWhy = GetTickCount64();
+			Logger::Log("[Test] waiting for %s: player %d cell %d interface %d no-menu %d top menu %u", script, Player != nullptr, Player && Player->parentCell != nullptr,
+				InterfaceManager != nullptr, InterfaceManager && InterfaceManager->IsActive(Menu::MenuType::kMenuType_None), InterfaceManager ? (UInt32)InterfaceManager->menuStack[0] : 0u);
+		}
 		if (!ready) { s.ReadySince = 0; return; }
 		if (!s.ReadySince) s.ReadySince = GetTickCount64();
 		if (GetTickCount64() - s.ReadySince < 5000) return;

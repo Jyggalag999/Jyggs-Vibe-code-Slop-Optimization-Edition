@@ -25,7 +25,7 @@ static void AppendReplace(std::vector<std::string>& stack, const std::string& na
 }
 
 Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior) {
-	return Resolve(cfg, feature, target, interior, std::vector<std::string>());
+	return Resolve(cfg, feature, target, interior, std::vector<std::string>(), std::string());
 }
 
 /*
@@ -72,7 +72,70 @@ std::vector<std::string> SlotPresetNames(const LocationConfig& cfg, Feature feat
 	return out;
 }
 
-Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior, const std::vector<std::string>& extra) {
+// Location part of the stack (default, aliases, keyword presets, overrides), each followed by its slot preset (slot non-empty).
+static std::vector<std::string> BuildLocationStack(const LocationConfig& cfg, Feature feature, const std::string& target, const Preset* defPreset,
+	const std::string& slot, std::vector<std::string>* keywords, std::vector<std::string>* slotPresets) {
+	const FeatureConfig& fc = cfg.Features[feature];
+	std::vector<std::string> stack;
+	auto addLoc = [&](const std::string& name) {
+		AppendReplace(stack, name);
+		if (slot.empty()) return;
+		auto it = fc.Presets.find(Lower(name + "_" + slot));
+		if (it == fc.Presets.end()) return;
+		AppendReplace(stack, it->second.name);
+		if (slotPresets) slotPresets->push_back(it->second.name);
+	};
+	if (defPreset) addLoc(defPreset->name);
+	for (auto& a : cfg.Aliases) {
+		if (!cfg.HasKeyword(target, Lower(a.name))) continue;
+		if (keywords) keywords->push_back(a.name);
+		for (auto& t : a.targets) {
+			auto it = fc.Presets.find(Lower(t));
+			if (it != fc.Presets.end()) addLoc(it->second.name);
+		}
+	}
+	for (auto& kw : fc.KeywordOrder) {
+		if (!cfg.HasKeyword(target, kw)) continue;
+		const Preset& p = fc.Presets.at(kw);
+		if (keywords) keywords->push_back(p.name);
+		addLoc(p.name);
+	}
+	if (const std::string* ov = fc.Ini.Get("Overrides", target)) {
+		for (auto& t : SplitComma(*ov)) {
+			auto it = fc.Presets.find(Lower(t));
+			if (it != fc.Presets.end()) addLoc(it->second.name);
+		}
+	}
+	return stack;
+}
+
+static const Preset* DefaultPresetOf(const LocationConfig& cfg, Feature feature, bool interior) {
+	const FeatureConfig& fc = cfg.Features[feature];
+	const std::string* def = (feature == FeatureNVR || feature == FeatureGameSettings) ? fc.Ini.Get("Main", interior ? "Interior" : "Exterior") : fc.Ini.Get("Main", "DefaultPreset");
+	if (!def || def->empty()) return nullptr;
+	auto it = fc.Presets.find(Lower(*def));
+	return it != fc.Presets.end() ? &it->second : nullptr;
+}
+
+std::string LocationTopPreset(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior) {
+	if (!cfg.Features[feature].Active() || target.empty()) return std::string();
+	std::vector<std::string> stack = BuildLocationStack(cfg, feature, target, DefaultPresetOf(cfg, feature, interior), std::string(), nullptr, nullptr);
+	return stack.empty() ? std::string() : stack.back();
+}
+
+bool HasLocationSlotPresets(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior) {
+	if (!cfg.Features[feature].Active() || target.empty()) return false;
+	static const char* slots[] = { "Dawn", "Day", "Midday", "Dusk", "Night", "LateNight" };
+	const Preset* def = DefaultPresetOf(cfg, feature, interior);
+	for (const char* s : slots) {
+		std::vector<std::string> found;
+		BuildLocationStack(cfg, feature, target, def, s, nullptr, &found);
+		if (!found.empty()) return true;
+	}
+	return false;
+}
+
+Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior, const std::vector<std::string>& extra, const std::string& slot) {
 	Resolution r;
 	r.feature = feature;
 	r.target = target;
@@ -99,30 +162,10 @@ Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string
 		r.defaultPreset = defPreset->name;
 	}
 
-	// CRTBuildPresets: default, alias presets, keyword presets, overrides.
-	std::vector<std::string> stack;
-	if (defPreset) stack.push_back(defPreset->name);
+	// CRTBuildPresets: default, alias presets, keyword presets, overrides. With a time slot, each of them is followed
+	// by its own <name>_<slot> preset when that file exists (more specific than the preset, still under the weather layer).
+	std::vector<std::string> stack = BuildLocationStack(cfg, feature, target, defPreset, slot, &r.keywords, &r.locationSlotPresets);
 
-	for (auto& a : cfg.Aliases) {
-		if (!cfg.HasKeyword(target, Lower(a.name))) continue;
-		r.keywords.push_back(a.name);
-		for (auto& t : a.targets) {
-			auto it = fc.Presets.find(Lower(t));
-			if (it != fc.Presets.end()) AppendReplace(stack, it->second.name);
-		}
-	}
-	for (auto& kw : fc.KeywordOrder) {
-		if (!cfg.HasKeyword(target, kw)) continue;
-		const Preset& p = fc.Presets.at(kw);
-		r.keywords.push_back(p.name);
-		AppendReplace(stack, p.name);
-	}
-	if (const std::string* ov = fc.Ini.Get("Overrides", target)) {
-		for (auto& t : SplitComma(*ov)) {
-			auto it = fc.Presets.find(Lower(t));
-			if (it != fc.Presets.end()) AppendReplace(stack, it->second.name);
-		}
-	}
 	// Weather layer (and later layers): after the location stack, so they win.
 	for (auto& t : extra) {
 		auto it = fc.Presets.find(Lower(t));

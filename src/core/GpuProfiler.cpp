@@ -452,7 +452,7 @@ namespace {
 				snprintf(buf, sizeof(buf), "%scpu:%s=%.3f", passes.empty() ? "" : ";", r.first.c_str(), r.second / cpuFrames);
 				passes += buf;
 			}
-			if (FILE* f = fopen("NewVegasReloaded.benchmark.csv", "ab")) {
+			if (FILE* f = fopen("NVGX.benchmark.csv", "ab")) {
 				fseek(f, 0, SEEK_END);
 				if (ftell(f) == 0)
 					fputs("time,gpu,resolution,renderer,spot_start,spot_end,preset,seconds,fps,frame_ms,world_gpu_ms,world_cpu_ms,nvr_gpu_ms,nvr_cpu_ms,gpu_busy_ms,gpu_idle_ms,passes_gpu_cpu_ms\r\n", f);

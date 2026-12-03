@@ -1,4 +1,4 @@
-# New Vegas Reloaded material rules ([Shaders.PBR.MaterialRules] Enabled; docs/MATERIAL-RULES-PLAN.md).
+# NVGX material rules ([Shaders.PBR.MaterialRules] Enabled; docs/MATERIAL-RULES-PLAN.md).
 # Picks how the object shaders treat a texture (metal or not, how rough) from its diffuse texture's path. Edit freely;
 # changes apply after a restart. A texture no line covers looks exactly as with the rules off.
 #

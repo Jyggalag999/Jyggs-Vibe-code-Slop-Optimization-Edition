@@ -202,6 +202,7 @@ ShaderRecord* ShaderRecord::LoadShader(const char* Name, const char* SubPath, Sh
 			}
 		}
 
+		CompileSplash::Tick(Compile || !Function);	// progress screen: one shader handled
 		if (Compile || !Function) {
 			// compile if option was enabled or compiled version not found
 			D3DXCompileShader(

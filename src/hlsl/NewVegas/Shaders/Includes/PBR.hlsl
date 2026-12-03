@@ -83,11 +83,11 @@ float3 BRDF(float roughness, float3 fresnel, float NdotV, float NdotL, float Ndo
 float3 PBRDiffuse(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
     const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
-    normal = normalize(normal);
-    eyeDir = normalize(eyeDir);
-    lightDir = normalize(lightDir);
+    normal = safeNormalize(normal);
+    eyeDir = safeNormalize(eyeDir);
+    lightDir = safeNormalize(lightDir);
     
-    const float3 halfway = normalize(eyeDir + lightDir);
+    const float3 halfway = safeNormalize(eyeDir + lightDir);
     const float NdotL = shades(normal, lightDir);
     const float LdotH = shades(lightDir, halfway);
     
@@ -101,11 +101,11 @@ float3 PBRDiffuse(float metallicness, float roughness, float f0, float3 albedo, 
 float3 PBRSpecular(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
     const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
-    normal = normalize(normal);
-    eyeDir = normalize(eyeDir);
-    lightDir = normalize(lightDir);
+    normal = safeNormalize(normal);
+    eyeDir = safeNormalize(eyeDir);
+    lightDir = safeNormalize(lightDir);
     
-    const float3 halfway = normalize(eyeDir + lightDir);
+    const float3 halfway = safeNormalize(eyeDir + lightDir);
     const float NdotL = max(shades(normal, lightDir), 0.00001);
     const float NdotV = max(shades(normal, eyeDir), 0.00001);
     const float NdotH = shades(normal, halfway);
@@ -121,11 +121,11 @@ float3 PBRSpecular(float metallicness, float roughness, float f0, float3 albedo,
 float3 PBR(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
     const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
-    normal = normalize(normal);
-    eyeDir = normalize(eyeDir);
-    lightDir = normalize(lightDir);
+    normal = safeNormalize(normal);
+    eyeDir = safeNormalize(eyeDir);
+    lightDir = safeNormalize(lightDir);
     
-    const float3 halfway = normalize(eyeDir + lightDir);
+    const float3 halfway = safeNormalize(eyeDir + lightDir);
     const float NdotL = max(shades(normal, lightDir), 0.00001);
     const float NdotV = max(shades(normal, eyeDir), 0.00001);
     const float NdotH = shades(normal, halfway);
@@ -145,9 +145,9 @@ float3 PBR(float metallicness, float roughness, float f0, float3 albedo, float3 
 float3 PBRSunSpecular(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
     const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
-    normal = normalize(normal);
-    eyeDir = normalize(eyeDir);
-    lightDir = normalize(lightDir);
+    normal = safeNormalize(normal);
+    eyeDir = safeNormalize(eyeDir);
+    lightDir = safeNormalize(lightDir);
     
     const float3 reflectDir = reflect(lightDir, normal);
 
@@ -156,9 +156,9 @@ float3 PBRSunSpecular(float metallicness, float roughness, float f0, float3 albe
     
     const float3 LdotR = dot(lightDir, reflectDir);
     const float3 closestPoint = reflectDir - LdotR * lightDir;
-    const float3 sunDir = LdotR < dist ? normalize(dist * lightDir + normalize(closestPoint) * radius) : reflectDir;
+    const float3 sunDir = LdotR < dist ? safeNormalize(dist * lightDir + safeNormalize(closestPoint) * radius) : reflectDir;
     
-    const float3 halfway = normalize(eyeDir + sunDir);
+    const float3 halfway = safeNormalize(eyeDir + sunDir);
     const float NdotS = max(shades(normal, sunDir), 0.00001);
     const float NdotV = max(shades(normal, eyeDir), 0.00001);
     const float NdotH = shades(normal, halfway);
@@ -175,9 +175,9 @@ float3 PBRSunSpecular(float metallicness, float roughness, float f0, float3 albe
 float3 PBRSun(float metallicness, float roughness, float f0, float3 albedo, float3 normal, float3 eyeDir, float3 lightDir, float3 lightColor) {
     const float3 reflectance = lerp(f0.xxx, albedo, metallicness);
     
-    normal = normalize(normal);
-    eyeDir = normalize(eyeDir);
-    lightDir = normalize(lightDir);
+    normal = safeNormalize(normal);
+    eyeDir = safeNormalize(eyeDir);
+    lightDir = safeNormalize(lightDir);
     
     const float3 reflectDir = reflect(lightDir, normal);
 
@@ -186,9 +186,9 @@ float3 PBRSun(float metallicness, float roughness, float f0, float3 albedo, floa
     
     const float3 LdotR = dot(lightDir, reflectDir);
     const float3 closestPoint = reflectDir - LdotR * lightDir;
-    const float3 sunDir = LdotR < dist ? normalize(dist * lightDir + normalize(closestPoint) * radius) : reflectDir;
+    const float3 sunDir = LdotR < dist ? safeNormalize(dist * lightDir + safeNormalize(closestPoint) * radius) : reflectDir;
     
-    const float3 halfway = normalize(eyeDir + sunDir);
+    const float3 halfway = safeNormalize(eyeDir + sunDir);
     const float NdotS = max(shades(normal, sunDir), 0.00001);
     const float NdotV = max(shades(normal, eyeDir), 0.00001);
     const float NdotH = shades(normal, halfway);

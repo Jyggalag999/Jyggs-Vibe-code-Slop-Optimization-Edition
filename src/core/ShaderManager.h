@@ -102,11 +102,17 @@ public:
 	void					CreateFrameVertex(UInt32 Width, UInt32 Height, IDirect3DVertexBuffer9** FrameVertex);
 	void					InitializeConstants();
 	void					UpdateConstants();
+	// Round another camera's scene (a picture-in-picture scope, core/ScopeCamera.h): the constants NVGX's shaders read
+	// become that camera's, then the main camera's again. Strictly paired.
+	bool					BeginExtraCamera(NiCamera* camera, UINT width, UINT height);
+	void					EndExtraCamera();
 	void					GetNearbyLights(ShadowSceneLight* ShadowLightsList[], NiPointLight* LightsList[], NiSpotLight* SpotLightList[]);
 	bool					LoadShader(NiD3DVertexShader* VertexShader);
 	bool					LoadShader(NiD3DPixelShader* PixelShader);
 	void					ReloadEffects();
 	ShaderCollection*		GetShaderCollection(const char* Name);
+	struct ShadersStruct;
+	static ShaderCollection* MatchShaderCollection(const ShadersStruct& s, const char* Name);
 	float					GetTransitionValue(float Day, float Night, float Interior);
 	bool					ShouldRenderShadowMaps();
 	void					RenderEffects(IDirect3DSurface9* RenderTarget);
@@ -121,6 +127,7 @@ public:
 		SkyViewEffect*			SkyView;
 		VolumetricLightEffect*	VolumetricLight;
 		SandstormEffect*		Sandstorm;
+		SnowLensEffect*			SnowLens;
 		LightningEffect*		Lightning;
 		AvgLumaEffect*			AvgLuma;
 		BloodLensEffect*		BloodLens;

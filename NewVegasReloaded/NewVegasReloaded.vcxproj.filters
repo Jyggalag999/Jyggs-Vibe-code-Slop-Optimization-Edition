@@ -178,11 +178,17 @@
     <ClInclude Include="..\src\effects\WaterLens.h">
       <Filter>Effects</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\effects\SnowLens.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\effects\WetWorld.h">
       <Filter>Effects</Filter>
     </ClInclude>
     <ClInclude Include="..\src\base\Logger.h">
       <Filter>Base</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\core\CompileSplash.h">
+      <Filter>Core</Filter>
     </ClInclude>
     <ClInclude Include="..\src\base\StartupTrace.h">
       <Filter>Base</Filter>
@@ -471,11 +477,17 @@
     <ClCompile Include="..\src\effects\WaterLens.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\effects\SnowLens.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\effects\WetWorld.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
     <ClCompile Include="..\src\base\Logger.cpp">
       <Filter>Base</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\core\CompileSplash.cpp">
+      <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="..\src\base\StartupTrace.cpp">
       <Filter>Base</Filter>

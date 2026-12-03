@@ -112,6 +112,72 @@ namespace {
 			ImGui::Spacing();
 		}
 
+		// Time slots of this location: <preset>_<slot> files next to the location's own preset
+		ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+		if (ImGui::CollapsingHeader("Time slots of this location")) {
+			static std::string slotMsg, pick;	// pick: the slot chosen while time slots are not running yet
+			static bool slotMsgError = false;
+			const bool timeSlots = Data().TimeSlotsEnabled();
+			const std::string& top = st.LocationTopPreset;
+			if (!timeSlots) Muted("Time slots are off (settings menu, Weather page, Time slots).");
+			else if (top.empty()) Muted("This location has no preset to attach slot presets to.");
+			else {
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::Text("Slot presets of %s sit right above it and under the weather presets: %s_Dawn, %s_Day, %s_Dusk, %s_Night (and _Midday, _LateNight when those hours are set).", top.c_str(), top.c_str(), top.c_str(), top.c_str(), top.c_str());
+				ImGui::PopTextWrapPos();
+				if (st.TimeSlotsOn) pick = st.Preview;
+				else if (pick == "Plain") pick.clear();
+				ImGui::SetNextItemWidth(160.0f * s);
+				if (ImGui::BeginCombo("##locslot", pick.empty() ? "Time of day" : pick.c_str())) {
+					std::vector<std::string> items = { "" };
+					if (st.TimeSlotsOn) items.push_back("Plain");
+					items.insert(items.end(), st.SlotNames.begin(), st.SlotNames.end());
+					for (const std::string& it : items) {
+						if (ImGui::Selectable(it.empty() ? "Time of day" : it.c_str(), it == pick)) { pick = it; if (st.TimeSlotsOn) Data().SetSlotPreview(it); }
+					}
+					ImGui::EndCombo();
+				}
+				Tip("Pick a slot to show its values while the menu is open, change values on any effect page, then save. Plain = no slot preset. Time of day = normal, nothing to save.");
+				const bool isSlot = !pick.empty() && pick != "Plain";
+				const std::string fileName = top + "_" + pick;
+				ImGui::SameLine();
+				ImGui::BeginDisabled(!isSlot);
+				if (ImGui::Button(isSlot ? ("Save slot preset for " + top).c_str() : "Save slot preset")) {
+					std::string msg;
+					slotMsgError = !Data().SaveLocationSlotPreset(pick, msg);
+					slotMsg = msg;
+				}
+				ImGui::EndDisabled();
+				Tip(isSlot ? "Writes " + fileName + ".ini in the NVR preset folder with the NVR values you changed since the slot's values were shown. It works in interiors too, and with weather presets off." : std::string("Pick a slot first."));
+				auto list = [](const std::vector<std::string>& v) { std::string out; for (auto& p : v) out += (out.empty() ? "" : " > ") + p; return out.empty() ? std::string("none") : out; };
+				if (st.TimeSlotsOn) {
+					ImGui::PushTextWrapPos(0.0f);
+					ImGui::Text("Location slot presets now: %s: %s; %s: %s", st.SlotA.c_str(), list(st.LocationSlotPresetsA).c_str(), st.SlotB.c_str(), list(st.LocationSlotPresetsB).c_str());
+					ImGui::PopTextWrapPos();
+				}
+				if (isSlot) {
+					auto p = cfg.Features[Locations::FeatureNVR].Presets.find(Locations::Lower(fileName));
+					if (p != cfg.Features[Locations::FeatureNVR].Presets.end()) {
+						int n = 0;
+						if (ImGui::BeginTable("##slotfile", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX)) {
+							ImGui::TableSetupColumn("File", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+							ImGui::TableSetupColumn("##open", ImGuiTableColumnFlags_WidthFixed, 64.0f * s);
+							FileRow(std::string(cfg.Features[Locations::FeatureNVR].PresetFolder) + "\\" + FileName(p->second.path), p->second.path, Locations::FeatureNVR, p->second.name, "slot preset", n);
+							ImGui::EndTable();
+						}
+					}
+					else Muted((fileName + ".ini does not exist yet. Save creates it.").c_str());
+				}
+				if (!slotMsg.empty()) {
+					ImGui::PushTextWrapPos(0.0f);
+					if (slotMsgError) ImGui::TextColored(MenuTheme::Warning(), "%s", slotMsg.c_str());
+					else ImGui::TextUnformatted(slotMsg.c_str());
+					ImGui::PopTextWrapPos();
+				}
+			}
+			ImGui::Spacing();
+		}
+
 		// Files in use here
 		ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 		if (ImGui::CollapsingHeader("Files in use here")) {
@@ -260,7 +326,7 @@ void LocationsWindow::Draw() {
 	const LocationStatus& st = Data().LocStatus();
 	if (!st.Enabled) {
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(MenuTheme::Warning(), "%s", st.Warning.empty() ? "Locations is off. Turn it on in the settings menu (Locations page)." : st.Warning.c_str());
+		ImGui::TextColored(MenuTheme::Warning(), "%s", st.Warning.empty() ? "Locations is not running yet." : st.Warning.c_str());
 		ImGui::PopTextWrapPos();
 	}
 	else {

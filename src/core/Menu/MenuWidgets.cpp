@@ -2,6 +2,7 @@
 #include "MenuBackend.h"
 #include "MenuTheme.h"
 #include "../../../lib/imgui/imgui.h"
+#include "../../../lib/imgui/imgui_internal.h"	// TempInputIsActive (Ctrl+click typing on a slider)
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -161,4 +162,41 @@ bool Ellipsized(const std::string& text, float width) {
 	return true;
 }
 
+}
+
+float MenuWidgets::FloatSliderStep(float lo, float hi) { return (hi - lo < 0.999f) ? 0.01f : 0.1f; }	// user: 0.01 when the whole range is under 1
+
+float MenuWidgets::SnapToStep(float v, float step, float lo, float hi) {
+	const double s = floor((double)v / step + 0.5) * step;
+	return std::clamp((float)s, lo, hi);
+}
+
+bool MenuWidgets::OnStepGrid(float v, float step) {
+	const double q = (double)v / step;
+	return fabs(q - floor(q + 0.5)) < 1e-3;
+}
+
+const char* MenuWidgets::StepFormat(float v, float step, const char* fallback) {
+	if (!OnStepGrid(v, step)) return fallback;
+	return (step >= 0.1f) ? "%.1f" : "%.2f";
+}
+
+bool MenuWidgets::ArrowStep(float* v, float step, float lo, float hi) {
+	if (!ImGui::IsItemHovered() || ImGui::GetIO().WantTextInput) return false;
+	const int dir = (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true) ? 1 : 0) - (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true) ? 1 : 0);
+	if (!dir) return false;
+	const double q = (double)*v / step;
+	const double n = (dir > 0) ? floor(q + 1e-3) + 1.0 : ceil(q - 1e-3) - 1.0;	// off-grid values go to the next grid point
+	const float nv = std::clamp((float)(n * step), lo, hi);
+	if (nv == *v) return false;
+	*v = nv;
+	return true;
+}
+
+bool MenuWidgets::SliderStepped(const char* id, float* v, float lo, float hi, const char* format, float step, int flags) {
+	const bool typing = ImGui::TempInputIsActive(ImGui::GetID(id));	// Ctrl+click: keep the typed value as it is
+	bool changed = ImGui::SliderFloat(id, v, lo, hi, format, flags | ImGuiSliderFlags_NoRoundToFormat);
+	if (changed && !typing) *v = SnapToStep(*v, step, lo, hi);
+	if (ArrowStep(v, step, lo, hi)) changed = true;
+	return changed;
 }

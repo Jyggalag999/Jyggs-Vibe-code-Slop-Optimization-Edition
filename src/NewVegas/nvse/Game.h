@@ -4094,6 +4094,8 @@ assert(sizeof(Moon) == 0x07C);
 class Sky {
 public:
 	void ForceWeather(TESWeather* Weather) { ThisCall(0x0063D0E0, this, Weather, 0); }
+	void SetWeatherOverride(TESWeather* Weather) { ThisCall(0x0063D0E0, this, Weather, 1); }	// abSet = 1: pOverrideWeather, held until reset
+	void ResetWeather() { ThisCall(0x0063D060, this); }	// clears the override; the climate picks a weather again
 	static Sky* Get() { return *(Sky**)0x11DEA20; }
 
 	float GetSunriseBegin() { return ThisCallD(0x595EA0, this); }

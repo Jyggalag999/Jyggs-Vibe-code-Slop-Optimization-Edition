@@ -48,6 +48,7 @@
     <IncludePath>$(IncludePath)</IncludePath>
     <LibraryPath>$(LibraryPath)</LibraryPath>
     <OutDir>$(SolutionDir)$(ProjectName)\$(Configuration)\</OutDir>
+    <TargetName>NVGX</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <LinkIncremental>false</LinkIncremental>
@@ -55,6 +56,7 @@
     <IncludePath>$(IncludePath)</IncludePath>
     <LibraryPath>$(LibraryPath)</LibraryPath>
     <OutDir>$(SolutionDir)$(ProjectName)\$(Configuration)\</OutDir>
+    <TargetName>NVGX</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -118,6 +120,7 @@
   <ItemGroup>
     <ClCompile Include="..\src\base\Logger.cpp" />
     <ClCompile Include="..\src\base\StartupTrace.cpp" />
+    <ClCompile Include="..\src\core\CompileSplash.cpp" />
     <ClCompile Include="..\src\base\PluginVersion.cpp" />
     <ClCompile Include="..\src\base\SafeWrite.cpp" />
     <ClCompile Include="..\src\core\BinkManager.cpp" />
@@ -170,6 +173,8 @@
     <ClCompile Include="..\src\core\Menu\MenuDataGame.cpp" />
     <ClCompile Include="..\src\core\OurFeatures.cpp" />
     <ClCompile Include="..\src\core\OurFeaturesGame.cpp" />
+    <ClCompile Include="..\src\core\SkyColors.cpp" />
+    <ClCompile Include="..\src\core\WeatherClass.cpp" />
     <ClCompile Include="..\src\core\Menu\PresetsPage.cpp" />
     <ClCompile Include="..\src\core\Menu\LocationsWindow.cpp" />
     <ClCompile Include="..\src\core\GpuProfiler.cpp" />
@@ -194,6 +199,7 @@
     <ClCompile Include="..\src\core\TextureRecord.cpp" />
     <ClCompile Include="..\src\effects\AmbientOcclusion.cpp" />
     <ClCompile Include="..\src\effects\Sandstorm.cpp" />
+    <ClCompile Include="..\src\effects\SnowLens.cpp" />
     <ClCompile Include="..\src\effects\Lightning.cpp" />
     <ClCompile Include="..\src\effects\VolumetricLight.cpp" />
     <ClCompile Include="..\src\effects\SkyView.cpp" />
@@ -257,6 +263,7 @@
     <ClCompile Include="..\src\NewVegas\Managers.cpp" />
     <ClInclude Include="..\src\base\Logger.h" />
     <ClInclude Include="..\src\base\StartupTrace.h" />
+    <ClInclude Include="..\src\core\CompileSplash.h" />
     <ClInclude Include="..\src\base\PluginVersion.h" />
     <ClInclude Include="..\src\base\SafeWrite.h" />
     <ClInclude Include="..\src\base\Types.h" />
@@ -271,6 +278,8 @@
     <ClInclude Include="..\src\core\OurFeatures.h" />
     <ClInclude Include="..\src\core\GameEventManager.h" />
     <ClInclude Include="..\src\core\CellProfiler.h" />
+    <ClInclude Include="..\src\core\SkyColors.h" />
+    <ClInclude Include="..\src\core\WeatherClass.h" />
     <ClInclude Include="..\src\core\GameMenuManager.h" />
     <ClInclude Include="..\src\core\BenchFrame.h" />
     <ClInclude Include="..\src\core\TestRunner.h" />
@@ -308,6 +317,7 @@
     <ClInclude Include="..\src\core\TextureRecord.h" />
     <ClInclude Include="..\src\effects\AmbientOcclusion.h" />
     <ClInclude Include="..\src\effects\Sandstorm.h" />
+    <ClInclude Include="..\src\effects\SnowLens.h" />
     <ClInclude Include="..\src\effects\Lightning.h" />
     <ClInclude Include="..\src\effects\VolumetricLight.h" />
     <ClInclude Include="..\src\effects\SkyView.h" />

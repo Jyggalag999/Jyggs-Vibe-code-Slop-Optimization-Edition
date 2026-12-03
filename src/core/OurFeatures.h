@@ -15,9 +15,9 @@ namespace OurFeatures {
 
 	enum Id {
 		// Look
-		SkyTint, SkyPhysical, SkyDither, LutSlots, BloomLook, HueSafeClip, FogModern, FogAliases,
+		SkyTint, SkyPhysical, SkyDither, LutSlots, BloomLook, HueSafeClip, FogModern, FogAliases, PresetSkyColors,
 		// Effects
-		AmbientLight, VolumetricLight, HeatHaze, Clouds, Sandstorm, TAA, TerrainVariation, TerrainBlending,
+		AmbientLight, VolumetricLight, HeatHaze, Clouds, Sandstorm, SnowDetection, SnowLens, SnowDepth, TAA, TerrainVariation, TerrainBlending,
 		// Performance
 		ParallaxNight, FrameChain, ChainUsesGameTexture, SlimDepthBuffer, DedicatedAO, CompositeFog, MergedPointShadows,
 		CubeMapFaceCulling, SkipUnusedCubeMap, CubeMapCameraCulling, PartialShadowAtlasUpdate, SharedShadowWalk, BatchScriptSettings,

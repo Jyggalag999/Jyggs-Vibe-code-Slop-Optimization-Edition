@@ -14,6 +14,22 @@ float4 TESR_ShadowData;
 float4 TESR_ShadowScreenSpaceData;
 float4 TESR_OrthoData;
 
+// Tier B (snow depth map). Params: x 1/range, y range/2, z parallax, w 1 = read the map. Rate: x piling this frame, y plain melt this frame,
+// z max depth, w drift. Flags: x 1 = refill from the global amount, y sun melt, z light melt, w world units per ortho depth zScale.
+// Wind: xy where the wind blows to, z speed. The map holds one depth per world texel, wrapped (texel = world position modulo range).
+float4 TESR_SnowDepthParams;
+float4 TESR_SnowDepthRate;
+float4 TESR_SnowDepthFlags;
+float4 TESR_SnowDepthWind;
+float4 TESR_SnowPrintParams;	// x 1 = footprints are read, y 1 / print map range, z print depth (look), w 1 = clear the print map
+float4 TESR_SnowPrintUpdate;	// x how much prints fill this update, y half length, z half width (world units), w stamp count
+float4 TESR_SnowPrintStamps[16];	// x, y world position; z, w walking direction scaled by the actor's size
+float4 TESR_SnowObjectParams;	// x snow on object tops (0 = off), y actor count
+float4 TESR_SnowActors[16];		// actors kept free of object snow: x, y, feet z, radius
+float4 TESR_SnowNightParams;	// x brightness of the snow at night (1 = as lit by the sky and moon)
+float4 TESR_SunAmount;		// x daytime 0..1
+float4 TESR_SnowGroundParams;	// x 1 = textured snow (the ground textures are loaded), y crack fill, z grain strength, w sparkle
+
 float4 TESR_ShadowLightPosition[12];
 float4 TESR_LightPosition[12];
 float4 TESR_LightColor[24];
@@ -26,6 +42,15 @@ sampler2D TESR_NormalsBuffer : register(s4) = sampler_state { ADDRESSU = CLAMP; 
 sampler2D TESR_PointShadowBuffer : register(s5) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_SnowNormSampler : register(s6) < string ResourceName = "Precipitations\snow_NRM.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_BlueNoiseSampler : register(s7) < string ResourceName = "Effects\bluenoise256.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
+// NOTE: the engine binds samplers by their order in the effect (TESR_ names), so this one must stay LAST: index 8 = register s8.
+sampler2D TESR_SnowDepthMap : register(s8) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+// Ground snow textures (also bound by order: keep after the depth map). Colour: rgb albedo (centred on 0.8), a height. Normal: r roughness, g normal y (OpenGL), a normal x.
+sampler2D TESR_SnowGroundSampler : register(s9) < string ResourceName = "Effects\SnowGround\snow_ground.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
+sampler2D TESR_SnowGroundNormSampler : register(s10) < string ResourceName = "Effects\SnowGround\snow_ground_n.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
+// Footprint map (keep after the ground textures): r print 0..1 (1 = fresh), g which world tile the texel holds.
+sampler2D TESR_SnowPrintMap : register(s11) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+static const float PrintRes = 1024.0f;	// must equal SnowAccumulationEffect::PrintRes
+static const float groundTile = 175.0f;	// world units one texture covers (the set is 2.5 m x 2.5 m, about 70 units per metre)
 
 static const int KernelSize = 24;
 static const float diffusePower = 0.56f * TESR_SnowAccumulationParams.z;
@@ -171,6 +196,165 @@ float4 SnowCoverage( VSOUT IN ) : COLOR0
 }
 
 
+// ---- Tier B helpers. Map: DepthRes texels across (must equal SnowAccumulationEffect::DepthRes), RG32F: r depth, g packed tile id.
+static const float DepthRes = 512.0f;
+
+// bilinear depth at a world position (point taps, wrapped)
+float SnowDepthAt(float2 wxy)
+{
+	float2 p = wxy * TESR_SnowDepthParams.x * DepthRes - 0.5f;
+	float2 i0 = floor(p);
+	float2 f = p - i0;
+	float2 u0 = (i0 + 0.5f) / DepthRes;
+	float d00 = tex2Dlod(TESR_SnowDepthMap, float4(u0, 0.0f, 0.0f)).r;
+	float d10 = tex2Dlod(TESR_SnowDepthMap, float4(u0 + float2(1.0f / DepthRes, 0.0f), 0.0f, 0.0f)).r;
+	float d01 = tex2Dlod(TESR_SnowDepthMap, float4(u0 + float2(0.0f, 1.0f / DepthRes), 0.0f, 0.0f)).r;
+	float d11 = tex2Dlod(TESR_SnowDepthMap, float4(u0 + float2(1.0f, 1.0f) / DepthRes, 0.0f, 0.0f)).r;
+	return lerp(lerp(d00, d10, f.x), lerp(d01, d11, f.x), f.y);
+}
+
+// how far a position is inside the map: 1 = well inside, 0 = at the edge (there the overlay is back on the global amount)
+float SnowDepthInside(float2 wxy)
+{
+	float2 d = abs(wxy - TESR_CameraPosition.xy);
+	return 1.0f - smoothstep(0.72f, 0.92f, max(d.x, d.y) / TESR_SnowDepthParams.y);
+}
+
+
+// Footprints at a world position: bilinear value (return) and its slope per world unit. A texel still holding another place counts as 0.
+float SnowPrintTexel(float2 texel)
+{
+	float2 uv = (texel + 0.5f) / PrintRes;
+	float2 v = tex2Dlod(TESR_SnowPrintMap, float4(uv, 0.0f, 0.0f)).rg;
+	float2 k = floor((texel + 0.5f) / PrintRes);
+	return v.g == (k.x + 512.0f) * 1024.0f + (k.y + 512.0f) ? v.r : 0.0f;
+}
+
+float SnowPrintAt(float2 wxy, out float2 slope)
+{
+	float2 p = wxy * TESR_SnowPrintParams.y * PrintRes - 0.5f;
+	float2 i0 = floor(p);
+	float2 f = p - i0;
+	float d00 = SnowPrintTexel(i0);
+	float d10 = SnowPrintTexel(i0 + float2(1.0f, 0.0f));
+	float d01 = SnowPrintTexel(i0 + float2(0.0f, 1.0f));
+	float d11 = SnowPrintTexel(i0 + float2(1.0f, 1.0f));
+	float2 d = abs(wxy - TESR_CameraPosition.xy) * (2.0f * TESR_SnowPrintParams.y);
+	float inside = 1.0f - smoothstep(0.8f, 0.95f, max(d.x, d.y));
+	slope = float2(lerp(d10 - d00, d11 - d01, f.y), lerp(d01 - d00, d11 - d10, f.x)) * (TESR_SnowPrintParams.y * PrintRes * inside);
+	return lerp(lerp(d00, d10, f.x), lerp(d01, d11, f.x), f.y) * inside;
+}
+
+
+// Textured snow only: look around the pixel. Snow fills narrow cracks, seams and ruts, so their steep normals and sun shadows
+// should not cut sharp dark lines through the cover. A pixel counts as a crevice only between two up-facing neighbours on opposite
+// sides at about the same height, with the pixel not standing above them (so the sides of kerbs, bases and poles stay bare).
+// Returns 0..1; also the smoothed surface normal and shadow of the accepted neighbours.
+float SnowSurround(float2 uv, float depth, float height, float3 norm, out float3 baseNormal, out float shadowAround)
+{
+	const float2 axes[4] = { float2(1, 0), float2(0, 1), float2(0.7, 0.7), float2(-0.7, 0.7) };
+	float2 proj = 0.5f * float2(TESR_ProjectionTransform[0][0], TESR_ProjectionTransform[1][1]) / max(depth, 1.0f);
+	float3 sumN = norm;
+	float sumS = 0.0f, sumW = 0.001f, fill = 0.0f;
+	[unroll]
+	for (int i = 0; i < 8; i++) {
+		float radius = i < 4 ? 9.0f : 20.0f;	// world units
+		float2 off = axes[i % 4] * min(proj * radius, 0.04f);
+		float2 qa = uv + off, qb = uv - off;
+		float da = readDepthLod(qa), db = readDepthLod(qb);
+		float za = TESR_CameraPosition.z + toWorld(qa).z * da;
+		float zb = TESR_CameraPosition.z + toWorld(qb).z * db;
+		float3 na = GetWorldNormalLod(qa), nb = GetWorldNormalLod(qb);
+		float pair = min(smoothstep(0.5f, 0.8f, na.z), smoothstep(0.5f, 0.8f, nb.z));
+		pair *= (abs(da - depth) < radius * 4.0f && abs(db - depth) < radius * 4.0f) ? 1.0f : 0.0f;
+		pair *= 1.0f - smoothstep(2.0f, 5.0f, abs(za - zb));		// level with each other
+		pair *= 1.0f - smoothstep(0.5f, 2.0f, height - (za + zb) * 0.5f);	// and the pixel is not above them
+		sumN += (na + nb) * pair;
+		sumS += (tex2Dlod(TESR_PointShadowBuffer, float4(qa, 0.0f, 0.0f)).r + tex2Dlod(TESR_PointShadowBuffer, float4(qb, 0.0f, 0.0f)).r) * pair;
+		sumW += 2.0f * pair;
+		// a low step (kerb joint): up-facing ground on two levels with the pixel between them; snow banks over its thin face
+		float rise = abs(za - zb);
+		float step3 = min(smoothstep(0.5f, 0.8f, na.z), smoothstep(0.5f, 0.8f, nb.z));
+		step3 *= smoothstep(1.0f, 2.5f, rise) * (1.0f - smoothstep(7.0f, 10.0f, rise));
+		step3 *= (height > min(za, zb) - 1.0f && height < max(za, zb) + 1.0f && i < 4) ? 1.0f : 0.0f;
+		step3 *= (abs(da - depth) < radius * 4.0f && abs(db - depth) < radius * 4.0f) ? 1.0f : 0.0f;
+		sumN += (na + nb) * step3;
+		sumS += (tex2Dlod(TESR_PointShadowBuffer, float4(qa, 0.0f, 0.0f)).r + tex2Dlod(TESR_PointShadowBuffer, float4(qb, 0.0f, 0.0f)).r) * step3;
+		sumW += 2.0f * step3;
+		// the wide ring only fills up-facing pixels: on the foot of a base or wall its separate taps drew stair steps
+		fill = max(fill, i < 4 ? max(pair, step3) : pair * smoothstep(0.3f, 0.6f, norm.z));
+	}
+	baseNormal = normalize(sumN);
+	shadowAround = sumS / sumW;
+	return fill;
+}
+
+// Textured snow only: low kerbs. Their faces are wider than the crevice search, so a steep pixel looks over its own face (behind
+// and above, in front and below) for the first up-facing ground: a top just above and a bottom just below, one low step apart
+// (not walls, bases or poles). Snow banks over such a face. Returns 0..1; also the normal and shadow to shade it with, and the open-sky coverage at the foot.
+float SnowKerb(float2 uv, float depth, float3 world, float3 norm, out float3 bankNormal, out float bankShadow, out float open)
+{
+	float4 top = 0.0f, bottom = 0.0f;	// xy uv, z height, w found
+	// one step of ~5 units over the face, projected to the screen (right and up are the camera's axes in world space)
+	float3 w = float3(-normalize(norm.xy), 1.0f) * 3.5f;
+	float3 right = float3(TESR_ViewTransform[0][0], TESR_ViewTransform[1][0], TESR_ViewTransform[2][0]);
+	float3 up = float3(TESR_ViewTransform[0][1], TESR_ViewTransform[1][1], TESR_ViewTransform[2][1]);
+	float3 forward = float3(TESR_ViewTransform[0][2], TESR_ViewTransform[1][2], TESR_ViewTransform[2][2]);
+	float2 stepUp = (float2(0.5f * TESR_ProjectionTransform[0][0] * dot(w, right), -0.5f * TESR_ProjectionTransform[1][1] * dot(w, up)) - (uv - 0.5f) * dot(w, forward)) / max(depth, 1.0f);
+	float2 q = uv;
+	float2 r = uv;
+	[loop]
+	for (int i = 0; i < 6; i++) {
+		q += stepUp;
+		r -= stepUp;
+		float d = readDepthLod(q);
+		float3 p = TESR_CameraPosition.xyz + toWorld(q) * d;
+		if (top.w < 0.5f && GetWorldNormalLod(q).z > 0.75f && length(p.xy - world.xy) < 40.0f) top = float4(q, p.z, 1.0f);
+		d = readDepthLod(r);
+		p = TESR_CameraPosition.xyz + toWorld(r) * d;
+		if (bottom.w < 0.5f && GetWorldNormalLod(r).z > 0.75f && length(p.xy - world.xy) < 40.0f) bottom = float4(r, p.z, 1.0f);
+	}
+	float rise = top.z - bottom.z;
+	float bank = top.w * bottom.w * smoothstep(1.0f, 2.5f, rise) * (1.0f - smoothstep(14.0f, 18.0f, rise));
+	bank *= step(bottom.z - 1.0f, world.z) * step(world.z, top.z + 1.0f);
+	bankNormal = normalize(GetWorldNormalLod(top.xy) + GetWorldNormalLod(bottom.xy));
+	bankShadow = max(tex2Dlod(TESR_PointShadowBuffer, float4(top.xy, 0.0f, 0.0f)).r, tex2Dlod(TESR_PointShadowBuffer, float4(bottom.xy, 0.0f, 0.0f)).r);
+	open = tex2Dlod(TESR_RenderedBuffer, float4(bottom.xy, 0.0f, 0.0f)).x;
+	return bank;
+}
+
+// Snow on object tops. The ground mask needs the height map to match all around (13 taps 120 units out), which car roofs, rocks,
+// rails and bases never do. Here a surface only needs to face up with nothing above it in the top-down map.
+float SnowSkyOpen(float4 world)
+{
+	const float2 offs[9] = { float2(0, 0), float2(18, 0), float2(-18, 0), float2(0, 18), float2(0, -18), float2(32, 32), float2(-32, 32), float2(32, -32), float2(-32, -32) };
+	float open = 0.0f;
+	[unroll]
+	for (int i = 0; i < 9; i++) {
+		float4 o = mul(world + float4(offs[i], 0.0f, 0.0f), TESR_ShadowCameraToLightTransformOrtho);
+		o.xyz /= o.w;
+		float2 uv = float2(o.x * 0.5f + 0.5f, o.y * -0.5f + 0.5f);
+		bool outside = saturate(uv.x) != uv.x || saturate(uv.y) != uv.y;
+		float top = tex2Dlod(TESR_OrthoMapBuffer, float4(uv, 0.0f, 0.0f)).r;
+		open += (outside || o.z < top + 0.0025f) ? 1.0f / 9.0f : 0.0f;	// one-sided: only something clearly above counts as a roof
+	}
+	return smoothstep(0.2f, 0.95f, open);	// a soft edge under roof lines
+}
+
+float SnowObjectMask(float4 world, float4 ortho_world, float3 norm, float viewDepth)
+{
+	float mask = smoothstep(0.6f, 0.85f, norm.z);		// fades out as the surface tilts
+	mask *= smoothstep(70.0f, 110.0f, viewDepth);		// the first-person weapon and hands
+	[loop]	// unrolled it overflows the effect compiler's constant registers
+	for (int i = 0; i < 16; i++) {						// not on people and creatures
+		float4 a = TESR_SnowActors[i];
+		float inside = 1.0f - smoothstep(a.w * 0.8f, a.w, length(world.xy - a.xy));
+		inside *= smoothstep(4.0f, 12.0f, world.z - a.z) * step(world.z - a.z, a.w * 4.0f);
+		if (i < TESR_SnowObjectParams.y) mask *= 1.0f - inside;
+	}
+	return mask * SnowSkyOpen(ortho_world) * TESR_SnowObjectParams.x;
+}
+
 float4 Snow( VSOUT IN ) : COLOR0
 {
 	float4 color = tex2D(TESR_SourceBuffer, IN.UVCoord);
@@ -187,17 +371,88 @@ float4 Snow( VSOUT IN ) : COLOR0
 	// early out for the character gun, water surfaces/areas and surfaces above the ortho map (such as actors)
 	float waterTreshold = (depth/farZ) * 200;
 	float isWaterSurface = (dot(norm, float3(0, 0, 1)) > 0.9) && (worldPos.z > TESR_WaterSettings.x - waterTreshold) && (worldPos.z < TESR_WaterSettings.x + waterTreshold);
-	if (isWaterSurface || !(ortho > 0)) return color;
+	float objectMask = 0.0f;
+	if (TESR_SnowObjectParams.x > 0.0f && !isWaterSurface && depth < TESR_OrthoData.x)
+		objectMask = SnowObjectMask(worldPos, float4(camera_vector, 1.0f), norm, depth);
+	float3 bankNormal = norm;
+	float bank = 0.0f, bankShadow = 0.0f;
+	[branch]
+	if (TESR_SnowGroundParams.x > 0.5f && !isWaterSurface && norm.z < 0.6f && depth > 60.0f && depth < 2000.0f) {
+		float open;
+		bank = SnowKerb(IN.UVCoord, depth, worldPos.xyz, norm, bankNormal, bankShadow, open) * open * TESR_SnowGroundParams.y;
+	}
+	if (isWaterSurface || !(ortho > 0 || objectMask > 0 || bank > 0)) return color;
 	
     color = linearize(color);
 	float3 sunColor = linearize(TESR_SunColor).rgb;
 
-	float2 uv = worldPos.xy / 200.0f;
+	// amount of snow here: the global amount, or inside the depth map this place's own depth (blended to the global one at the map's edge)
+	float amount = TESR_SnowAccumulationParams.w;
+	float mapDepth = 0.0f;
+	if (TESR_SnowDepthParams.w > 0.5f) {
+		float inside = SnowDepthInside(worldPos.xy);
+		mapDepth = lerp(amount, SnowDepthAt(worldPos.xy), inside);
+		amount = saturate(mapDepth);
+		if (TESR_SnowDepthWind.w > 1.5f) {	// Debug 2: the raw texel under the pixel: r = depth, g = lamp/fire heat the last update saw, b = drift factor / 2
+			float4 raw = tex2Dlod(TESR_SnowDepthMap, float4(worldPos.xy * TESR_SnowDepthParams.x, 0.0f, 0.0f));
+			return float4(saturate(raw.r), saturate(raw.b), saturate(raw.a * 0.5f), 1.0f);
+		}
+		if (TESR_SnowDepthWind.w > 0.5f) return float4(saturate(SnowDepthAt(worldPos.xy)), inside, saturate(TESR_SnowAccumulationParams.w), 1.0f);	// Debug view
+	}
+
+	// a banked kerb face is vertical: a plain top-down mapping would smear the snow textures into streaks, so slope it out
+	float2 texPos = worldPos.xy;
+	if (bank > 0.5f) texPos -= normalize(norm.xy) * worldPos.z;
+	float2 uv = texPos / 200.0f;
+	if (TESR_SnowDepthParams.w > 0.5f) uv += eyeDirection.xy * (mapDepth * TESR_SnowDepthParams.z * 0.06f);	// the layer sits above the ground: its detail shifts with the view
 	float3 localNorm = expand(tex2D(TESR_SnowNormSampler, uv).xyz);
 	float3 surfaceNormal = normalize(float3(localNorm.xy + norm.xy, localNorm.z * norm.z));
+
+	// ground snow textures: grain (albedo, normal, height), a second larger sample against visible tiling, cracks filled in
+	const bool textured = TESR_SnowGroundParams.x > 0.5f;
+	float2 guv = texPos / groundTile;
+	if (TESR_SnowDepthParams.w > 0.5f) guv += eyeDirection.xy * (mapDepth * TESR_SnowDepthParams.z * 0.05f);
+	float4 ground = tex2D(TESR_SnowGroundSampler, guv);
+	float4 groundWide = tex2D(TESR_SnowGroundSampler, guv * 0.23f + 0.37f);
+	float4 groundN = tex2D(TESR_SnowGroundNormSampler, guv);
+	float4 groundNWide = tex2D(TESR_SnowGroundNormSampler, guv * 0.23f + 0.37f);
+	float3 baseNormal = norm;
+	float shadowAround = 0.0f;
+	float crevice = 0.0f;
+	if (textured) {
+		crevice = SnowSurround(IN.UVCoord, depth, worldPos.z, norm, baseNormal, shadowAround);
+		if (bank > crevice) { baseNormal = bankNormal; shadowAround = bankShadow; crevice = bank; }
+		float3 flatNormal = normalize(lerp(norm, baseNormal, TESR_SnowGroundParams.y * crevice));
+		// OpenGL-style normal map on a world XY projection: +x = world +x, +y = image up = world -y
+		float2 bump = float2(groundN.a * 2.0f - 1.0f, -(groundN.g * 2.0f - 1.0f)) + 0.6f * float2(groundNWide.a * 2.0f - 1.0f, -(groundNWide.g * 2.0f - 1.0f));
+		surfaceNormal = normalize(flatNormal + float3(bump, 0.0f) * (1.8f * TESR_SnowGroundParams.z));
+	}
+	if (TESR_SnowDepthParams.w > 0.5f && TESR_SnowDepthParams.z > 0.0f) {
+		// drifts take their shape from the depth: bump from the depth gradient (a drift catches the light on one side, shades the other)
+		const float gstep = 1.0f / (TESR_SnowDepthParams.x * DepthRes) * 1.5f;
+		float gx = SnowDepthAt(worldPos.xy + float2(gstep, 0.0f)) - SnowDepthAt(worldPos.xy - float2(gstep, 0.0f));
+		float gy = SnowDepthAt(worldPos.xy + float2(0.0f, gstep)) - SnowDepthAt(worldPos.xy - float2(0.0f, gstep));
+		surfaceNormal = normalize(surfaceNormal + float3(-gx, -gy, 0.0f) * (TESR_SnowDepthParams.z * 1.6f));
+	}
+	// footprints: a dent in the surface
+	float print = 0.0f;
+	if (TESR_SnowPrintParams.x > 0.5f) {
+		float2 slope;
+		print = saturate(SnowPrintAt(worldPos.xy, slope) * TESR_SnowPrintParams.z);
+		surfaceNormal = normalize(lerp(surfaceNormal, norm, 0.8f * print));	// trodden snow is packed flat: no grain inside the print
+		surfaceNormal = normalize(surfaceNormal + float3(slope * (4.5f * TESR_SnowPrintParams.z), 0.0f));	// the surface is lower where the print is
+	}
 	float4 normal =  float4(surfaceNormal, 1);
 
 	float3 snow_tex = TESR_SnowAccumulationColor.rgb;
+	float height = 0.5f;
+	if (textured) {
+		height = lerp(ground.a, groundWide.a, 0.35f);
+		float3 grain = ground.rgb * groundWide.rgb / 0.64f;	// both centred on 0.8
+		snow_tex *= max(0.0f, lerp(1.0f, pows(grain, 3.5f), TESR_SnowGroundParams.z)) * max(0.0f, lerp(1.0f, lerp(0.6f, 1.15f, height), TESR_SnowGroundParams.z));
+	}
+
+	snow_tex *= 1.0f - print * float3(0.62f, 0.58f, 0.52f);	// darker, slightly blue, as shaded snow is	// trodden snow: shaded inside the dent
 
 	float fresnelCoeff = saturate(pow(1 - shade(eyeDirection, surfaceNormal), 5));
 	float3 snowSpec = pows(shades(normalize(TESR_SunDirection.xyz + eyeDirection), surfaceNormal), 20) * fresnelCoeff;
@@ -205,6 +460,7 @@ float4 Snow( VSOUT IN ) : COLOR0
 	float3 ambient = snow_tex * pows(TESR_SunAmbient.rgb,2.2); // linearise
 	float2 shadow = tex2D(TESR_PointShadowBuffer, IN.UVCoord).rg;
 	shadow.r = lerp(1.0f, shadow.r, useShadows); // disable shadow sampling if shadows are disabled in game
+	if (textured && useShadows) shadow.r = lerp(shadow.r, max(shadow.r, shadowAround), TESR_SnowGroundParams.y * crevice);	// thin crevice shadows filled by snow
 	shadow.r = lerp(shadow.r, 1.0f, TESR_ShadowFade.x);	// fade shadows to light when sun is low
 
 	float3 diffuse = snow_tex * shade(TESR_SunDirection, normal) * sunColor * diffusePower * shadow.r;
@@ -212,8 +468,16 @@ float4 Snow( VSOUT IN ) : COLOR0
 	float3 fresnel = fresnelCoeff * sunColor * fresnelPower;
 	float3 sparkles = pows(shades(eyeDirection, normalize(expand(tex2D(TESR_BlueNoiseSampler, worldPos.xy / 200).rgb))), 1000) * 0.2 * shadow.r;
 
+	if (textured) {
+		// glints: single grains catching the sun, more on the smoother (icier) ones
+		float3 glintDir = normalize(expand(tex2D(TESR_BlueNoiseSampler, worldPos.xy / 61.0f).rgb));
+		float facing = saturate(dot(glintDir, normalize(TESR_SunDirection.xyz + eyeDirection)));
+		sparkles += pows(facing, 400.0f) * (1.0f - groundN.r) * TESR_SnowGroundParams.w * sunColor * shadow.r;
+	}
+
 	// float4 snowColor = float4(ambient + diffuse + spec + fresnel, 1);
 	float4 snowColor = float4(ambient + diffuse + spec + fresnel + sparkles, 1);
+	snowColor.rgb *= lerp(TESR_SnowNightParams.x, 1.0f, saturate(TESR_SunAmount.x));	// before the lamps: they light it as before
 	float pointLightsPower = 0.5;
 
 	shadow.g = 1; // disable point light shadows for debug
@@ -224,11 +488,22 @@ float4 Snow( VSOUT IN ) : COLOR0
 	}
 
 	// create a noisy pattern of accumulation over time
-	float coverage = saturate(pows(noise(worldPos.xyz / (noiseSize * 0.5)) * noise(worldPos.xyz / (noiseSize * 3)) * noise(worldPos.xyz / noiseSize), 2 - 2 * TESR_SnowAccumulationParams.w));
+	float coverage = saturate(pows(noise(worldPos.xyz / (noiseSize * 0.5)) * noise(worldPos.xyz / (noiseSize * 3)) * noise(worldPos.xyz / noiseSize), 2 - 2 * amount));
+	if (textured) coverage += (0.5f - height) * 0.12f;	// height blend: the hollows of the snow texture fill first, patch edges follow the grain
 	coverage = saturate(smoothstep(0.2, 0.4, coverage));
 	float vertical = smoothstep(0.5, 0.8, shade(float3(0, 0, 1), norm));
+	if (textured) vertical = max(vertical, TESR_SnowGroundParams.y * smoothstep(0.2f, 0.7f, crevice) * smoothstep(0.3f, 0.7f, amount));	// cracks fill as the cover thickens
 
-	color = lerp(color, snowColor, coverage * min(vertical, ortho));
+	if (TESR_SnowDepthParams.w > 0.5f && TESR_SnowDepthParams.z > 0.0f) {
+		// thickness cues: deep snow reads brighter and softer; the thin edge of a patch is shaded (its side), a rim where the cover ends
+		float edge = 4.0f * coverage * (1.0f - coverage);
+		snowColor.rgb *= 1.0f - TESR_SnowDepthParams.z * (0.3f * edge);
+		snowColor.rgb *= 1.0f + TESR_SnowDepthParams.z * 0.12f * saturate(mapDepth - 1.0f);
+	}
+
+	coverage *= 1.0f - 0.65f * print * saturate(1.5f - mapDepth);	// in a thin cover a step goes through to the ground
+
+	color = lerp(color, snowColor, coverage * max(max(min(vertical, ortho), objectMask), bank * smoothstep(0.3f, 0.7f, amount)));
 	color.a = 1;
 
     color.rgb = delinearize(color);
@@ -262,5 +537,146 @@ technique
 	{
 		VertexShader = compile vs_3_0 FrameVS();
 		PixelShader = compile ps_3_0 Snow();
+	}
+}
+
+
+// ---- Technique 1: the depth map update (one texel per map texel, ping-pong).
+// Texel -> the world position nearest the camera that shares its wrapped address. A texel the camera's movement has handed to a new
+// tile (or after a time jump, or when the map was not drawn for a while) restarts from the global amount.
+float OrthoTop(float2 rel, out float valid)
+{
+	float4 o = mul(float4(rel, 0.0f, 1.0f), TESR_ShadowCameraToLightTransformOrtho);
+	o.xyz /= o.w;
+	float2 uv = float2(o.x * 0.5f + 0.5f, o.y * -0.5f + 0.5f);
+	valid = (saturate(uv.x) == uv.x && saturate(uv.y) == uv.y) ? 1.0f : 0.0f;
+	return tex2Dlod(TESR_OrthoMapBuffer, float4(uv, 0.0f, 0.0f)).r;
+}
+
+VSOUT DepthVS(float4 position : POSITION)
+{
+	VSOUT o;
+	position.xy = sign(position.xy);
+	o.vertPos = float4(position.xy, 0.0f, 1.0f);
+	o.UVCoord = float2(0.5f * (1.0f + position.x), 0.5f * (1.0f - position.y)) + 0.5f / DepthRes;
+	return o;
+}
+
+float4 DepthUpdate(VSOUT IN) : COLOR0
+{
+	const float range = 1.0f / TESR_SnowDepthParams.x;
+	float2 t = IN.UVCoord * range;
+	float2 k = round((TESR_CameraPosition.xy - t) / range);
+	float2 w = t + k * range;
+	float tile = (k.x + 512.0f) * 1024.0f + (k.y + 512.0f);
+
+	float G = TESR_SnowAccumulationParams.w;
+	float2 prev = tex2Dlod(TESR_SnowDepthMap, float4(IN.UVCoord, 0.0f, 0.0f)).rg;
+	float d = (TESR_SnowDepthFlags.x > 0.5f || prev.g != tile) ? G : prev.r;
+
+	float2 rel = w - TESR_CameraPosition.xy;
+	float zScale = TESR_SnowDepthFlags.w;
+	float v0, vu, vd, vs, vs2;
+	float h0 = OrthoTop(rel, v0);
+	float2 wind = TESR_SnowDepthWind.xy;
+	float windPower = 0.3f + 0.7f * TESR_SnowDepthWind.z;
+	float2 sunFlat = TESR_SunDirection.xy;
+	float sunLen = length(sunFlat);
+	float2 sunDir = sunLen > 0.001f ? sunFlat / sunLen : float2(0.0f, 0.0f);
+	float tanSun = TESR_SunDirection.z / max(sunLen, 0.001f);
+
+	// wind: more snow in the lee of an obstacle (it is higher upwind), less on its windward side and on exposed high spots
+	float f = 1.0f;
+	float shaded = 0.0f;
+	if (v0 > 0.5f) {
+		float hu = OrthoTop(rel - wind * 150.0f, vu);
+		float hd = OrthoTop(rel + wind * 150.0f, vd);
+		hu = vu > 0.5f ? hu : h0;
+		hd = vd > 0.5f ? hd : h0;
+		float lee = saturate((h0 - hu) * zScale / 160.0f);
+		float windward = saturate((h0 - hd) * zScale / 160.0f);
+		float exposed = saturate(((hu + hd) * 0.5f - h0) * zScale / 120.0f);
+		f = clamp(1.0f + TESR_SnowDepthRate.w * windPower * (1.0f * lee - 0.6f * windward - 0.5f * exposed), 0.3f, 2.0f);	// the ortho depth is coarse (1 unit = about 15000 world units): only walls and the like count
+
+		// sun shade: something toward the sun taller than the sun's slope allows blocks it
+		float hs = OrthoTop(rel + sunDir * 70.0f, vs);
+		float hs2 = OrthoTop(rel + sunDir * 200.0f, vs2);
+		float b1 = (vs > 0.5f) ? (h0 - hs) * zScale - 70.0f * tanSun : -1.0f;
+		float b2 = (vs2 > 0.5f) ? (h0 - hs2) * zScale - 200.0f * tanSun : -1.0f;
+		shaded = (b1 > 0.0f || b2 > 0.0f) ? 1.0f : 0.0f;
+	}
+
+	// sun: strong light, high sun, in the open
+	float sun = saturate(TESR_SunDirection.z * 3.0f) * saturate(dot(TESR_SunColor.rgb, float3(0.3333f, 0.3333f, 0.3333f)) * 1.2f);
+	bool snowing = TESR_SnowDepthRate.x > 0.0f;
+
+	// lights: lamps and fires within reach melt the snow, most at the light
+	float heat = 0.0f;
+	[unroll]
+	for (int i = 0; i < 12; i++) {
+		float4 lp = TESR_LightPosition[i];
+		float4 sp = TESR_ShadowLightPosition[i];
+		if (lp.w > 0.0f) { float q = saturate(1.0f - length(lp.xy - w) / min(lp.w * 0.5f, 350.0f)); heat += q * q; }
+		if (sp.w > 0.0f) { float q = saturate(1.0f - length(sp.xy - w) / min(sp.w * 0.5f, 350.0f)); heat += q * q; }
+	}
+	heat = saturate(heat);
+
+	d += TESR_SnowDepthRate.x * f;
+	if (!snowing) d -= TESR_SnowDepthRate.y * (1.0f + 2.0f * TESR_SnowDepthFlags.y * sun * (1.0f - shaded));
+	d -= TESR_SnowDepthRate.y * 40.0f * TESR_SnowDepthFlags.z * heat;
+	d = clamp(d, 0.0f, TESR_SnowDepthRate.z);
+	return float4(d, tile, heat, f);	// b, a: the lamp heat and drift factor the last update saw (shown by Debug 2)
+}
+
+technique
+{
+	pass
+	{
+		VertexShader = compile vs_3_0 DepthVS();
+		PixelShader = compile ps_3_0 DepthUpdate();
+	}
+}
+
+
+// ---- Technique 2: the footprint map update (ping-pong). Runs only when there are new prints or they have filled a little.
+VSOUT PrintVS(float4 position : POSITION)
+{
+	VSOUT o;
+	position.xy = sign(position.xy);
+	o.vertPos = float4(position.xy, 0.0f, 1.0f);
+	o.UVCoord = float2(0.5f * (1.0f + position.x), 0.5f * (1.0f - position.y)) + 0.5f / PrintRes;
+	return o;
+}
+
+float4 PrintUpdate(VSOUT IN) : COLOR0
+{
+	const float range = 1.0f / TESR_SnowPrintParams.y;
+	float2 t = IN.UVCoord * range;
+	float2 k = round((TESR_CameraPosition.xy - t) / range);
+	float2 w = t + k * range;
+	float tile = (k.x + 512.0f) * 1024.0f + (k.y + 512.0f);
+
+	float2 prev = tex2Dlod(TESR_SnowPrintMap, float4(IN.UVCoord, 0.0f, 0.0f)).rg;
+	float p = (TESR_SnowPrintParams.w > 0.5f || prev.g != tile) ? 0.0f : max(0.0f, prev.r - TESR_SnowPrintUpdate.x);
+
+	[unroll]
+	for (int i = 0; i < 16; i++) {
+		float4 s = TESR_SnowPrintStamps[i];
+		float size = length(s.zw);
+		float2 along = s.zw / max(size, 0.001f);
+		float2 d = w - s.xy;
+		float2 local = float2(dot(d, along), dot(d, float2(-along.y, along.x)));
+		float r = length(local / (TESR_SnowPrintUpdate.yz * max(size, 0.001f)));
+		if (i < TESR_SnowPrintUpdate.w) p = max(p, 1.0f - smoothstep(0.55f, 1.25f, r));
+	}
+	return float4(p, tile, 0.0f, 1.0f);
+}
+
+technique
+{
+	pass
+	{
+		VertexShader = compile vs_3_0 PrintVS();
+		PixelShader = compile ps_3_0 PrintUpdate();
 	}
 }

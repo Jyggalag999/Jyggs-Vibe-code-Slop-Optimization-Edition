@@ -1,9 +1,12 @@
+#include <algorithm>
+
 #include "Water.h"
 
 void WaterShaders::RegisterConstants() {
 	TheShaderManager->RegisterConstant("TESR_WaterDeepColor", &Constants.deepColor);
 	TheShaderManager->RegisterConstant("TESR_WaterShallowColor", &Constants.shallowColor);
 	TheShaderManager->RegisterConstant("TESR_WaterLODColor", &Constants.LODColor);
+	TheShaderManager->RegisterConstant("TESR_WaterIce", &Constants.Ice);
 	TheShaderManager->RegisterConstant("TESR_WaterFog", &Constants.Fog);
 	TheShaderManager->RegisterConstant("TESR_WaterCoefficients", &Constants.Default.waterCoefficients);
 	TheShaderManager->RegisterConstant("TESR_WaveParams", &Constants.Default.waveParams);
@@ -17,6 +20,44 @@ void WaterShaders::RegisterConstants() {
 	TheShaderManager->RegisterConstant("TESR_PlacedWaterShorelineParams", &Constants.Placed.shorelineParams);
 }
 
+
+// Icy water. The level is summed from the game hours between calls, so the second call in a frame (UpdateConstants runs
+// twice) adds nothing and takes nothing away. A game time jump (a wait, fast travel, a load) is handled like the snow
+// cover's: forwards, the skipped hours count at the current weather; backwards or the first frame, full ice if it snows.
+void WaterShaders::UpdateIce(TESWaterForm* currentWater) {
+	const bool snow = TheShaderManager->GameState.isSnow;
+	const float hours = TimeGlobals::Get()->GameDaysPassed->data * 24.0f;
+	const float before = IceTimeJump.last;
+	float elapsed = 0.0f;
+
+	const bool jumped = IceTimeJump.Check(1.0f);
+	if (jumped) {
+		if (IceTimeJump.forward > 0.0f) elapsed = IceTimeJump.forward;
+		else iceLevel = snow ? 1.0f : 0.0f;
+	}
+	else if (before >= 0.0f) elapsed = (std::max)(hours - before, 0.0f);
+
+	iceLevel += snow ? elapsed / Ice.FreezeHours : -elapsed / Ice.ThawHours;
+	iceLevel = std::clamp(iceLevel, 0.0f, 1.0f);
+	if (jumped && Ice.Enabled)
+		Logger::Log("Icy water: game time jump (%s %.2f h), freeze set to %.2f (%s)", elapsed > 0.0f ? "forwards" : "backwards or first frame", elapsed, iceLevel, snow ? "snowing" : "not snowing");
+#ifdef NVR_DEV
+	static int lastTenth = -1;	// test help: a line at every tenth of the way
+	const int tenth = (int)(iceLevel * 10.0f);
+	if (Ice.Enabled && tenth != lastTenth) {
+		lastTenth = tenth;
+		Logger::Log("Icy water: freeze %.2f (%s)", iceLevel, snow ? "snowing" : "not snowing");
+	}
+#endif
+
+	// only drawn outdoors, and never on blood or lava
+	bool draw = Ice.Enabled && TheShaderManager->GameState.isExterior && !TheSettingManager->Original();
+	if (currentWater) {
+		const UInt32 type = currentWater->GetWaterType();
+		if (type == TESWaterForm::WaterType::kWaterType_Blood || type == TESWaterForm::WaterType::kWaterType_Lava) draw = false;
+	}
+	Constants.Ice = D3DXVECTOR4(draw ? iceLevel : 0.0f, Ice.Strength, Ice.Dusting, 0.0f);
+}
 
 void WaterShaders::UpdateConstants() {
 
@@ -45,12 +86,20 @@ void WaterShaders::UpdateConstants() {
 		Constants.Fog.z = 1;
 	}
 
+	UpdateIce(currentWater);
+
 	// caustics strength
 	Constants.Default.waterVolume.x = Constants.Placed.waterVolume.x = causticsStrength * TheShaderManager->ShaderConst.sunGlare;
 }
 
 void WaterShaders::UpdateSettings() {
 	//SettingsWaterStruct* sws = NULL;
+
+	Ice.Enabled = TheSettingManager->GetSettingI("Shaders.Water.Ice", "Enabled") != 0;
+	Ice.FreezeHours = std::clamp(TheSettingManager->GetSettingF("Shaders.Water.Ice", "FreezeHours"), 0.05f, 240.0f);
+	Ice.ThawHours = std::clamp(TheSettingManager->GetSettingF("Shaders.Water.Ice", "ThawHours"), 0.05f, 240.0f);
+	Ice.Strength = std::clamp(TheSettingManager->GetSettingF("Shaders.Water.Ice", "Strength"), 0.0f, 1.0f);
+	Ice.Dusting = std::clamp(TheSettingManager->GetSettingF("Shaders.Water.Ice", "Dusting"), 0.0f, 1.0f);
 
 	TESWaterForm* currentWater = Player->parentCell->GetWaterForm();
 	const char* sectionName = "Shaders.Water.Default";

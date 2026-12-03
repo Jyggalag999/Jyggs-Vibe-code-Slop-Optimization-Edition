@@ -192,10 +192,14 @@ namespace {
 		void CloudLooksNext() override {}
 		void SetForceLook(const std::string&) override {}
 		std::string WeatherLookPool(const std::string&, std::vector<std::string>& pool) override { pool = { "fair_cumulus", "broken_a" }; return "the Pleasant pool"; }
+		bool SkyColorsActive() override { return false; }
+		bool SkyColorsCopyWeather(std::string& message) override { message = "Preview: no game."; return false; }
+		bool SkyColorsCopyCurrent(int, std::string& message) override { message = "Preview: no game."; return false; }
 		void ForceWeather(const std::string& name) override { Logger::Log("ForceWeather(%s) ignored in the preview", name.c_str()); }
 		bool SaveWeatherPreset(const std::string& name, const std::string&, bool, std::string& message) override { message = "Saving weather presets is not available in the preview (" + name + ")."; return false; }
 		std::string WeatherPresetPath(const std::string&, const std::string&, bool) override { return std::string(); }
 		std::string WeatherFileName(const std::string& name, const std::string& slot, bool) override { return "Weather_" + name + (slot.empty() ? std::string() : "_" + slot); }
+		bool SaveLocationSlotPreset(const std::string&, std::string& message) override { message = "Not available in the preview."; return false; }
 		void SetSlotPreview(const std::string&) override {}
 		bool TimeSlotsEnabled() override { return false; }
 		std::vector<std::string> LutFiles() override { return { "neutral_32.dds" }; }

@@ -19,12 +19,16 @@ namespace {
 		{ HueSafeClip,	"Hue-safe clip",				Group::Look, Origin::P84, kKey, { { "Shaders.Tonemapping.Main", "HueSafeClip" }, { "Shaders.Tonemapping.Interiors", "HueSafeClip" } }, false, false, "Shaders.Tonemapping", "~0 (inside the tone-map blend)" },
 		{ FogModern,	"Modern fog model",				Group::Look, Origin::P84, kKey, { { "Shaders.VolumetricFog.Main", "Modern" }, { "Shaders.VolumetricFog.Interiors", "Modern" } }, false, false, "Shaders.VolumetricFog", "+0.15 ms" },
 		{ FogAliases,	"Fog: read alternate preset names",	Group::Look, Origin::P84, kKey, { { "OurFeatures.Main.Toggles", "FogAliases" }, kNone }, false, false, "Shaders.VolumetricFog", "none (constants only)" },
+		{ PresetSkyColors, "Sky colours (presets own the weather's colours)", Group::Look, Origin::Ours, kKey, { { "Shaders.SkyColors.Main", "UseWeatherColours" }, kNone }, true, false, "@SkyColors", "~0 (one small colour blend per frame, exteriors)" },
 		// ---- Effects
 		{ AmbientLight,	"Ambient light (replaces AO)",	Group::Effects, Origin::P84, kEffect, { { "Shaders.AmbientLight.Status", "Enabled" }, kNone }, false, false, "Shaders.AmbientLight", "-0.03 to -0.09 ms (cheaper than the AO it replaces)" },
 		{ VolumetricLight, "Volumetric light",			Group::Effects, Origin::P84, kEffect, { { "Shaders.VolumetricLight.Status", "Enabled" }, kNone }, false, false, "Shaders.VolumetricLight", "+0.26 ms (exteriors)" },
 		{ HeatHaze,		"Heat haze",					Group::Effects, Origin::P84, kEffect, { { "Shaders.HeatHaze.Status", "Enabled" }, kNone }, false, false, "Shaders.HeatHaze", "0.08 ms (exteriors, hot hours)" },
 		{ Clouds,		"Volumetric clouds",			Group::Effects, Origin::Ours, kEffect, { { "Shaders.VolumetricClouds.Status", "Enabled" }, kNone }, false, false, "Shaders.VolumetricClouds", "experimental; A/B at the Outpost pending" },
 		{ Sandstorm,	"Sandstorm",					Group::Effects, Origin::P84, kEffect, { { "Shaders.Sandstorm.Status", "Enabled" }, kNone }, false, false, "Shaders.Sandstorm", "+2.1 to 2.4 ms, only during a storm" },
+		{ SnowDetection, "Snow detection (snow particle model counts as snow)", Group::Effects, Origin::Ours, kKey, { { "OurFeatures.Main.Toggles", "SnowDetection" }, kNone }, false, false, "Shaders.Snow", "none (one string check per weather change)" },
+		{ SnowLens,		"Snow lens (flakes and frost on the screen)", Group::Effects, Origin::Ours, kEffect, { { "Shaders.SnowLens.Status", "Enabled" }, kNone }, false, false, "Shaders.SnowLens", "not measured yet; only while it snows or melts" },
+		{ SnowDepth,	"Snow depth (snow builds up place to place)", Group::Effects, Origin::Ours, kKey, { { "Shaders.SnowAccumulation.Depth", "Enabled" }, kNone }, false, false, "Shaders.SnowAccumulation", "not measured yet; one small pass while snow lies" },
 		{ TAA,			"Temporal anti-aliasing",		Group::Effects, Origin::P84, kEffect, { { "Shaders.TAA.Status", "Enabled" }, kNone }, false, false, "Shaders.TAA", "0.17 ms (native D3D9)" },
 		{ TerrainVariation, "Terrain variation (less repeating ground)", Group::Effects, Origin::P84, kKey, { { "Shaders.Terrain.Variation", "Enabled" }, kNone }, false, true, "Shaders.Terrain", "+0.03 ms terrain" },
 		{ TerrainBlending, "Terrain blending (objects sink into the ground)", Group::Effects, Origin::P84, kKey, { { "Shaders.Terrain.Blending", "Enabled" }, kNone }, false, true, "Shaders.Terrain", "+0.2 to 0.3 ms, +14.7 MB VRAM at 1440p" },
@@ -78,6 +82,7 @@ namespace {
 		{ PbrMode,			"Shaders.PBR.Main",		"Mode" },
 		{ PbrMetal,			"Shaders.PBR.Metal",		"" },
 		{ PbrMaterialRules,	"Shaders.PBR.MaterialRules", "" },
+		{ PresetSkyColors,	"Shaders.SkyColors.",		"" },
 	};
 
 	bool StartsWith(const char* s, const char* prefix) { return !strncmp(s, prefix, strlen(prefix)); }

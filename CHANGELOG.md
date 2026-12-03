@@ -1,6 +1,49 @@
 # Changelog
 
-Jyggs NVR Unofficial Vibecode Slop (Optimization Edition), newest first. Dates are YYYY-MM-DD.
+NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
+
+## 3.0 (2026-12-03)
+
+**Picture-in-picture scopes (B42 Optics).** NVGX now draws the scope picture with the scope camera's own view settings. This is meant to remove the black stair-stepped outlines on road cracks in the scope and to match its sky to the main view. By default parallax is off inside the picture, and water there uses the game's own shaders. The new settings are under `[_Main.Main.Scope]`: `Detect`, `OwnCamera`, `Shaders`, `Water` and `Clouds`. Scope camera handling adapted from Vegas Shaders by adeesababa.
+
+**Snow is on by default.** Falling snow, snow building up over time (drifts, melting near lamps, fires and in the sun), footprints, ground snow textures, snow on object tops and snow on the lens are now on in the defaults. They only show while it snows; a preset or your toml can still switch each one off.
+
+**Locations is always on.** The built-in Cartographer now runs whenever `Cartographer.esp` is not loaded. The `[_Main.Main.Locations] Enabled` setting and its menu entry are gone; an old value in your toml is ignored.
+
+**Renamed to NVGX: New Vegas Graphics Extender** (formerly Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)). It is still an unofficial fork of New Vegas Reloaded.
+- The DLL is now `NVGX.dll` and the log is `NVGX.log`. The settings files (`NewVegasReloaded.dll.toml` and the others) and the `Data\Shaders\NewVegasReloaded` folder keep their names, so your settings, preset mods and shader addons keep working.
+- NVSE now sees the plugin as `NVGX`. NVGX also ships a small `NewVegasReloaded.dll` with no NVR code in it, so mods that check for New Vegas Reloaded (by plugin name or file) find it. It reports version 441.
+- The game closes with a message if a real `NewVegasReloaded.dll` is installed in place of that file.
+
+**Look**
+- New **Sky colours** page (New features, Look tab) lets presets set the outdoor colours that normally come from the weather: sky, fog, ambient light, sunlight, sun disk, stars, horizon and the vanilla cloud layers. Turn off "Use the weather's colours" and five time tables (sunrise, day, high noon, sunset, night) take over. A Strength slider mixes the weather's colours with the tables. Vanilla and NVR shaders, actors, grass, LOD, water, fog and clouds all follow the tables. "Copy from current weather" fills them from the weather you're standing in, so the picture stays the same until you change a colour. The values blend through location, weather and time presets like any other NVR setting. It's off by default, which keeps the weather's colours and the stock picture. Interiors and underwater fog don't change, and lit windows at night still follow the weather.
+
+**Rain and snow**
+- Rain now makes every exposed surface look wet, and puddles fill up in hollows and potholes over game hours, then dry after the rain. They reflect the sky, the clouds and the scene, and footsteps ring in them. This comes with the existing WetWorld switch, which is on by default.
+- WetWorld has a `Quality` setting (1-3) for how far puddle reflections reach, and the rain look on PBR objects and terrain was retuned.
+- Snow is detected by the weather's precipitation model, so snow weathers typed as cloudy or rainy count too, and it stays right after loads and time jumps.
+- Icy water: outdoor water freezes while it snows and thaws afterwards (`[Shaders.Water.Ice]`, off by default, looks only).
+- Volumetric clouds: the cloud look now follows the weather and the game time, and the sky fills in overhead while it rains or snows.
+- Lightning has a `Thickness` setting.
+
+**Menu and tools**
+- A compiling screen with a progress bar replaces the apparent freeze while shaders build.
+- The shader cache clears itself when the DLL version changes.
+- Location presets can have their own time-of-day slots.
+- The weather page lists the weathers in your load order and has Force rain, Force snow, Force sandstorm and Release buttons.
+- New `NVRForceRain` console command.
+- Script hotkeys are blocked while the menu is open, and keys a script has disabled still work in the menu.
+- New [user guide](docs/USER_GUIDE.md).
+- The user guide covers rain, snow, ice, forced weather and B42 Optics scopes.
+- The README has image headers and says up front that the defaults trade a little visual quality for performance.
+
+**Fixes**
+- PBR objects no longer show black blocks (seen with TTW).
+- Occlusion culling no longer hides objects with particle effects, which made dust blink.
+- No more white sun glint and ripple blowout in rain.
+- Weather transitions no longer stick or blend in from the look you had when the game loaded.
+- The lens effect is off while the Pip-Boy is open, which removes a pink tint.
+- Fades with a duration of zero no longer break, and loading an older save mid-fade no longer overshoots.
 
 ## 2.1 (2026-11-30)
 
@@ -83,4 +126,4 @@ Fixes for people whose game wouldn't reach the main menu.
 
 ## v1.0 (2026-11-23)
 
-First release, everything in one zip. Official NVR 4.4.1 with the Boutique optimizations (no full-frame copies between effects, smaller AO and god-ray buffers, merged lamp shadows, culled shadow cube maps, a lighter depth buffer), a Performance preset (on by default, trims sun and lamp shadows for about 2 ms per frame), the built-in Locations feature (Cartographer inside the DLL, applied during the loading screen), batched script settings, and an optional DXVK 3.1.1 package.
+First release, everything in one zip. Official NVR with the Boutique optimizations (no full-frame copies between effects, smaller AO and god-ray buffers, merged lamp shadows, culled shadow cube maps, a lighter depth buffer), a Performance preset (on by default, trims sun and lamp shadows for about 2 ms per frame), the built-in Locations feature (Cartographer inside the DLL, applied during the loading screen), batched script settings, and an optional DXVK 3.1.1 package.

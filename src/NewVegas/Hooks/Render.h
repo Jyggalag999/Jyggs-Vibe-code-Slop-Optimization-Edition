@@ -17,6 +17,7 @@ extern void(__thiscall* RenderFirstPerson)(Main*, NiDX9Renderer*, NiGeometry*, S
 void __fastcall RenderFirstPersonHook(Main* This, UInt32 edx, NiDX9Renderer* Renderer, NiGeometry* Geo, Sun* SkySun, BSRenderedTexture* RenderedTexture);
 
 void InstallRenderPassDetours();	// deferred init (Main.cpp): HiddenObjectCulling + per-object material rules
+void AttachScopeCameraHooks();		// AttachHooks: a plugin's extra-camera scene of the world (core/ScopeCamera.h)
 
 extern void(__thiscall* RenderReflections)(WaterManager*, NiCamera*, ShadowSceneNode*);
 void __fastcall RenderReflectionsHook(WaterManager* This, UInt32 edx, NiCamera* Camera, ShadowSceneNode* SceneNode);

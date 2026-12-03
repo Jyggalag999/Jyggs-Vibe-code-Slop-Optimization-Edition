@@ -203,7 +203,6 @@ struct SettingsMainStruct {
 	};
 
 	struct LocationsStruct {
-		bool	Enabled;
 		float	BlendSeconds;
 		float	BlendHz;		// NVR value writes per second during a blend (each write = one settings rebuild); 0 = every frame
 		bool	DebugLog;
@@ -225,7 +224,7 @@ struct SettingsMainStruct {
 		float	AutoBenchmarkSeconds;
 		bool	CellChangeTiming;	// log a [CellChange] line with frame times and settings work for 300 frames after each location change
 		bool	WorldBreakdown;		// per-category GPU time of the world render in the [GPU] report (needs Enabled)
-		bool	StartupLog;			// [Startup] stage lines + loaded DLL list in NewVegasReloaded.log
+		bool	StartupLog;			// [Startup] stage lines + loaded DLL list in NVGX.log
 	};
 
 	struct DevelopStruct {

@@ -1,7 +1,8 @@
 #include "Lens.h"
 
 void LensEffect::UpdateConstants() {
-	Constants.Data.x = TheShaderManager->GetTransitionValue(Settings.Main.strength, Settings.Night.strength, Settings.Interiors.strength) * (!TheShaderManager->GameState.isUnderwater); // cancel out if underwater;
+	// cancel out if underwater, and while the Pip-Boy is open (its dark view shows the dirt-masked bloom as a pink haze)
+	Constants.Data.x = TheShaderManager->GetTransitionValue(Settings.Main.strength, Settings.Night.strength, Settings.Interiors.strength) * (!TheShaderManager->GameState.isUnderwater) * (!TheShaderManager->GameState.PipBoyIsOn);
 	Constants.Data.y = TheShaderManager->GetTransitionValue(Settings.Main.bloomExponent, Settings.Night.bloomExponent, Settings.Interiors.bloomExponent);
 	Constants.Data.z = TheShaderManager->GetTransitionValue(Settings.Main.smudginess, Settings.Night.smudginess, Settings.Interiors.smudginess);
 }
@@ -25,5 +26,5 @@ void LensEffect::RegisterConstants() {
 }
 
 bool LensEffect::ShouldRender() { 
-	return !TheShaderManager->GameState.isUnderwater && (Constants.Data.x > 0);
+	return !TheShaderManager->GameState.isUnderwater && !TheShaderManager->GameState.PipBoyIsOn && (Constants.Data.x > 0);
 };

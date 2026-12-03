@@ -35,10 +35,10 @@ void SettingManager::Configuration::Init() {
 		char text[2048];
 		_snprintf_s(text, sizeof(text), _TRUNCATE,
 			"NewVegasReloaded.dll.defaults.toml could not be loaded.\n\n%s\n\n"
-			"It must be in Data\\NVSE\\Plugins, next to NewVegasReloaded.dll.\n"
-			"Reinstall Jyggs NVR Unofficial Vibecode Slop (Optimization Edition): for a manual install, everything in the zip goes inside the Data folder.",
+			"It must be in Data\\NVSE\\Plugins, next to NVGX.dll.\n"
+			"Reinstall NVGX: for a manual install, everything in the zip goes inside the Data folder.",
 			e.what());
-		MessageBoxA(NULL, text, "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)", MB_OK | MB_ICONERROR);
+		MessageBoxA(NULL, text, "NVGX", MB_OK | MB_ICONERROR);
 		ExitProcess(0);
 	}
 
@@ -743,7 +743,11 @@ void SettingManager::LoadSettings() {
 	SettingsMain.FlyCam.KeySubtract = GetSettingI("Main.FlyCam.Main", "KeySubtract");
 	SettingsMain.FlyCam.StepValue = GetSettingF("Main.FlyCam.Main", "StepValue");
 
-	SettingsMain.Locations.Enabled = GetSettingI("Main.Main.Locations", "Enabled");
+	static bool oldLocationsKeyLogged = false;
+	if (!oldLocationsKeyLogged && FindKeyIn(&Config, &Config.TomlConfig, "_Main.Main.Locations", "Enabled")) {
+		oldLocationsKeyLogged = true;
+		Logger::Log("[Locations] [_Main.Main.Locations] Enabled in your toml is no longer used: Locations always runs unless Cartographer.esp is loaded.");
+	}
 	SettingsMain.Locations.BlendSeconds = GetSettingF("Main.Main.Locations", "BlendSeconds");
 	SettingsMain.Locations.BlendHz = GetSettingF("Main.Main.Locations", "BlendHz");
 	SettingsMain.Locations.DebugLog = GetSettingI("Main.Main.Locations", "DebugLog");
@@ -841,7 +845,7 @@ void SettingManager::LoadSettings() {
 	Config.FillSections(&List, "Shaders.Water"); // get the list of waters
 	for (StringList::iterator Iter = List.begin(); Iter != List.end(); ++Iter) {
 		const char* WaterSection = Iter->c_str();
-		if (strcmp(WaterSection, "Status")) {
+		if (strcmp(WaterSection, "Status") && strcmp(WaterSection, "Ice")) {	// Ice: its own keys, read by WaterShaders
 			char SectionName[80];
 			strcpy(SectionName, "Shaders.Water.");
 			strcat(SectionName, WaterSection);

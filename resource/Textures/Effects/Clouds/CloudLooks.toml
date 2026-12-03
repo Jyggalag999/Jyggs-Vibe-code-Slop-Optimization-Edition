@@ -164,7 +164,7 @@ TypeBias = -0.1
 Cirrus = "streaks"
 CirrusDensity = 1.0
 
-[Pools]                        # by weather type (the picker never repeats either of the last two looks)
+[Pools]                        # by weather type (shuffle bag per weather: every look shows once per cycle, so no look repeats before the others have shown)
 Pleasant = ["fair_cumulus", "big_puffs", "sparse_puffs", "lone_clouds", "streets", "fine_streets", "mackerel", "frontal_edge"]
 Cloudy   = ["broken_a", "broken_big", "bands", "clusters", "heaped_clusters", "fine_streets", "mackerel", "frontal_edge", "towers"]
 Rainy    = ["overcast_low", "overcast_soft"]      # towers (isolated storm cells with a clear sky between) is not a rain deck: Cloudy pool

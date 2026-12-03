@@ -1,5 +1,6 @@
 #include "Hooks.h"
 #include "Locations.h"
+#include "../../core/SkyColors.h"
 
 void AttachHooks() {
 
@@ -39,6 +40,8 @@ void AttachHooks() {
 	if (SettingsMain->FlyCam.Enabled) DetourAttach(&(PVOID&)UpdateFlyCam, &UpdateFlyCamHook);
 	DetourTransactionCommit();
 
+	AttachScopeCameraHooks();	// B42 Optics' picture-in-picture scope; its own transaction, so a failure leaves the hooks above in
+
 	// Vanilla shader specific hooks.
 	kSkyShaderConstantsDetour.ReplaceVirtualFunc(0x10AFE94, SkyShader__UpdateConstants);
 
@@ -71,6 +74,7 @@ void AttachHooks() {
 	WriteRelJump(0x00C03F49, 0x00C03F5A); // Fixes wrong rendering for image space effects
 
 	AttachLocationHooks();	// Locations: presets of the destination, applied before it loads
+	SkyColors::InstallHook();	// Shaders.SkyColors: chained call at 0x63ADD7 (Sky::UpdateColors); does nothing while UseWeatherColours is on
 
 	WriteRelCall(0x9BB158, MuzzleLightCullingFix);
 	WriteRelCall(0x879061, CreateSaveTextureHook); // Fixes image corruption in save screenshots when using DXVK with the HDR mod 

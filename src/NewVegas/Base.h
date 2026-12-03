@@ -30,6 +30,8 @@ public:
 	static const UInt32 UpdateFlyCam				= 0x0094A8C0;
 	static const UInt32	RenderShadowMaps			= 0x00871290;
 	static const UInt32	CreateRenderedTexture		= 0x00B6B610;
+	static const UInt32	AccumulateScene				= 0x00B6BEE0;	// BSShaderUtil, cdecl (camera, scene, culling process)
+	static const UInt32	RenderScene					= 0x00B6C0D0;	// BSShaderUtil, cdecl (camera, accumulator)
 };
 
 class Jumpers {

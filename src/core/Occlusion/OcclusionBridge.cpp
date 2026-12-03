@@ -24,7 +24,6 @@ namespace {
 		c.culling = I(kMain, "Culling", 1, 0, 1) != 0;
 		c.toggleKey = I(kMain, "ToggleKey", d.toggleKey, 0, 255);
 		c.animThrottle = I(kMain, "AnimThrottle", 0, 0, 1) != 0;
-		c.particleThrottle = I(kMain, "ParticleThrottle", 0, 0, 1) != 0;
 		c.maxQueries = I(kMain, "MaxQueriesPerFrame", d.maxQueries, 0, 4000);
 		c.maxAnswerAge = I(kMain, "MaxAnswerAge", d.maxAnswerAge, 1, 12);
 
@@ -47,8 +46,6 @@ namespace {
 		c.actorMargin = F(kTune, "ActorMargin", d.actorMargin, 0.0f, 512.0f);
 		c.animInterval = I(kTune, "AnimInterval", d.animInterval, 1, 8);
 		c.animNearDistance = F(kTune, "AnimNearDistance", d.animNearDistance, 0.0f, 100000.0f);
-		c.particleInterval = I(kTune, "ParticleInterval", d.particleInterval, 1, 8);
-		c.particleNearDistance = F(kTune, "ParticleNearDistance", d.particleNearDistance, 0.0f, 100000.0f);
 		c.activatorCulling = I(kTune, "ActivatorCulling", 1, 0, 1) != 0;
 		c.activatorMargin = F(kTune, "ActivatorMargin", d.activatorMargin, 0.0f, 512.0f);
 		c.treeCulling = I(kTune, "TreeCulling", 1, 0, 1) != 0;

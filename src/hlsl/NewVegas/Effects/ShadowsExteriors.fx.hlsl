@@ -35,6 +35,7 @@ struct VSIN
 #include "Includes/Depth.hlsl"
 #include "Includes/Normals.hlsl"
 #include "Includes/Shadows.hlsl"
+#include "Includes/ScopeLens.hlsl"
 
 
 VSOUT FrameVS(VSIN IN)
@@ -53,6 +54,8 @@ float4 Shadow(VSOUT IN) : COLOR0
 {
 	float4 color = tex2D(TESR_RenderedBuffer, IN.UVCoord);
 	float2 uv = IN.UVCoord;
+	// negative aspect: developer tint showing where the circle is (DebugVar4)
+	[branch] if (IsScopeLens(uv)) return TESR_ScopeLens.w < 0.0f ? color * float4(1.0f, 0.35f, 1.0f, 1.0f) : color;
 
 	[branch] if (TESR_WaterSettings.z == 1) {
 		float depth = readDepthLod(uv);

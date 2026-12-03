@@ -9,6 +9,10 @@
 #include "../Menu/PresetsPage.h"
 #include "../Menu/MenuBackend.h"
 #include "../OurFeatures.h"
+#include "../SkyColors.h"
+#include "../WeatherClass.h"
+#include "../CommandManager.h"
+#include "../Menu/MenuWidgets.h"
 #include <fstream>
 
 using namespace Locations;
@@ -51,6 +55,12 @@ void RegisterLocationTests() {
 		m = "occlusion " + a[0];
 		return true;
 	});
+	// lookseq: logs the next 30 cloud-look picks per pool + usage counts ([LookSeq])
+	TestRunner::Register("lookseq", [](const Args&, std::string& m) {
+		if (!TheShaderManager->Effects.VolumetricClouds) { m = "no clouds effect"; return false; }
+		m = TheShaderManager->Effects.VolumetricClouds->LookSequenceReport();
+		return true;
+	});
 	// forceweather <editorID>
 	TestRunner::Register("forceweather", [](const Args& a, std::string& m) {
 		if (a.empty()) { m = "usage: forceweather <editorID> [pleasant|cloudy|rainy|snow]"; return false; }
@@ -84,6 +94,99 @@ void RegisterLocationTests() {
 		sprintf_s(buf, "%u weathers of type %s", n, want.c_str());
 		m = buf;
 		return true;
+	});
+	// snowdetect: every loaded weather with its type, precipitation model and the snow / rain verdict (stock rule and snow detection).
+	// One [Test] line per weather that snows by either rule or has a model; summary in the message.
+	TestRunner::Register("snowdetect", [](const Args&, std::string& m) {
+		if (!DataHandler) { m = "no data"; return false; }
+		unsigned all = 0, byType = 0, byModel = 0, snowRainy = 0, withModel = 0;
+		for (TList<TESWeather>::Iterator Itr = DataHandler->weathers.Begin(); !Itr.End() && Itr.Get(); ++Itr) {
+			TESWeather* w = Itr.Get();
+			all++;
+			char model[260];
+			const bool hasModel = WeatherClass::PrecipitationModel(w, model, sizeof(model));
+			const int snow = WeatherClass::SnowReason(w);
+			const bool rainyType = w->GetWeatherType() == TESWeather::WeatherType::kType_Rainy;
+			if (hasModel) withModel++;
+			if (snow == 1) byType++;
+			if (snow == 2) byModel++;
+			if (snow && rainyType) snowRainy++;
+			if (!snow && !hasModel) continue;
+			const char* id = ((TESForm*)w)->GetEditorName();
+			Logger::Log("[Test] snowdetect %08X %-32s type %-8s model '%s' -> stock: %s, detection: %s (%s)%s", ((TESForm*)w)->refID, id && *id ? id : "(no editor id)",
+				WeatherTypeName(w->GetWeatherType()), model, snow == 1 ? "snow" : (rainyType ? "rainy" : "-"), snow ? "snow" : (rainyType ? "rainy" : "-"),
+				snow ? WeatherClass::SnowReasonName(snow) : WeatherClass::RainReasonName(WeatherClass::RainReason(w)), snow && rainyType ? " [snow model wins over Rainy]" : "");
+		}
+		char buf[256];
+		sprintf_s(buf, "%u weathers, %u with a precipitation model: %u snow by type, %u more by snow model (%u of them typed Rainy); detection is %s",
+			all, withModel, byType, byModel, snowRainy, WeatherClass::DetectionOn() ? "on" : "off");
+		m = buf;
+		return true;
+	});
+	// forcesnow 1|0: hold a snow weather (the menu's Force snow button) or release to the climate
+	TestRunner::Register("forcesnow", [](const Args& a, std::string& m) {
+		const bool on = a.empty() || a[0] != "0";
+		return CommandManager::ForceSnow(on, m);
+	});
+	// locslots: location slot presets (<preset>_<slot>) in the resolver, on a synthetic config (no game state needed)
+	TestRunner::Register("locslots", [](const Args&, std::string& m) {
+		int bad = 0, n = 0;
+		auto check = [&](bool ok, const char* what) { n++; if (!ok) bad++; Logger::Log("[Test] locslots %s: %s", ok ? "ok  " : "FAIL", what); };
+		auto build = [](bool withSlotFiles) {
+			LocationConfig cfg;
+			FeatureConfig& fc = cfg.Features[FeatureNVR];
+			fc.SwitchOn = true;
+			fc.HasIni = true;
+			fc.Ini.Parse("[Main]\nExterior=Exterior\nInterior=Interior\n[Overrides]\nWastelandNV=MojaveExt\nCasino1=Casino\n");
+			auto add = [&](const char* name, const char* text) { Preset p; p.name = name; p.ini.Parse(text); fc.Presets[Lower(name)] = p; };
+			add("Exterior", "[Shaders.Sky.Main]\nTintDayB=1\n");
+			add("Interior", "[Shaders.Bloom.Main]\nStrength=1\n");
+			add("MojaveExt", "[Shaders.Sky.Main]\nTintDayB=1.1\n");
+			add("Casino", "[Shaders.Bloom.Main]\nStrength=1.5\n");
+			add("Weather_Clear", "[Shaders.Sky.Main]\nTintDayB=1.5\n");
+			if (withSlotFiles) {
+				add("MojaveExt_Dawn", "[Shaders.Sky.Main]\nTintDayB=1.3\n");
+				add("Weather_Clear_Dawn", "[Shaders.Sky.Main]\nTintDayB=1.7\n");
+				add("Interior_Night", "[Shaders.Bloom.Main]\nStrength=2\n");
+				add("Casino_Dusk", "[Shaders.Bloom.Main]\nStrength=3\n");
+			}
+			return cfg;
+		};
+		auto value = [](const Resolution& r, const char* key) -> std::string {
+			for (auto& v : r.values) if (v.key == key) return v.value + "@" + v.source;
+			return "";
+		};
+		const LocationConfig with = build(true), without = build(false);
+		const std::vector<std::string> wx = { "Weather_Clear", "Weather_Clear_Dawn" };
+		// stack order: the location slot sits right above its preset, under the weather layer; a weather slot file still wins
+		Resolution r = Resolve(with, FeatureNVR, "WastelandNV", false, wx, "Dawn");
+		check(r.valid && Join(r.stack) == "Exterior > MojaveExt > MojaveExt_Dawn > Weather_Clear > Weather_Clear_Dawn", ("order: " + Join(r.stack)).c_str());
+		check(value(r, "TintDayB") == "1.7@Weather_Clear_Dawn", ("weather slot wins: " + value(r, "TintDayB")).c_str());
+		r = Resolve(with, FeatureNVR, "WastelandNV", false, std::vector<std::string>(), "Dawn");
+		check(value(r, "TintDayB") == "1.3@MojaveExt_Dawn", ("location slot only: " + value(r, "TintDayB")).c_str());
+		r = Resolve(with, FeatureNVR, "WastelandNV", false, std::vector<std::string>(), "Day");
+		check(value(r, "TintDayB") == "1.1@MojaveExt" && r.locationSlotPresets.empty(), "a slot with no file changes nothing");
+		// interiors: the default Interior preset and the cell's preset have their own slot files
+		r = Resolve(with, FeatureNVR, "Casino1", true, std::vector<std::string>(), "Night");
+		check(Join(r.stack) == "Interior > Interior_Night > Casino" && value(r, "Strength") == "1.5@Casino", ("interior night: " + Join(r.stack)).c_str());
+		r = Resolve(with, FeatureNVR, "Casino1", true, std::vector<std::string>(), "Dusk");
+		check(Join(r.stack) == "Interior > Casino > Casino_Dusk" && value(r, "Strength") == "3@Casino_Dusk", ("interior dusk: " + Join(r.stack)).c_str());
+		// helpers the slot track relies on
+		check(HasLocationSlotPresets(with, FeatureNVR, "WastelandNV", false) && HasLocationSlotPresets(with, FeatureNVR, "Casino1", true), "slot files found (exterior, interior)");
+		check(!HasLocationSlotPresets(without, FeatureNVR, "WastelandNV", false) && !HasLocationSlotPresets(without, FeatureNVR, "Casino1", true), "no slot files: nothing to slot");
+		check(LocationTopPreset(with, FeatureNVR, "WastelandNV", false) == "MojaveExt" && LocationTopPreset(with, FeatureNVR, "Casino1", true) == "Casino", "top preset");
+		// no slot files: every slot resolves exactly like the plain stack (same as TimeSlots off)
+		bool same = true;
+		for (const char* slot : { "Dawn", "Day", "Midday", "Dusk", "Night", "LateNight" }) {
+			Resolution a = Resolve(without, FeatureNVR, "WastelandNV", false, wx, slot), p = Resolve(without, FeatureNVR, "WastelandNV", false, wx);
+			if (Join(a.stack) != Join(p.stack) || a.values.size() != p.values.size()) { same = false; continue; }
+			for (size_t i = 0; i < a.values.size(); i++) if (a.values[i].key != p.values[i].key || a.values[i].value != p.values[i].value || a.values[i].source != p.values[i].source) same = false;
+		}
+		check(same, "no slot files: slot resolutions equal the plain one");
+		char buf[64];
+		snprintf(buf, sizeof(buf), "locslots: %d checks, %d failed", n, bad);
+		m = buf;
+		return bad == 0;
 	});
 	// savepreset <weather|current> [slot|-] [ws]
 	TestRunner::Register("savepreset", [](const Args& a, std::string& m) {
@@ -255,6 +358,36 @@ void RegisterLocationTests() {
 		char buf[64];
 		snprintf(buf, sizeof(buf), " = %g (player z %g)", z, Player->pos.z);
 		m = a[0] + " " + a[1] + buf;
+		return true;
+	});
+	// skycolors [label]: log Sky's colours as the frame uses them (0-255), mode, weathers, time, flash (Shaders.SkyColors tests)
+	TestRunner::Register("skycolors", [](const Args& a, std::string& m) {
+		Sky* sky = Tes ? Tes->sky : nullptr;
+		if (!sky) { m = "no sky"; return false; }
+		char buf[1400];
+		int n = snprintf(buf, sizeof(buf), "%s mode=%u active=%d weather=%08X last=%08X pct=%.3f hour=%.3f flash=%.3f c=",
+			a.empty() ? "-" : a[0].c_str(), *(UInt32*)((UInt8*)sky + 0x0F8), SkyColors::Active() ? 1 : 0,
+			sky->firstWeather ? ((TESForm*)sky->firstWeather)->refID : 0, sky->secondWeather ? ((TESForm*)sky->secondWeather)->refID : 0,
+			sky->weatherPercent, sky->gameHour, sky->lightningFxPerc);
+		const NiColor* c = &sky->skyUpper;
+		for (int i = 0; i < 10 && n < (int)sizeof(buf) - 40; i++) n += snprintf(buf + n, sizeof(buf) - n, "%s%.1f,%.1f,%.1f", i ? ";" : "", c[i].r * 255.0f, c[i].g * 255.0f, c[i].b * 255.0f);
+		n += snprintf(buf + n, sizeof(buf) - n, " sunfog=%.1f,%.1f,%.1f cl=", sky->sunFog.r * 255.0f, sky->sunFog.g * 255.0f, sky->sunFog.b * 255.0f);
+		const int layers = sky->clouds ? sky->clouds->numLayers : 0;
+		for (int l = 0; l < layers && l < 4 && n < (int)sizeof(buf) - 40; l++) {
+			const NiColor* cc = (const NiColor*)ThisCall(0x00634850, sky->clouds, l);	// Clouds::GetColor
+			n += snprintf(buf + n, sizeof(buf) - n, "%s%.1f,%.1f,%.1f", l ? ";" : "", cc->r * 255.0f, cc->g * 255.0f, cc->b * 255.0f);
+		}
+		m = buf;
+		return true;
+	});
+	// skycopy: Sky colours "Copy from current weather"
+	TestRunner::Register("skycopy", [](const Args&, std::string& m) { return SkyColors::CopyFromWeather(m); });
+	// sliderstep <lo> <hi>: the menu's float slider step for a range
+	TestRunner::Register("sliderstep", [](const Args& a, std::string& m) {
+		if (a.size() < 2) { m = "usage: sliderstep <lo> <hi>"; return false; }
+		char buf[96];
+		snprintf(buf, sizeof(buf), "%s..%s step=%g", a[0].c_str(), a[1].c_str(), MenuWidgets::FloatSliderStep((float)atof(a[0].c_str()), (float)atof(a[1].c_str())));
+		m = buf;
 		return true;
 	});
 	// value <Section> <Key>: log a setting's current value

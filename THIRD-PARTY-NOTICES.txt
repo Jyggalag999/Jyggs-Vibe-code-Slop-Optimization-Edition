@@ -1,4 +1,4 @@
-NVR Unofficial Jyggs Vibecoded Slop - third-party notices
+NVGX: New Vegas Graphics Extender - third-party notices
 
 The program as a whole is GPL-3.0 with the additional terms in License.md (New Vegas Reloaded / TESReloaded).
 These parts come from other projects and keep their own licenses:
@@ -9,6 +9,8 @@ These parts come from other projects and keep their own licenses:
   Volumetric clouds, their shadows and water reflection (commit 2bf51104): src/effects/VolumetricClouds.*, Effects/VolumetricClouds.fx.hlsl, the TESR_CloudsHide
   early-out in SKYTEX.pso, Textures/Effects/CloudShape/CloudDetail/CloudWeather/NoiseVolume.dds and their generator
   tools/CloudNoise/cloud_noise.cpp.
+  Scope camera handling for picture-in-picture scopes (commit 4d06d96), adapted: src/core/ScopeCamera.h, namespace ScopeScene in
+  src/NewVegas/Hooks/Render.cpp, RenderManager::SetupExtraCamera, ShaderManager::BeginExtraCamera.
 - Occlusion Culling 1.2.3 by Conor / mrfury97 (https://github.com/mrfury97/FNV-Occlusion-Culling): GPL-3.0 (COPYING.txt).
   Used: src/core/Occlusion/. These files are plain GPL-3.0; the extra permissions and terms in License.md do not apply to them.
 - Dear ImGui (lib/imgui): MIT, text below.

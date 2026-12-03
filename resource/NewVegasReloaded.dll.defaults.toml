@@ -8,15 +8,15 @@ Enabled = false         # Activate Camera Mode.
 FoV = 90.0              # Custom FOV in Camera Mode.
 
 [_Main.CameraMode.Positioning]
-AimingOffsetX = -1.0
-AimingOffsetY = 15.0
-AimingOffsetZ = 4.5
-DialogOffsetX = -50.0
-DialogOffsetY = -50.0
-DialogOffsetZ = 10.0
-OffsetX = 0.0
-OffsetY = 15.0
-OffsetZ = 5.0
+AimingOffsetX = -1.0                 # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+AimingOffsetY = 15.0                 # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+AimingOffsetZ = 4.5                  # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+DialogOffsetX = -50.0                # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+DialogOffsetY = -50.0                # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+DialogOffsetZ = 10.0                 # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+OffsetX = 0.0                        # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+OffsetY = 15.0                       # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+OffsetZ = 5.0                        # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
 
 [_Main.Develop.Main]
 DebugMode = false       # Enables debug features like capture shaders and print shadowmaps.
@@ -26,29 +26,30 @@ DebugVar3 = 0.0         # Custom variable used when developing shaders.
 DebugVar4 = 0.0         # Custom variable used when developing shaders.
 TraceShaders = 25       # Keyboard shortcut to print used shaders list to the log.
 ForceRainy = 0          # Developer build only (needs the NVR_DEV build, ignored otherwise): 1 = treat the weather as rainy (Rain/WetWorld run) whatever the weather type is. Test use only.
+ForceSnowy = 0          # Developer build only (needs the NVR_DEV build, ignored otherwise): 1 = treat the weather as snow (Snow/SnowAccumulation/SnowLens run) whatever the weather is. Test use only.
 TestScript = ""         # Developer build only (needs the NVR_DEV build, ignored otherwise): test script in Data\NVR_Tests to run once, 5 s after a save loads. Empty = off.
 
 [_Main.FlyCam.Main]
-Enabled = true
-KeyAdd = 78
-KeySubtract = 74
-ScrollMultiplier = 2.0
-StepValue = 1.0
+Enabled = true                       # Hooks the game's fly camera (console tfc) so its speed can be changed with the keys below. Needs a restart.
+KeyAdd = 78                          # Keycode that raises the fly camera speed by StepValue (78 = numpad +).
+KeySubtract = 74                     # Keycode that lowers the fly camera speed by StepValue (74 = numpad -).
+ScrollMultiplier = 2.0               # Starting fly camera speed multiplier.
+StepValue = 1.0                      # How much each key press changes the speed multiplier.
 
 [_Main.FrameRate.SmartControl]
-FlowControl = -0.5
-SmartControl = false
-SmartControlFPS = 60
+FlowControl = -0.5                   # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+SmartControl = false                 # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+SmartControlFPS = 60                 # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
 
 [_Main.FrameRate.Stuttering]
-BackgroundThreadPriority = 5
-SmartBackgroundProcess = false
+BackgroundThreadPriority = 5         # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+SmartBackgroundProcess = false       # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
 
 [_Main.LowHFSound.Main]
-FatigueCoeff = 0.5
-FatigueEnabled = true
-HealthCoeff = 0.5
-HealthEnabled = false
+FatigueCoeff = 0.5                   # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+FatigueEnabled = true                # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+HealthCoeff = 0.5                    # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+HealthEnabled = false                # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
 
 [_Main.Main.Misc]
 ForceMSAA = false           # Override game setting to force MSAA.
@@ -57,6 +58,7 @@ RenderPreTonemapping = true # Toggle rendering of some effects in HDR before the
 ReplaceIntro = false        # Controls rendering of the main menu custom video.
 ScreenshotKey = 87          # Keycode for custom screenshot hotkey (removes HUD and saves as jpg).
 HDRScreenshot = false       # Save screenshots in fbx (use with DXVK HDR)
+AnisotropicFilter = 0                # [0-16] Forces this anisotropic filtering level on the first texture sampler at startup. 0 or 1: the game's own filtering.
 
 [_Main.Main.Compat]
 OriginalBehaviour = false  # true = stock NVR behaviour: every feature we added (the New features switches and the performance items) is forced off, whatever its own setting says. Restart to be safe.
@@ -92,7 +94,6 @@ Enabled = true              # Built-in occlusion culling. Big objects, land, gra
 Culling = true              # Start with hiding on (false = measuring only). ToggleKey switches it while you play.
 ToggleKey = 210             # Only with DevTools: on/off key while playing, DirectInput scancode: 210 = Insert, 199 = Home, 207 = End (our menu key), 211 = Delete (our Locations key), 0 = none. A message in the corner says ON or OFF.
 AnimThrottle = false        # Picture/behaviour: NPCs the main view does not draw (behind cover or outside the view, 512+ units away) update their bone positions every 2nd frame (AnimInterval). Animations, AI and movement still run every frame; their shadows can lag a frame. Off here (the original plugin has it on).
-ParticleThrottle = false    # Behaviour: particle systems (fire, smoke, steam) on objects behind cover or outside the view, 512+ units away, are stepped every 3rd frame (ParticleInterval); the skipped time is caught up. Off here (the original plugin has it on).
 MaxQueriesPerFrame = 500    # Occlusion tests issued per frame at most. More = hides faster, a little more GPU work.
 MaxAnswerAge = 4            # Oldest test answer, in frames, that may still count.
 
@@ -117,14 +118,12 @@ ActorCulling = true         # NPCs and creatures (never the player) are tested a
 ActorMargin = 24.0          # Margin around an actor's bound, game units (plus 10% of its size).
 AnimInterval = 2            # AnimThrottle: update every this many frames (1 = off).
 AnimNearDistance = 512.0    # AnimThrottle: closer actors always update every frame.
-ParticleInterval = 3        # ParticleThrottle: step every this many frames (1 = off).
-ParticleNearDistance = 512.0 # ParticleThrottle: closer particle systems always update every frame.
 ActivatorCulling = true     # Doors, activators, talking activators and terminals are tested and hidden when proven covered.
 ActivatorMargin = 16.0      # Margin around their bound, game units (plus 5% of their size).
 TreeCulling = true          # SpeedTree trees and shrubs are tested and hidden when proven covered.
 TreeMargin = 32.0           # Room around a tree's bound for its leaf cards, game units (plus 20% of its size).
 OrientedBoxes = true        # Tighter boxes from each shape's own vertices, along the object's own rotation: found covered more often.
-DevTools = false            # Developer tools: a block of numbers (frame time with hiding on and off, tests, hidden counts) in NewVegasReloaded.log every LogInterval frames, the compare key and debug boxes. Needs a restart.
+DevTools = false            # Developer tools: a block of numbers (frame time with hiding on and off, tests, hidden counts) in NVGX.log every LogInterval frames, the compare key and debug boxes. Needs a restart.
 CompareKey = 0              # With DevTools: switches one feature at a time (as set -> land -> grass -> throttles -> as set); the log starts a new block at each press. 0 = none. (The original default 207 = End is our menu key.)
 LogInterval = 600           # With DevTools: frames of world view per block of numbers in the log.
 DebugBoxes = false          # With DevTools: draw the tested boxes (green = visible, red = hidden; NPCs cyan/magenta).
@@ -136,18 +135,18 @@ RemovePrecipitations = false   # Disables vanilla rain and other precipitations.
 ForceReflections = true     # Always render the full world in reflection for HD reflections.
 RemoveUnderwater = false    # Disables fog underwater. Not compatible with custom underwater shader.
 
+# Built-in Cartographer: picks NVR / lighting / fog / game settings presets for the current cell, worldspace or weather from Data\Config\Cartographer (Cartographer's file format). Always on, no Cartographer mod needed; it stays off only while Cartographer.esp is loaded.
 [_Main.Main.Locations]
-Enabled = false         # Built-in Cartographer (off by default): picks NVR / lighting / fog / game settings presets for the current cell, worldspace or weather from Data\Config\Cartographer (Cartographer's file format). No Cartographer mod needed: without Settings.ini the NVR presets are on, and the Presets page creates the files. Stays off while Cartographer.esp is loaded. Stays off when Cartographer.esp is loaded.
 BlendSeconds = 0.0      # Seconds to blend numeric values when presets change without a load (menu edits, reload). 0 = instant. Loads always switch instantly.
 BlendHz = 10.0          # How often a blend writes NVR values per second (each write rebuilds all settings once). 0 = every frame. When a blend ends, the log says how many rebuilds it cost and their ms.
 DebugLog = true         # Log what Locations picks and applies.
 PresetEditor = true     # Show the Presets page in the menu: create, edit, save and delete the Cartographer preset INIs, see where each is used and go to those locations.
 
 [_Main.Main.WeatherPresets]
-Enabled = false              # Weather layer on top of Locations (needs Locations Enabled): in exteriors the NVR preset Weather_<weather editor ID> (NVRPresets folder) is added after the location presets, so it wins. Save one from a weather page with "Save NVR preset for this weather". Interiors have no weather and skip it.
+Enabled = false              # Weather layer on top of Locations (needs Locations, so it does nothing while Cartographer.esp is loaded): in exteriors the NVR preset Weather_<weather editor ID> (NVRPresets folder) is added after the location presets, so it wins. Save one from a weather page with "Save NVR preset for this weather". Interiors have no weather and skip it.
 FollowGameTransition = true  # Blend with the sky's own weather transition (follows mods that change its speed). False = blend over BlendSeconds.
 BlendSeconds = 10.0          # Blend time when FollowGameTransition is false or the game changes the weather without a transition. 0 = instant. Write rate is Locations BlendHz. Bools and whole numbers switch at the start of the blend (turning an effect on can hitch once).
-TimeSlots = false            # NVR values also follow the time of day: presets Weather_<id>_<slot> (Dawn, Day, Dusk, Night, plus Midday/LateNight if set) blend from one slot's center to the next. A weather with no slot presets looks the same as with this off. Save slot presets from the weather page (slot picker).
+TimeSlots = false            # NVR values also follow the time of day: presets Weather_<id>_<slot> and location presets <Preset>_<slot> (Dawn, Day, Dusk, Night, plus Midday/LateNight if set) blend from one slot's center to the next. A location slot preset sits right above its own preset and under the weather presets, and also works in interiors and with Weather presets off. Without slot presets the look is the same as with this off. Save weather slot presets from the weather page, location slot presets from the Locations window (Current location tab); both use the slot picker. Names ending in _Dawn/_Day/_Midday/_Dusk/_Night/_LateNight are reserved for this.
 DawnStart = -1.0             # Hour the Dawn slot starts. -1 = the climate's sunrise begin.
 DayStart = -1.0              # Hour the Day slot starts. -1 = the climate's sunrise end.
 MiddayStart = -1.0           # Hour the optional Midday slot starts. -1 = no Midday slot.
@@ -156,13 +155,20 @@ NightStart = -1.0            # Hour the Night slot starts. -1 = the climate's su
 LateNightStart = -1.0        # Hour the optional LateNight slot starts (e.g. 1.0). -1 = no LateNight slot.
 
 [_Main.Main.Profiler]
-Enabled = false         # Log how much GPU time each effect and shadow map pass costs, sorted by cost, to NewVegasReloaded.log.
+Enabled = false         # Log how much GPU time each effect and shadow map pass costs, sorted by cost, to NVGX.log.
 IntervalSeconds = 10.0  # Seconds between two profiler reports.
-AutoBenchmark = false   # Tooling: flips the Performance preset off/on every AutoBenchmarkSeconds, tags each report [preset ON/OFF] and appends a row per window to NewVegasReloaded.benchmark.csv. Your toml is not changed; turning this off restores your own PerformancePreset value. Needs Enabled = true.
+AutoBenchmark = false   # Tooling: flips the Performance preset off/on every AutoBenchmarkSeconds, tags each report [preset ON/OFF] and appends a row per window to NVGX.benchmark.csv. Your toml is not changed; turning this off restores your own PerformancePreset value. Needs Enabled = true.
 AutoBenchmarkSeconds = 20.0  # Length of each measured window (a 3 s settling period after every flip is discarded).
 WorldBreakdown = false   # Tooling: add a per-category GPU breakdown of the world render (Terrain, Objects, Parallax, Skin, Grass, Water, Sky, Lamp passes, Other) to each report. Costs a few GPU timestamps per frame; off = no queries. Needs Enabled = true.
 CellChangeTiming = false # After every change of cell or worldspace, measure the next 300 frames (frame times, script setting calls, settings reloads, shader switches, Locations apply) and log one [CellChange] line.
-StartupLog = false      # Debug: log each startup step ([Startup] lines, with timestamps) plus Windows/game/d3d9 (DXVK) versions and every loaded plugin DLL. Turn on when the game will not reach the main menu and send NewVegasReloaded.log.
+StartupLog = false      # Debug: log each startup step ([Startup] lines, with timestamps) plus Windows/game/d3d9 (DXVK) versions and every loaded plugin DLL. Turn on when the game will not reach the main menu and send NVGX.log.
+
+[_Main.Main.Scope]
+Detect = true # Picture-in-picture scopes (B42 Optics): recognise the second render of the world that draws the scope picture. Read at startup (restart to switch on).
+OwnCamera = true # Draw the scope picture with the scope camera's own view settings instead of the main view's from the last frame (needs Detect).
+Shaders = 1 # Scope picture: 0 = drawn like the main view, 1 = without terrain and object parallax (cheaper), 2 = with the game's own shaders (cheapest, vanilla look in the lens).
+Water = 1 # Scope picture: 1 = water drawn with the game's own water shaders (NVGX's water relies on the main view's screen), 0 = NVGX's water.
+Clouds = true # Scope picture: keep the game's cloud layers in it (the volumetric clouds are not drawn into a scope).
 
 [_Main.Menu.Keys]
 KeyEnable = 207             # Keycode for the hotkey that opens and closes the menu.
@@ -182,21 +188,21 @@ EditOpacity = 0.1                 # [0.0-1.0] Opacity of the menu's window and p
 
 [_Main.SleepingMode.Main]
 Enabled = false                         # Custom camera animation when player character goes to sleep.
-Mode = 0
+Mode = 0                             # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
 
 [_Main.WeatherMode.General]
-CoeffFogB = 0.86
-CoeffFogG = 0.88
-CoeffFogR = 0.9
-CoeffNightB = 0.5
-CoeffNightG = 0.6
-CoeffNightR = 0.6
-CoeffSunB = 0.8
-CoeffSunG = 0.9
-CoeffSunR = 1.0
+CoeffFogB = 0.86                     # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+CoeffFogG = 0.88                     # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+CoeffFogR = 0.9                      # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+CoeffNightB = 0.5                    # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+CoeffNightG = 0.6                    # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+CoeffNightR = 0.6                    # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+CoeffSunB = 0.8                      # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+CoeffSunG = 0.9                      # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+CoeffSunR = 1.0                      # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
 
 [_Main.WeatherMode.Main]
-Enabled = false
+Enabled = false                      # Legacy weather editing: applies the per-weather sections of the toml to the game's weathers. Off unless you know you need it.
 
 [_Shaders.AmbientOcclusion.Exteriors]
 AngleBias = 1.6                         # Value to increase the contribution of closer samples for more detail in creases.
@@ -227,15 +233,15 @@ Enabled = true                          # Shadows based on object proximity/crea
 Enabled = false                         # Not currently used
 
 [_Shaders.BloodLens.Main]
-Chance = 10.0
-ColorB = 0.16
-ColorG = 0.16
-ColorR = 0.92
-Intensity = 0.8
-Time = 900.0
+Chance = 10.0                        # [0-100] Percent chance that a hit on the player splashes blood on the screen.
+ColorB = 0.16                        # [0-1] Blue of the blood colour.
+ColorG = 0.16                        # [0-1] Green of the blood colour.
+ColorR = 0.92                        # [0-1] Red of the blood colour.
+Intensity = 0.8                      # [0-1] How opaque the blood splash is.
+Time = 900.0                         # How long a splash takes to fade, in frames.
 
 [_Shaders.BloodLens.Status]
-Enabled = false
+Enabled = false                      # Blood splashes on the screen when the player is hit.
 
 [_Shaders.Bloom]
 
@@ -270,22 +276,22 @@ GlowBoost = 0.0                         # UNOFFICIAL: 0 = as before. Extra glow 
 Enabled = true                          # Replace the vanilla bloom. Requires tonemapping shader to be applied. Also impacts Dirt Lens and Rain shaders
 
 [_Shaders.BloomLegacy.Exteriors]
-BloomIntensity = 1.4
-BloomSaturation = 1.2
-Luminance = 0.06
-MiddleGray = 0.18
-OriginalIntensity = 1.0
-OriginalSaturation = 1.0
-WhiteCutOff = 0.8
+BloomIntensity = 1.4                 # Brightness of the bloom (exteriors).
+BloomSaturation = 1.2                # Colour saturation of the bloom (exteriors).
+Luminance = 0.06                     # Average scene brightness the bloom is computed against.
+MiddleGray = 0.18                    # Middle grey of the bloom's exposure.
+OriginalIntensity = 1.0              # Brightness of the original image under the bloom.
+OriginalSaturation = 1.0             # Colour saturation of the original image under the bloom.
+WhiteCutOff = 0.8                    # Brightness above which pixels bloom.
 
 [_Shaders.BloomLegacy.Interiors]
-BloomIntensity = 1.4
-BloomSaturation = 1.2
-Luminance = 0.06
-MiddleGray = 0.18
-OriginalIntensity = 1.0
-OriginalSaturation = 1.0
-WhiteCutOff = 0.8
+BloomIntensity = 1.4                 # Brightness of the bloom (interiors).
+BloomSaturation = 1.2                # Colour saturation of the bloom (interiors).
+Luminance = 0.06                     # Average scene brightness the bloom is computed against.
+MiddleGray = 0.18                    # Middle grey of the bloom's exposure.
+OriginalIntensity = 1.0              # Brightness of the original image under the bloom.
+OriginalSaturation = 1.0             # Colour saturation of the original image under the bloom.
+WhiteCutOff = 0.8                    # Brightness above which pixels bloom.
 
 [_Shaders.BloomLegacy.Status]
 Enabled = false                         # Increases the blurriness and light bleed caused by bright lights.
@@ -304,22 +310,22 @@ LetterBoxDepth = 0.0                    # Depth of the letter box bars
 Enabled = false                          # A collection of tweaks to give a more cinematic post processing feel.
 
 [_Shaders.Coloring.Default]
-BaseGamma = 1.6
-Bleach = 0.1
-BleachLuma = 0.2
-ColorCurve = 1.2
-ColorCurveB = 1.0
-ColorCurveG = 1.0
-ColorCurveR = 0.9
-Contrast = 0.8
-EffectGamma = 0.9
-EffectGammaB = 1.0
-EffectGammaG = 1.0
-EffectGammaR = 1.0
-Fade = 0.0
-Linearization = 1.1
-Saturation = -0.1
-Strength = 0.5
+BaseGamma = 1.6                      # Gamma applied to the image before grading.
+Bleach = 0.1                         # [0-1] Bleach bypass amount (washed-out, high-contrast look).
+BleachLuma = 0.2                     # Brightness level the bleach bypass works around.
+ColorCurve = 1.2                     # Overall strength of the colour curve.
+ColorCurveB = 1.0                    # Colour curve for blue.
+ColorCurveG = 1.0                    # Colour curve for green.
+ColorCurveR = 0.9                    # Colour curve for red.
+Contrast = 0.8                       # Contrast of the graded image.
+EffectGamma = 0.9                    # Gamma applied after grading.
+EffectGammaB = 1.0                   # Gamma after grading, blue.
+EffectGammaG = 1.0                   # Gamma after grading, green.
+EffectGammaR = 1.0                   # Gamma after grading, red.
+Fade = 0.0                           # [0-1] Fades the image toward grey.
+Linearization = 1.1                  # Linearizes the image before grading (higher: darker mid-tones).
+Saturation = -0.1                    # Saturation change (negative: less colour).
+Strength = 0.5                       # [0-1] How much of the graded image is blended in. Sections named Shaders.Coloring.<cell or worldspace editor ID> override this Default one there.
 
 [_Shaders.Coloring.Status]
 Enabled = false                        # 
@@ -405,14 +411,14 @@ Enabled = false                         # Replace the pipboy light with a post p
 
 
 [_Shaders.Grass.Main]
-WindEnabled = false
-GrassDensity = 1
-WindCoefficient = 0.0
-ScaleX = 1.0
-ScaleY = 1.0
-ScaleZ = 1.0
-MinDistance = 0
-MaxDistance = 0
+WindEnabled = false                  # Overrides the game's grass wind strength with WindCoefficient.
+GrassDensity = 1                     # [0-8] Grass density preset: 1-8 go from sparse to dense (smaller grass spacing, lower texture threshold). 0: the game's own setting.
+WindCoefficient = 0.0                # Grass wind strength used when WindEnabled is on.
+ScaleX = 1.0                         # Grass width scale.
+ScaleY = 1.0                         # Grass depth scale.
+ScaleZ = 1.0                         # Grass height scale.
+MinDistance = 0                      # Distance where grass starts to fade out, in game units. 0: the game's own value.
+MaxDistance = 0                      # Distance where grass ends, in game units. 0: the game's own value.
 
 [_Shaders.Grass.Status]
 Enabled = false                       # Not currently used. Replaces grass shaders and game options.  
@@ -522,6 +528,7 @@ ForceDistance = 4000.0               # [50-40000] Testing: how far ahead (metres
 ForceStrike = ""                     # Testing: a kind (single, forked, branched, multistroke, blue, positive, cloudtocloud, spider, sheet, heat) or "random": one strike straight ahead at ForceDistance, then this is cleared.
 HoldStroke = 0.0                    # [0-10] Testing: seconds the first return stroke stands still at its peak, so a screenshot catches the flash. 0 off.
 HaloPx = 28.0                        # [4-200] Testing: the bolt's halo width in screen pixels (any distance).
+Thickness = 1.0                      # [0.25-2] How thick the bolts are. 1 = the current look, 0.5 = half as thick. Scales the core and the glow, also their pixel minimums (the core keeps at least about 1 pixel). The brightness is not changed.
 HaloGain = 10.0                      # [0-100] Testing: strength of the bolt halo.
 NightFlashCap = 0.55                 # [0-1] How much of the strike's light and sky flash is left in the dark (the eye adaptation boosts the night picture, so a full flash blows out). 1 = no cap.
 ExposureFreeze = 1                   # [0-1] 1 holds the eye adaptation (auto exposure) while a strike is bright, so the picture does not dim after the flash.
@@ -684,12 +691,12 @@ Smudginess = 0.2                # Scales the texture so that more of the screen 
 Enabled = false                 # Simulates lens smudges refracting light around brightest areas of the screen.
 
 [_Shaders.LowHF.Main]
-BlurMultiplier = 0.2
-DarknessMultiplier = 1.0
-FatigueLimit = 0.25
-HealthLimit = 0.5
-LumaMultiplier = 1.0
-VignetteMultiplier = 1.0
+BlurMultiplier = 0.2                 # Strength of the blur at low health.
+DarknessMultiplier = 1.0             # Strength of the darkening at low health.
+FatigueLimit = 0.25                  # [0-1] Fatigue fraction below which the effect starts.
+HealthLimit = 0.5                    # [0-1] Health fraction below which the effect starts.
+LumaMultiplier = 1.0                 # Strength of the desaturation at low health or fatigue.
+VignetteMultiplier = 1.0             # Strength of the vignette at low health.
 
 [_Shaders.LowHF.Status]
 Enabled = false                       # Screen and sound effects when the player health is low.
@@ -720,18 +727,18 @@ SplitBalance = 0.0                    # [-1.0-1.0] Moves the line between shadow
 Enabled = false                       # Color grading with a 3-D lookup table, right after Coloring. Off by default.
 
 [_Shaders.MotionBlur.FirstPersonView]
-BlurCutOff = 15.0
-BlurOffsetMax = 24.0
-BlurScale = 4.0
-Enabled = true
-GaussianWeight = 6.0
+BlurCutOff = 15.0                    # Camera turn below which there is no blur (in first person).
+BlurOffsetMax = 24.0                 # Longest blur streak, in pixels.
+BlurScale = 4.0                      # How long the blur streaks are for a given camera turn.
+Enabled = true                       # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing. The effect's own switch is [_Shaders.MotionBlur.Status].
+GaussianWeight = 6.0                 # Weighting of the blur samples (higher: softer).
 
 [_Shaders.MotionBlur.ThirdPersonView]
-BlurCutOff = 15.0
-BlurOffsetMax = 24.0
-BlurScale = 4.0
-Enabled = false
-GaussianWeight = 6.0
+BlurCutOff = 15.0                    # Camera turn below which there is no blur (in third person).
+BlurOffsetMax = 24.0                 # Longest blur streak, in pixels.
+BlurScale = 4.0                      # How long the blur streaks are for a given camera turn.
+Enabled = false                      # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing. The effect's own switch is [_Shaders.MotionBlur.Status].
+GaussianWeight = 6.0                 # Weighting of the blur samples (higher: softer).
 
 [_Shaders.MotionBlur.Status]
 Enabled = false                      # Blur in direction of the camera when turning. 
@@ -975,21 +982,21 @@ PlayerShadowFirstPerson = false      # Enable shadows for Player Model in first 
 Enabled = true                      # Post process pointlights shadows in exteriors.
 
 [_Shaders.Sharpening.Main]
-Clamp = 0.1
-Offset = 2.0
-Strength = 0.75
+Clamp = 0.1                          # Caps how much a pixel can change, to avoid halos.
+Offset = 2.0                         # Sample distance in pixels (larger: coarser sharpening).
+Strength = 0.75                      # How strong the sharpening is.
 
 [_Shaders.Sharpening.Status]
 Enabled = false                     # Edge contrast shader to increase detail sharpness.
 
 [_Shaders.Skin.Main]
-Attenuation = 0.84
-CoeffBlue = 0.12
-CoeffGreen = 0.22
-CoeffRed = 0.36
-MaterialThickness = 0.12
-RimScalar = 0.5
-SpecularPower = 0.78
+Attenuation = 0.84                   # How quickly light fades as it passes through skin.
+CoeffBlue = 0.12                     # Blue share of the light scattered under the skin.
+CoeffGreen = 0.22                    # Green share of the light scattered under the skin.
+CoeffRed = 0.36                      # Red share of the light scattered under the skin.
+MaterialThickness = 0.12             # How thick the skin is for light passing through it (ears, fingers).
+RimScalar = 0.5                      # Strength of the rim light on skin edges.
+SpecularPower = 0.78                 # Shininess of skin.
 
 [_Shaders.Skin.Status]
 Enabled = false                     # Not currently used. Replaces the skin shader.
@@ -1038,6 +1045,236 @@ Brightness = 0.9                    # Clouds base brightness
 [_Shaders.Sky.Status]
 Enabled = true                      # Replaces the sky and cloud shaders to add more subtle sky shading.
 
+[_Shaders.SkyColors.Main]
+UseWeatherColours = true            # true = outdoor sky and light colours come from the weather (stock, nothing is changed). false = from the time tables below (Shaders.SkyColors.Sunrise/Day/Sunset/Night/HighNoon), so presets own them. Everything follows: lighting, fog, sky, sun, stars, vanilla clouds and NVR's shaders. Exteriors only. Off with Compat.OriginalBehaviour.
+Strength = 1.0                      # [0-1] Mix of the weather's colours (0) and the tables (1). 0.2 = a nudge, 1 = full replace. Blends through location / weather / time presets.
+KeepLightningFlash = true           # Add the weather's lightning flash on top of the table's sunlight, ambient and lowest cloud layer.
+# The tables: one per time of day of the weather record (the game blends Sunrise -> Day -> HighNoon -> Day -> Sunset -> Night).
+# Each colour is R, G, B in 0-255. All zero = empty: the first time the tables are used they are copied from the current
+# weather (menu: New features -> Sky colours, or Copy from current weather), so turning the switch off looks the same until you
+# edit a colour. Stormy colours for storm weathers come from their weather presets (Weather_<id>): the tables are not per weather
+# unless a weather preset sets them. Cloud0-3 = the vanilla cloud layers (the weather's cloud texture colours).
+
+[_Shaders.SkyColors.Sunrise]
+SkyUpperR = 0.0                     # [0-255] sunrise: sky, top of the dome (red)
+SkyUpperG = 0.0                     # [0-255] (green)
+SkyUpperB = 0.0                     # [0-255] (blue)
+FogR = 0.0                          # [0-255] sunrise: fog colour (distant haze, also the background colour) (red)
+FogG = 0.0                          # [0-255] (green)
+FogB = 0.0                          # [0-255] (blue)
+CloudsLowerR = 0.0                  # [0-255] sunrise: weather 'Clouds lower' colour (sky shader) (red)
+CloudsLowerG = 0.0                  # [0-255] (green)
+CloudsLowerB = 0.0                  # [0-255] (blue)
+AmbientR = 0.0                      # [0-255] sunrise: ambient light (shaded sides, everything outdoors) (red)
+AmbientG = 0.0                      # [0-255] (green)
+AmbientB = 0.0                      # [0-255] (blue)
+SunlightR = 0.0                     # [0-255] sunrise: sunlight (directional light colour) (red)
+SunlightG = 0.0                     # [0-255] (green)
+SunlightB = 0.0                     # [0-255] (blue)
+SunR = 0.0                          # [0-255] sunrise: sun disk (red)
+SunG = 0.0                          # [0-255] (green)
+SunB = 0.0                          # [0-255] (blue)
+StarsR = 0.0                        # [0-255] sunrise: stars (red)
+StarsG = 0.0                        # [0-255] (green)
+StarsB = 0.0                        # [0-255] (blue)
+SkyLowerR = 0.0                     # [0-255] sunrise: sky, lower part of the dome (red)
+SkyLowerG = 0.0                     # [0-255] (green)
+SkyLowerB = 0.0                     # [0-255] (blue)
+HorizonR = 0.0                      # [0-255] sunrise: horizon band (red)
+HorizonG = 0.0                      # [0-255] (green)
+HorizonB = 0.0                      # [0-255] (blue)
+CloudsUpperR = 0.0                  # [0-255] sunrise: weather 'Clouds upper' colour (sky shader) (red)
+CloudsUpperG = 0.0                  # [0-255] (green)
+CloudsUpperB = 0.0                  # [0-255] (blue)
+Cloud0R = 0.0                       # [0-255] sunrise: vanilla cloud layer 0 (red)
+Cloud0G = 0.0                       # [0-255] (green)
+Cloud0B = 0.0                       # [0-255] (blue)
+Cloud1R = 0.0                       # [0-255] sunrise: vanilla cloud layer 1 (red)
+Cloud1G = 0.0                       # [0-255] (green)
+Cloud1B = 0.0                       # [0-255] (blue)
+Cloud2R = 0.0                       # [0-255] sunrise: vanilla cloud layer 2 (red)
+Cloud2G = 0.0                       # [0-255] (green)
+Cloud2B = 0.0                       # [0-255] (blue)
+Cloud3R = 0.0                       # [0-255] sunrise: vanilla cloud layer 3 (red)
+Cloud3G = 0.0                       # [0-255] (green)
+Cloud3B = 0.0                       # [0-255] (blue)
+
+[_Shaders.SkyColors.Day]
+SkyUpperR = 0.0                     # [0-255] day: sky, top of the dome (red)
+SkyUpperG = 0.0                     # [0-255] (green)
+SkyUpperB = 0.0                     # [0-255] (blue)
+FogR = 0.0                          # [0-255] day: fog colour (distant haze, also the background colour) (red)
+FogG = 0.0                          # [0-255] (green)
+FogB = 0.0                          # [0-255] (blue)
+CloudsLowerR = 0.0                  # [0-255] day: weather 'Clouds lower' colour (sky shader) (red)
+CloudsLowerG = 0.0                  # [0-255] (green)
+CloudsLowerB = 0.0                  # [0-255] (blue)
+AmbientR = 0.0                      # [0-255] day: ambient light (shaded sides, everything outdoors) (red)
+AmbientG = 0.0                      # [0-255] (green)
+AmbientB = 0.0                      # [0-255] (blue)
+SunlightR = 0.0                     # [0-255] day: sunlight (directional light colour) (red)
+SunlightG = 0.0                     # [0-255] (green)
+SunlightB = 0.0                     # [0-255] (blue)
+SunR = 0.0                          # [0-255] day: sun disk (red)
+SunG = 0.0                          # [0-255] (green)
+SunB = 0.0                          # [0-255] (blue)
+StarsR = 0.0                        # [0-255] day: stars (red)
+StarsG = 0.0                        # [0-255] (green)
+StarsB = 0.0                        # [0-255] (blue)
+SkyLowerR = 0.0                     # [0-255] day: sky, lower part of the dome (red)
+SkyLowerG = 0.0                     # [0-255] (green)
+SkyLowerB = 0.0                     # [0-255] (blue)
+HorizonR = 0.0                      # [0-255] day: horizon band (red)
+HorizonG = 0.0                      # [0-255] (green)
+HorizonB = 0.0                      # [0-255] (blue)
+CloudsUpperR = 0.0                  # [0-255] day: weather 'Clouds upper' colour (sky shader) (red)
+CloudsUpperG = 0.0                  # [0-255] (green)
+CloudsUpperB = 0.0                  # [0-255] (blue)
+Cloud0R = 0.0                       # [0-255] day: vanilla cloud layer 0 (red)
+Cloud0G = 0.0                       # [0-255] (green)
+Cloud0B = 0.0                       # [0-255] (blue)
+Cloud1R = 0.0                       # [0-255] day: vanilla cloud layer 1 (red)
+Cloud1G = 0.0                       # [0-255] (green)
+Cloud1B = 0.0                       # [0-255] (blue)
+Cloud2R = 0.0                       # [0-255] day: vanilla cloud layer 2 (red)
+Cloud2G = 0.0                       # [0-255] (green)
+Cloud2B = 0.0                       # [0-255] (blue)
+Cloud3R = 0.0                       # [0-255] day: vanilla cloud layer 3 (red)
+Cloud3G = 0.0                       # [0-255] (green)
+Cloud3B = 0.0                       # [0-255] (blue)
+
+[_Shaders.SkyColors.Sunset]
+SkyUpperR = 0.0                     # [0-255] sunset: sky, top of the dome (red)
+SkyUpperG = 0.0                     # [0-255] (green)
+SkyUpperB = 0.0                     # [0-255] (blue)
+FogR = 0.0                          # [0-255] sunset: fog colour (distant haze, also the background colour) (red)
+FogG = 0.0                          # [0-255] (green)
+FogB = 0.0                          # [0-255] (blue)
+CloudsLowerR = 0.0                  # [0-255] sunset: weather 'Clouds lower' colour (sky shader) (red)
+CloudsLowerG = 0.0                  # [0-255] (green)
+CloudsLowerB = 0.0                  # [0-255] (blue)
+AmbientR = 0.0                      # [0-255] sunset: ambient light (shaded sides, everything outdoors) (red)
+AmbientG = 0.0                      # [0-255] (green)
+AmbientB = 0.0                      # [0-255] (blue)
+SunlightR = 0.0                     # [0-255] sunset: sunlight (directional light colour) (red)
+SunlightG = 0.0                     # [0-255] (green)
+SunlightB = 0.0                     # [0-255] (blue)
+SunR = 0.0                          # [0-255] sunset: sun disk (red)
+SunG = 0.0                          # [0-255] (green)
+SunB = 0.0                          # [0-255] (blue)
+StarsR = 0.0                        # [0-255] sunset: stars (red)
+StarsG = 0.0                        # [0-255] (green)
+StarsB = 0.0                        # [0-255] (blue)
+SkyLowerR = 0.0                     # [0-255] sunset: sky, lower part of the dome (red)
+SkyLowerG = 0.0                     # [0-255] (green)
+SkyLowerB = 0.0                     # [0-255] (blue)
+HorizonR = 0.0                      # [0-255] sunset: horizon band (red)
+HorizonG = 0.0                      # [0-255] (green)
+HorizonB = 0.0                      # [0-255] (blue)
+CloudsUpperR = 0.0                  # [0-255] sunset: weather 'Clouds upper' colour (sky shader) (red)
+CloudsUpperG = 0.0                  # [0-255] (green)
+CloudsUpperB = 0.0                  # [0-255] (blue)
+Cloud0R = 0.0                       # [0-255] sunset: vanilla cloud layer 0 (red)
+Cloud0G = 0.0                       # [0-255] (green)
+Cloud0B = 0.0                       # [0-255] (blue)
+Cloud1R = 0.0                       # [0-255] sunset: vanilla cloud layer 1 (red)
+Cloud1G = 0.0                       # [0-255] (green)
+Cloud1B = 0.0                       # [0-255] (blue)
+Cloud2R = 0.0                       # [0-255] sunset: vanilla cloud layer 2 (red)
+Cloud2G = 0.0                       # [0-255] (green)
+Cloud2B = 0.0                       # [0-255] (blue)
+Cloud3R = 0.0                       # [0-255] sunset: vanilla cloud layer 3 (red)
+Cloud3G = 0.0                       # [0-255] (green)
+Cloud3B = 0.0                       # [0-255] (blue)
+
+[_Shaders.SkyColors.Night]
+SkyUpperR = 0.0                     # [0-255] night: sky, top of the dome (red)
+SkyUpperG = 0.0                     # [0-255] (green)
+SkyUpperB = 0.0                     # [0-255] (blue)
+FogR = 0.0                          # [0-255] night: fog colour (distant haze, also the background colour) (red)
+FogG = 0.0                          # [0-255] (green)
+FogB = 0.0                          # [0-255] (blue)
+CloudsLowerR = 0.0                  # [0-255] night: weather 'Clouds lower' colour (sky shader) (red)
+CloudsLowerG = 0.0                  # [0-255] (green)
+CloudsLowerB = 0.0                  # [0-255] (blue)
+AmbientR = 0.0                      # [0-255] night: ambient light (shaded sides, everything outdoors) (red)
+AmbientG = 0.0                      # [0-255] (green)
+AmbientB = 0.0                      # [0-255] (blue)
+SunlightR = 0.0                     # [0-255] night: sunlight (directional light colour) (red)
+SunlightG = 0.0                     # [0-255] (green)
+SunlightB = 0.0                     # [0-255] (blue)
+SunR = 0.0                          # [0-255] night: sun disk (red)
+SunG = 0.0                          # [0-255] (green)
+SunB = 0.0                          # [0-255] (blue)
+StarsR = 0.0                        # [0-255] night: stars (red)
+StarsG = 0.0                        # [0-255] (green)
+StarsB = 0.0                        # [0-255] (blue)
+SkyLowerR = 0.0                     # [0-255] night: sky, lower part of the dome (red)
+SkyLowerG = 0.0                     # [0-255] (green)
+SkyLowerB = 0.0                     # [0-255] (blue)
+HorizonR = 0.0                      # [0-255] night: horizon band (red)
+HorizonG = 0.0                      # [0-255] (green)
+HorizonB = 0.0                      # [0-255] (blue)
+CloudsUpperR = 0.0                  # [0-255] night: weather 'Clouds upper' colour (sky shader) (red)
+CloudsUpperG = 0.0                  # [0-255] (green)
+CloudsUpperB = 0.0                  # [0-255] (blue)
+Cloud0R = 0.0                       # [0-255] night: vanilla cloud layer 0 (red)
+Cloud0G = 0.0                       # [0-255] (green)
+Cloud0B = 0.0                       # [0-255] (blue)
+Cloud1R = 0.0                       # [0-255] night: vanilla cloud layer 1 (red)
+Cloud1G = 0.0                       # [0-255] (green)
+Cloud1B = 0.0                       # [0-255] (blue)
+Cloud2R = 0.0                       # [0-255] night: vanilla cloud layer 2 (red)
+Cloud2G = 0.0                       # [0-255] (green)
+Cloud2B = 0.0                       # [0-255] (blue)
+Cloud3R = 0.0                       # [0-255] night: vanilla cloud layer 3 (red)
+Cloud3G = 0.0                       # [0-255] (green)
+Cloud3B = 0.0                       # [0-255] (blue)
+
+[_Shaders.SkyColors.HighNoon]
+SkyUpperR = 0.0                     # [0-255] high noon (around 12:00): sky, top of the dome (red)
+SkyUpperG = 0.0                     # [0-255] (green)
+SkyUpperB = 0.0                     # [0-255] (blue)
+FogR = 0.0                          # [0-255] high noon (around 12:00): fog colour (distant haze, also the background colour) (red)
+FogG = 0.0                          # [0-255] (green)
+FogB = 0.0                          # [0-255] (blue)
+CloudsLowerR = 0.0                  # [0-255] high noon (around 12:00): weather 'Clouds lower' colour (sky shader) (red)
+CloudsLowerG = 0.0                  # [0-255] (green)
+CloudsLowerB = 0.0                  # [0-255] (blue)
+AmbientR = 0.0                      # [0-255] high noon (around 12:00): ambient light (shaded sides, everything outdoors) (red)
+AmbientG = 0.0                      # [0-255] (green)
+AmbientB = 0.0                      # [0-255] (blue)
+SunlightR = 0.0                     # [0-255] high noon (around 12:00): sunlight (directional light colour) (red)
+SunlightG = 0.0                     # [0-255] (green)
+SunlightB = 0.0                     # [0-255] (blue)
+SunR = 0.0                          # [0-255] high noon (around 12:00): sun disk (red)
+SunG = 0.0                          # [0-255] (green)
+SunB = 0.0                          # [0-255] (blue)
+StarsR = 0.0                        # [0-255] high noon (around 12:00): stars (red)
+StarsG = 0.0                        # [0-255] (green)
+StarsB = 0.0                        # [0-255] (blue)
+SkyLowerR = 0.0                     # [0-255] high noon (around 12:00): sky, lower part of the dome (red)
+SkyLowerG = 0.0                     # [0-255] (green)
+SkyLowerB = 0.0                     # [0-255] (blue)
+HorizonR = 0.0                      # [0-255] high noon (around 12:00): horizon band (red)
+HorizonG = 0.0                      # [0-255] (green)
+HorizonB = 0.0                      # [0-255] (blue)
+CloudsUpperR = 0.0                  # [0-255] high noon (around 12:00): weather 'Clouds upper' colour (sky shader) (red)
+CloudsUpperG = 0.0                  # [0-255] (green)
+CloudsUpperB = 0.0                  # [0-255] (blue)
+Cloud0R = 0.0                       # [0-255] high noon (around 12:00): vanilla cloud layer 0 (red)
+Cloud0G = 0.0                       # [0-255] (green)
+Cloud0B = 0.0                       # [0-255] (blue)
+Cloud1R = 0.0                       # [0-255] high noon (around 12:00): vanilla cloud layer 1 (red)
+Cloud1G = 0.0                       # [0-255] (green)
+Cloud1B = 0.0                       # [0-255] (blue)
+Cloud2R = 0.0                       # [0-255] high noon (around 12:00): vanilla cloud layer 2 (red)
+Cloud2G = 0.0                       # [0-255] (green)
+Cloud2B = 0.0                       # [0-255] (blue)
+Cloud3R = 0.0                       # [0-255] high noon (around 12:00): vanilla cloud layer 3 (red)
+Cloud3G = 0.0                       # [0-255] (green)
+Cloud3B = 0.0                       # [0-255] (blue)
+
 [_Shaders.SkyDither.Main]
 Strength = 1.0                      # [0.0-4.0] Sky dither: breaks up the bands in the sky's smooth gradients with a faint, ever-changing noise just before the picture goes to the screen. In steps of the screen's 256 brightness levels: 1 hides the banding.
 AtToneMap = true                    # Also adds the noise inside the game's tonemap shader, where the HDR picture is rounded to 8 bits (the bands are made there). Invisible on textured surfaces.
@@ -1048,11 +1285,11 @@ Pattern = 0                         # 0 = a new noise pattern every frame. 1 = o
 Enabled = false                     # Sky dither: hides banding in the sky gradients. Very cheap. Off by default; off with Compat.OriginalBehaviour.
 
 [_Shaders.Snow.Main]
-Flakes = 0.5
+Flakes = 0.5                         # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
 Speed = 1.4                         # Speed multiplier for snow falling
 
 [_Shaders.Snow.Status]
-Enabled = false                     # Snow precipitation shader.
+Enabled = true                      # Snow precipitation shader.
 
 [_Shaders.SnowAccumulation.Main]
 BlurNormDropThreshhold = 120        # Distance for ortho average sampling around ortho covered area
@@ -1063,9 +1300,42 @@ SunPower = 1.0                      # Multiplier for the lighting strength
 SnowColorR = 0.9                    # Red chanel for the color of snow coverage
 SnowColorG = 0.9                    # Green chanel for the color of snow coverage
 SnowColorB = 0.8                    # Blue chanel for the color of snow coverage
+ObjectSnow = 1.0                    # [0-1] Snow also on the tops of things open to the sky (cars, rocks, roofs, rails, cacti): 1 = full, 0 = ground only.
+NightBrightness = 1.0               # [0.2-1.5] Brightness of the snow at night (1 = unchanged; about 0.65 keeps it from glowing). Lamps still light it.
+Textures = 1                        # 1 = ground snow textures (grain, bumps, glints) and cracks filled in, instead of flat white. Needs Textures\Effects\SnowGround.
+CrackFill = 1.0                     # [0-1] With Textures: how much narrow cracks and seams fill with snow instead of cutting dark lines.
+Grain = 1.0                         # [0-2] With Textures: strength of the grain and bumps.
+Sparkle = 1.0                       # [0-3] With Textures: strength of the sun glints.
+
+[_Shaders.SnowAccumulation.Depth]
+Enabled = true                      # Snow that builds up place to place: open ground fills first, wind piles drifts behind walls, snow melts near lamps and fires and in the sun, and the cover gets shaped bumps. Detail only around the player (about 85 m); further out the plain global cover is used. Costs a small extra pass while snow lies.
+Rate = 1.0                          # [0.1-5] How fast snow piles up compared with the plain cover (1 = the same on open ground).
+MaxDepth = 1.6                      # [1-3] The deepest a drift can get (1 = the plain cover, more = deeper piles where the wind drops its snow).
+Drift = 0.8                         # [0-2] How strongly the wind piles snow behind walls and scours exposed spots (0 = even cover everywhere).
+SunMelt = 1.0                       # [0-3] Extra melt in sunlight, none in shadow, after the snow stops (0 = the sun does not matter).
+LightMelt = 1.0                     # [0-3] How strongly lamps and fires melt the snow around them (0 = they do not).
+Parallax = 0.5                      # [0-1] Thickness look: shaded edges, brighter deep snow, bump from the drifts, a small view shift (0 = flat).
+MeltToWet = 0.6                     # [0-1] How wet the ground gets while the snow melts after a storm (0 = no puddles from melt).
+Footprints = 1                      # 1 = the player and nearby actors leave footprints in the snow (needs Enabled). Not kept across interiors or loads.
+PrintSize = 1.0                     # [0.5-3] Footprint size (1 = about a boot).
+PrintDepth = 1.0                    # [0-2] How strongly footprints show.
+PrintStride = 45.0                  # [20-150] World units walked between prints.
+PrintFillHours = 2.0                # [0.05-48] Game hours of snowfall that fill a fresh print.
+Debug = 0                           # Test use only: 1 = the snow overlay shows the depth map as colours (r depth, g inside the map, b global amount), 2 = the raw map texel; the log gets a status line every 5 s.
 
 [_Shaders.SnowAccumulation.Status]
-Enabled = false                      # Snow accumulation on the floor during snowstorms.
+Enabled = true                       # Snow accumulation on the floor during snowstorms.
+
+[_Shaders.SnowLens.Main]
+Amount = 1.0                         # [0-4] How many flakes land on the lens.
+FlakeSize = 1.0                      # [0.3-1.5] Size of the flakes and drops.
+MeltSeconds = 7.0                    # [1-60] Seconds a flake lives: it lands, melts into a blurry drop, then fades.
+Frost = 0.7                          # [0-1] Strength of the frost that creeps in from the screen edges as the storm goes on. 0 = no frost.
+FrostSpeed = 1.0                     # [0-5] How fast the frost creeps in (1 = about 40 s to full in a storm). It clears under cover and indoors.
+WindInfluence = 1.0                  # [0-3] How much strong wind and facing into it add flakes (looking up adds some too).
+
+[_Shaders.SnowLens.Status]
+Enabled = true                       # Snow lens: while it snows outdoors, flakes land on the screen, melt into drops, and frost grows at the edges. None under a roof or indoors.
 
 [_Shaders.Specular.Exterior]
 BlurMultiplier = 1.0                # Blur strength for detail smoothing.
@@ -1160,32 +1430,32 @@ Enabled = false                     # Not currently used. Replaces shaders used 
 Enabled = true                      # Post Process underwater fog/godrays/caustics effect.
 
 [_Shaders.VolumetricClouds.Main]
-CloudBase = 1500.0                     # [200-8000] Height of the bottom of the cloud layer, in metres (70 game units each).
-Thickness = 1800.0                     # [100-6000] How deep the cloud layer is, in metres. Deeper: taller heaped clouds, darker undersides.
-CoveragePleasant = 0.4                 # [0-1] How much of the sky the clouds fill in fair weather. These four follow the game's current weather, so console weather commands and weather mods change the clouds too. With FromWeatherTextures they are read against how cloudy the weather's own cloud textures are (this value = vanilla's clear sky, Cloudy = a half-full sky, Rainy = overcast).
-CoverageCloudy = 0.7                   # [0-1] The same in cloudy weather.
+CloudBase = 4000.0                     # [200-8000] Height of the bottom of the cloud layer, in metres (70 game units each).
+Thickness = 2222.0                     # [100-6000] How deep the cloud layer is, in metres. Deeper: taller heaped clouds, darker undersides.
+CoveragePleasant = 0.5                 # [0-1] How much of the sky the clouds fill in fair weather. These four follow the game's current weather, so console weather commands and weather mods change the clouds too. With FromWeatherTextures they are read against how cloudy the weather's own cloud textures are (this value = vanilla's clear sky, Cloudy = a half-full sky, Rainy = overcast).
+CoverageCloudy = 0.38                  # [0-1] The same in cloudy weather.
 CoverageRainy = 0.95                   # [0-1] The same in rain: also flatter, greyer clouds.
 CoverageSnow = 0.9                     # [0-1] The same in snow.
 CoverageScale = 1.0                    # [0-2] Multiplies the final coverage. Meant for weather and time presets: more (above 1) or less (below 1) cloud than the weather gives, without changing the four values above. Blends with presets.
-Density = 1.0                          # [0.05-5] How thick the clouds are: higher is more solid and darker underneath, lower more see-through.
-ShapeSize = 9000.0                     # [500-50000] Size of the big cloud shapes, in metres per tile of the shape noise. Larger: bigger, fewer clouds.
+Density = 0.8                          # [0.05-5] How thick the clouds are: higher is more solid and darker underneath, lower more see-through.
+ShapeSize = 7000.0                     # [500-50000] Size of the big cloud shapes, in metres per tile of the shape noise. Larger: bigger, fewer clouds.
 DetailSize = 500.0                     # [50-10000] Size of the wisps that wear away the edges, in metres.
-Erosion = 0.5                          # [0-1] How much the wisps eat into the cloud edges. 0: smooth round edges.
-EdgeSharpness = 2.0                    # [1-8] How quickly a cloud goes from clear air to solid at its edge. 1: soft, hazy outlines; higher: crisp ones.
-ShapeSmoothing = 0.0                   # [0-3] Smooths the big cloud shapes: fewer small stray puffs, softer outlines.
-Turbulence = 1.0                       # [0-2] Twists the noise the clouds are made of, so they swirl and streak instead of showing rows of round blots. 0: off.
-DetailSmoothness = 0.5                 # [0-1] Share of smooth noise in the edge detail. Higher: wispier, less lumpy edges.
+Erosion = 0.25                         # [0-1] How much the wisps eat into the cloud edges. 0: smooth round edges.
+EdgeSharpness = 3.5                    # [1-8] How quickly a cloud goes from clear air to solid at its edge. 1: soft, hazy outlines; higher: crisp ones.
+ShapeSmoothing = 2.5                   # [0-3] Smooths the big cloud shapes: fewer small stray puffs, softer outlines.
+Turbulence = 0.5                       # [0-2] Twists the noise the clouds are made of, so they swirl and streak instead of showing rows of round blots. 0: off.
+DetailSmoothness = 0.1                 # [0-1] Share of smooth noise in the edge detail. Higher: wispier, less lumpy edges.
 CumulusShape = 1.0                     # [0-1] Fair-weather clouds as heaps: flat grey bases, rounded bright tops, clean edges. Fades out by itself as the sky closes over. 0: flatter slabs.
-Sharpness = 0.5                        # [0-3] How crisp the clouds look: the history is kept sharp as they and the view move, and the finished clouds get edge-aware sharpening. Also keeps drifting clouds moving smoothly. 0: softer.
+Sharpness = 0.2                        # [0-3] How crisp the clouds look: the history is kept sharp as they and the view move, and the finished clouds get edge-aware sharpening. Also keeps drifting clouds moving smoothly. 0: softer.
 Resolution = 1                         # [0-1] Size the clouds are worked out at. 0: a quarter of the screen each way (cheapest). 1: half (finer detail, about 1.5x to 4x the cost of 0). Needs a restart.
-WeatherSize = 30000.0                  # [2000-200000] Size of the pattern of where clouds form, in metres. Smaller: more, smaller cloud fields.
-SunStrength = 1.4                      # [0-10] How bright the sun (or moon) makes the clouds.
-AmbientStrength = 0.7                  # [0-10] How much the sky colour lights the clouds from all around (their shaded sides and undersides).
-ForwardScattering = 0.6                # [0-0.95] How strongly the clouds glow when you look toward the sun (silver linings).
-Steps = 48                             # [8-64] Samples along each view ray. Fewer is faster but grainier; more gives finer, steadier detail.
-FixedMarchExit = false                 # The cloud march stops after Steps samples and when the cloud is opaque (the shader compiler otherwise drops that exit and every ray takes 64 steps). Slightly different look near the horizon, a little faster.
-FromWeatherTextures = 1.0              # [0-1] How much the coverage follows the current weather's own cloud textures (how much of the sky the game's cloud layers would fill) instead of only its type. Rain and snow never get fewer clouds than their own setting. 0: the type alone. Each weather is logged once with what it measured.
-WeatherTint = 0.5                      # [0-1] The clouds take the colour the current weather gives its own cloud layers at this hour (orange at sunrise and sunset, grey when overcast, blue at night). Only the colour changes, not the brightness. 0: off.
+WeatherSize = 22000.0                  # [2000-200000] Size of the pattern of where clouds form, in metres. Smaller: more, smaller cloud fields.
+SunStrength = 2.2                      # [0-10] How bright the sun (or moon) makes the clouds.
+AmbientStrength = 0.45                 # [0-10] How much the sky colour lights the clouds from all around (their shaded sides and undersides).
+ForwardScattering = 0.7                # [0-0.95] How strongly the clouds glow when you look toward the sun (silver linings).
+Steps = 55                             # [8-64] Samples along each view ray. Fewer is faster but grainier; more gives finer, steadier detail.
+FixedMarchExit = true                  # The cloud march stops after Steps samples and when the cloud is opaque (the shader compiler otherwise drops that exit and every ray takes 64 steps). Slightly different look near the horizon, a little faster.
+FromWeatherTextures = 0.5              # [0-1] How much the coverage follows the current weather's own cloud textures (how much of the sky the game's cloud layers would fill) instead of only its type. Rain and snow never get fewer clouds than their own setting. 0: the type alone. Each weather is logged once with what it measured.
+WeatherTint = 0.3                      # [0-1] The clouds take the colour the current weather gives its own cloud layers at this hour (orange at sunrise and sunset, grey when overcast, blue at night). Only the colour changes, not the brightness. 0: off.
 TransitionSeconds = 30.0                # [0-600] How long the clouds take to reach a new weather's look (more or less cloud, rain greyness), on a smooth ramp, whatever the game's own weather blend speed. 0: at once.
 LooksEnabled = true                    # Cloud looks: each weather picks a different cloud sky (weather map, shape set, thickness...) from the library in Textures\Effects\Clouds\CloudLooks.toml, and it changes over time. Off, or no library file: the one default sky. Switching on loads the look textures the first time (a short hitch).
 LookQuality = 0                        # [0-1] 0: the 2K look textures (Maps, Shapes). 1: the 4K ones (Maps4K, Shapes4K, an optional download; a look without one falls back to the 2K file). Needs a restart.
@@ -1193,23 +1463,25 @@ GlowCap = 0.5                         # [0.02-10] The most light a lightning glo
 LookMapFormat = 0                     # [0-2] The weather maps' format (the cloud edge comparison). 0: the shipped 1K uncompressed maps (smooth edges, 5.6 MB each). 1: the older 2K BC1 maps (4x4 texel blocks can show as stair-steps on cloud edges). 2: 2K uncompressed (22 MB each, test only). 1 and 2 need those folders (MapsBC1, MapsRaw2K) next to Maps in Textures\Effects\Clouds. Needs a restart.
 LookChangeHours = 4.0                  # [0-48] Game hours after which a long weather changes to another look from the same pool. 0: only a weather change picks.
 LookFadeSeconds = 90.0                 # [0-600] Real seconds the clouds take to fade into a drifted or switched look (a weather change fades over TransitionSeconds).
-ForceLook = ""                         # Name of a look in CloudLooks.toml to show at once, whatever the weather (testing, screenshots). Empty: pick as usual.
+ForceLook = "broken_big"               # Name of a look in CloudLooks.toml to show at once, whatever the weather (testing, screenshots). Empty: pick as usual.
 CirrusStrength = 0.0                    # [0-2] A thin high layer of cirrus above the clouds (each look picks its own texture with its Cirrus key in CloudLooks.toml; none = no cirrus). 0: off. Only with LooksEnabled.
 CirrusAltitude = 9000.0                # [3000-20000] Height of the cirrus layer, in metres above sea level.
 CirrusSize = 80000.0                   # [10000-400000] Metres across one tile of the cirrus texture. Larger: fewer, broader wisps.
-MaxDistance = 80000.0                  # [5000-200000] How far away clouds are still drawn, in metres.
+MaxDistance = 200000.0                 # [5000-200000] How far away clouds are still drawn, in metres.
 HazeDistance = 30000.0                 # [1000-200000] Distance, in metres, at which far clouds have mostly thinned out into the sky.
-WindSpeed = 1.0                        # [0-20] How fast the clouds drift with the game's wind: 1 is about 15 m/s in calm weather to 60 m/s in a gale.
-Evolution = 8.0                        # [0-50] How fast the clouds change shape as they drift, in metres per second.
+WindSpeed = 2.0                        # [0-20] How fast the clouds drift with the game's wind: 1 is about 15 m/s in calm weather to 60 m/s in a gale.
+Evolution = 3.98                       # [0-50] How fast the clouds change shape as they drift, in metres per second.
 History = 0.8                          # [0-0.95] How much of the earlier frames each new sample keeps: higher is smoother but slower to react.
-Brightness = 1.0                       # [0-5] Overall brightness of the clouds.
+Brightness = 0.8                       # [0-5] Overall brightness of the clouds.
 HideGameClouds = true                  # Hide the game's own flat cloud layers while these clouds are drawn (they stay in the water's reflection).
 GameTime = true                        # The clouds move by the game's clock: waiting or sleeping moves them on, a pause or a menu stops them, and the same save shows the same sky. Off: real time.
-Shadows = 0.6                          # [0-1] How strongly the clouds shade the ground from the sun. The sunlight dims under a cloud; ambient light and lamps do not. Fainter at night, gone with a low sun. 0 = off (no shadow map is drawn). Needs Exterior Shadows on.
+Shadows = 1.0                          # [0-1] How strongly the clouds shade the ground from the sun. The sunlight dims under a cloud; ambient light and lamps do not. Fainter at night, gone with a low sun. 0 = off (no shadow map is drawn). Needs Exterior Shadows on.
 ShadowRange = 30000.0                  # [4000-100000] How many metres across the cloud shadow map is, centred on you. Larger covers more ground but is blurrier.
 ShadowResolution = 256                 # [256/512/1024/2048] Size of the cloud shadow map in texels (read at start, restart to change). Higher is sharper shadow edges.
+RainOverhead = 1.0                     # [0-1] While it rains or snows, clouds always cover the sky above you (full within 2.5 km, fading out by 6 km), so the rain falls from cloud, never from a clear patch. 0 = the weather map alone (gaps can sit right above you in rain).
 WaterReflections = 1.0                 # [0-1] The clouds in the water's reflection, waved and tinted like the rest of the reflection. 0 = the game's flat clouds in the water (as without these clouds). While on, the flat clouds are hidden in the reflection.
-ReflectionDebug = 0                    # [0-2] Test aid: 1 = the reflection's sky shows red and the ground blue (if you see this in the water, the clouds reach it). 2 = also without the depth test.
+WaterReflectionCopy = 1                # With MSAA (ForceMSAA) the game keeps its own copy of the water reflection, made before the clouds are drawn into it. 1 = copy the reflection with the clouds over that copy when the water is drawn. 0 = off.
+ReflectionDebug = 0                    # [0-5] Test aid: 1 = the reflection's sky shows red and the ground blue (if you see this in the water, the clouds reach it). 2 = also without the depth test. 3 = the ground's sun shadow shows only the raw cloud shadow. 4 = a 4 m black/white world checker on the ground (it must stay put as you move). 5 = the point light term of the shadow buffer (dark where it is high).
 
 [_Shaders.VolumetricClouds.Status]
 Enabled = false                        # EXPERIMENTAL: real 3D clouds high above the ground, lit by the sun and the sky, moving with the wind and following the weather, in place of the game's flat cloud layers. Exteriors only. Off by default.
@@ -1330,6 +1602,13 @@ waveSpeed = 0.7                     # Speed multiplier for waves animation.
 waveWidth = 0.8                     # Multiplier for the wave texture size.
 refractionPower = 0.2               # Multiplier for the refraction.
 
+[_Shaders.Water.Ice]
+Enabled = 0                         # 1 = outdoor water freezes over while it snows and thaws after. Looks only: you still swim and wade through it (water physics is the game's). Needs the Water shader on.
+FreezeHours = 6.0                   # [0.05-240] Game hours of snow until the water is fully frozen. Shallow edges and patches freeze first.
+ThawHours = 12.0                    # [0.05-240] Game hours without snow until full ice has thawed.
+Strength = 1.0                      # [0-1] How far full ice replaces the water look (0 = none).
+Dusting = 0.5                       # [0-1] Patches of loose snow lying on the ice when it is nearly fully frozen (0 = bare ice).
+
 [_Shaders.Water.Interiors]
 choppiness = 0.5                    # Exponent for the waves normals. A higher value will create more defined wave crests.
 depthDarkness = 10.0                # How much light reaches the bottom of the water.
@@ -1351,38 +1630,59 @@ turbidity = 1.0                     # Water murkiness.
 waveSpeed = 0.7                     # Speed multiplier for waves animation.
 waveWidth = 0.8                     # Multiplier for the wave texture size.
 refractionPower = 0.2               # Multiplier for the refraction.
+causticsStrengthS = 0.2              # Godrays intensity underwater in placed water (ponds, pools).
 
 [_Shaders.Water.Status]
 Enabled = true                      # Replaces water shaders with a custom shader.
 
 [_Shaders.WaterLens.Main]
-Amount = 0.1
-Time = 180.0
-TimeMultA = 0.1
-TimeMultB = 0.2
-Viscosity = 0.05
+Amount = 0.1                         # [0-1] Strength of the water drops on the screen after leaving water.
+Time = 180.0                         # Not used by NVGX (Oblivion Reloaded leftover); changing it does nothing.
+TimeMultA = 0.1                      # Speed of the drop animation, first layer.
+TimeMultB = 0.2                      # Speed of the drop animation, second layer.
+Viscosity = 0.05                     # How quickly the drops run down the screen.
 
 [_Shaders.WaterLens.Status]
 Enabled = true                      # Short refraction water drop animation on the lens when exiting water.
 
 [_Shaders.WetWorld.Main]
-Amount = 0.0                        # Darkness of puddles
-Decrease = 0.0                      # Time it takes in game hours for puddles to dissipate
-Increase = 0.0                      # Time it takes in game hours for puddles to appear
+Amount = 0.4                        # [0-2] Darkness of the puddle bed: 0 = ground colour, 1 = half as bright. Deeper water also takes the tint below.
+Decrease = 3.0                      # Game hours for full puddles to dry up after the rain stops (shallow water goes first). 0 = at once.
+Increase = 1.0                      # Game hours of rain until puddles are full: water rises from the deepest spots to the rim. 0 = full at once.
+FootstepRipples = true              # Rings spread in puddle water where the player and nearby actors step. false = rain ripples only.
 KeepComposite = 1                   # 1: WetWorld runs before the fused shadow/AO/fog pass (faster in rain). 0: old order, shadows and AO get their own full-screen passes while WetWorld is on.
-PuddleRoughness = 0.01              # [0.001-0.5] GGX alpha of deep puddles (lower = sharper sun/light glints).
-WetRoughness = 0.05                 # [0.001-0.5] GGX alpha of wet ground and rippled surfaces.
+Reflection = 1.0                    # [0-2] Sky reflection in puddles (Fresnel: strong toward the horizon, faint looking straight down). 0 = old look (dark patches only).
+PuddleRoughness = 0.05              # [0.02-1] GGX alpha of deep puddles: lower = smaller, sharper sun/lamp glints. Values below 0.02 read as 0.02. The sun glint fades out in rain, under overcast (low weather sun glare) and in sun/cloud shadow.
+Quality = 3                         # [1-3] Sets the expensive options together. 1 Low: sky-only reflections. 2 Medium: screen-space reflections to 100 m with 12 steps. 3 High: 200 m, 24 steps. Any of ReflectionMode, ReflectionSteps, ReflectionDistance set to its own value overrides this.
+ReflectionDistance = 0.0            # 0 = follow Quality. [10-300] Length of the screen-space reflection rays in metres.
+ReflectionMode = -1                 # -1 = follow Quality. 0 = puddles and wet ground reflect the sky colour (plus clouds that are on screen). 1 = screen-space reflections: buildings, poles and props that are on screen show in the puddles too. 2-5 = debug views.
+ReflectionSteps = 0                 # 0 = follow Quality. [4-32] Samples along each reflection ray (screen-space reflections). More = fewer missed thin objects, slower.
+PuddleDepth = 2.0                   # [0-20] In long rain, shallow puddles of about this depth (game units) form on flat low ground and join up. 0 = water only in hollows.
+PuddleMaxRise = 18.0                # [1-60] Hollows and potholes fill to their rim, but never higher than this above the lowest ground nearby (a 10% slope is allowed for, so hollows up a sloped street fill too), so sidewalks and planters stay dry. Higher = deeper holes fill fully.
+PuddleWater = 1.0                   # [0-1] 1 = a puddle is a flat pool of water (the whole pool goes flat, the game's water ripples on it). 0 = the old look: only the deepest part goes flat.
+PuddleTint = 0.6                    # [0-1] How strongly deep puddle water takes the tint colour below (clear at the rim, darker in the middle). 0 = off.
+PuddleTintColorR = 0.45             # [0-1] Puddle water tint (red). Multiplies the ground seen through the water.
+PuddleTintColorG = 0.55             # [0-1] Puddle water tint (green)
+PuddleTintColorB = 0.5              # [0-1] Puddle water tint (blue)
+PuddleWaveScale = 90.0              # [10-1000] Size of the water wave texture on puddles, in game units per tile. The texture is the game's own Water\watercalm_NRM.dds, so a water texture mod changes it.
+PuddleWaveStrength = 0.5            # [0-2] How much the water wave texture bends puddle reflections and glints. 0 = flat water with rain ripples only.
+WetLook = 1.0                       # [0-1] Wet look on every surface exposed to the rain (rock, kerbs, walls, slopes, not only flat ground): darker, more saturated, a little shiny. Roofed ground stays dry. 0 = off (flat ground only, as before).
+WetDarkening = 0.45                 # [0-1] How much wet surfaces darken (bright dusty ground darkens more than dark asphalt).
+WetSaturation = 1.15                # [0.5-2] Colour saturation of wet surfaces (1 = unchanged).
+WetSheen = 0.09                     # [0-1] Soft sheen of damp ground that is not a puddle: the plain sky colour at grazing angles, brighter toward the sun. Mirror reflections appear only in standing water. 0 = matte.
+WetRoughness = 0.45                 # [0.45-1] GGX alpha of damp ground: higher = a softer, wider glint. Values below 0.45 read as 0.45.
 
 [_Shaders.WetWorld.Status]
 Enabled = true                      # Water ripples on surfaces, and puddles based on physical terrain pockets during rainy weathers. 
 
 [_OurFeatures.Main.Toggles]
 # On/off keys of the features we added that had no key of their own (the New features page writes them). All off by default
-# (stock NVR picture; the user turns them on), and Compat.OriginalBehaviour = true forces them all off.
+# (stock NVR picture; the user turns them on; SnowDetection is the exception, on), and Compat.OriginalBehaviour = true forces them all off.
 SkyTint = false             # Sky tint (Shaders.Sky.Main Tint* keys). Tint 1,1,1 = no change.
 LutSlots = false            # LUT extras: NightFile / InteriorFile slots, HDRCompat, and alternate LUT key names read from other presets.
 BloomLook = false           # Bloom look: Spread, GlowBoost, GlowLightLevel, LinearLight, AntiFlicker (all off at their defaults).
 FogAliases = false          # Read another preset's fog key names (BaseDensity, MorningFogDip, ...) as the Modern* keys when ours are missing. Only those presets have them.
+SnowDetection = true        # A weather whose precipitation model is snow counts as snow, even typed Cloudy or Rainy (weather mods do this). The snow effects, rain, puddles, heat haze and clouds follow it. Off: the weather type only (stock).
 
 # ---------------------------------------------------------------------------------------------------------------
 # Performance preset values. Used only while [_Main.Main.Performance] PerformancePreset = true: they are read in place

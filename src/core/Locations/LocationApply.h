@@ -61,6 +61,9 @@ public:
 	std::string WeatherFileName(const std::string& asWeather, const std::string& asSlot, bool abWorldspace) const;
 	std::string WeatherPresetPath(const std::string& asWeather, const std::string& asSlot = std::string(), bool abWorldspace = false) const;
 	bool		SaveWeatherPreset(const std::string& asWeather, const std::string& asSlot, bool abWorldspace, std::string& arMessage);
+	// Location slot preset <top location preset>_<slot> (Status.LocationTopPreset): works in interiors and with the weather layer off.
+	// Writes the NVR values changed since the slot's values were shown (the picker must show that slot while time slots run).
+	bool		SaveLocationSlotPreset(const std::string& asSlot, std::string& arMessage);
 	// Time slots: while the menu is open, show one slot's values ("" = normal, "Plain" = weather presets only) so
 	// they can be edited and saved. Ends when the menu closes.
 	void		SetSlotPreview(const std::string& asSlot);
@@ -93,6 +96,7 @@ private:
 	void	RebaseBlend();									// lighting/fog blends restart from where they are now
 	// Time slots / weather x time blend
 	bool	SlotModeWanted(const Target& aTarget);
+	bool	WritePresetValues(const std::string& fileName, const Locations::Resolution& base, bool abKeepFileKeys, const std::string& asBelow, std::string& arMessage);
 	void	BuildSlotDefs();
 	bool	SlotPosition(int& arA, int& arB, float& arT);	// from the game hour (or the preview); false if no slots
 	void	SnapshotSlots();								// before a re-apply: remember the current blended values
@@ -161,8 +165,11 @@ private:
 	// Weather layer
 	void*					LastWeather = nullptr;		// TESWeather the NVR stack was resolved with (null: layer off / none)
 	std::vector<std::string> WeatherNames;				// weather presets in the NVR stack
+	bool					LocationSlots = false;		// some preset of this location's stack has a slot preset file (_Dawn, _Day, ...)
 	bool					TransitionSeen = false;		// the sky's weather percent was below 1 since the blend started
 	unsigned				TransitionWait = 0;			// frames the percent stayed at 1 after a weather change
+	float					TransitionLastPct = -1.0f;	// the sky's weather percent when it last moved
+	float					TransitionStill = 0.0f;		// seconds the percent has not moved (stuck transition guard)
 
 	// Time slots (Phase 3) and the weather x time blend (Phase 4). Each key: value = lerp(old, new, BlendT), where
 	// old = lerp(OldA, OldB, TimeT) and new = lerp(NewA, NewB, TimeT). Old is the previous state's slot caches when it

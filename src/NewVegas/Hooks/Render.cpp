@@ -8,8 +8,249 @@
 #include "../../core/TestRunner.h"	// dev build only
 #endif
 #include "../../core/MaterialRules.h"
+#include "../../core/ScopeCamera.h"
 #include <fstream>
 #include <sstream>
+#include <unordered_set>
+#include <intrin.h>	// _ReturnAddress (ScopeScene)
+
+// A plugin's extra camera drawing the world (B42 Optics' picture-in-picture scope; core/ScopeCamera.h). Adapted from Vegas
+// Shaders' Render.cpp namespace ScopeScene. Both functions are cdecl. The game calls them itself too (world scene, screen
+// splatter, menus' 3D views, cube maps): those calls come from inside FalloutNV.exe and pass straight through. A call from a
+// plugin, with a camera that is not the world's, over the world's own scene graph, is noted at AccumulateScene; the
+// RenderScene that follows with the same camera is the picture.
+// A shader gets its constants only when its D3D handle changes (ShaderRecord::SetCT). Set before and after an extra
+// camera's scene, whose camera constants differ from the frame's: the next bind of each type uploads whatever was bound.
+static bool ForceVertexConstants = false;
+static bool ForcePixelConstants = false;
+
+namespace ScopeScene {
+	typedef void(__cdecl* AccumulateSceneFn)(NiCamera*, NiAVObject*, void*, UInt32);
+	typedef void(__cdecl* RenderSceneFn)(NiCamera*, void*, UInt32);
+	static AccumulateSceneFn AccumulateSceneNext = (AccumulateSceneFn)Hooks::AccumulateScene;
+	static RenderSceneFn RenderSceneNext = (RenderSceneFn)Hooks::RenderScene;
+
+	enum Kind { Scope, NonScope, Other };
+
+	static bool InExe(UInt32 address) {
+		static UInt32 begin = 0, end = 0;
+		if (!end) {
+			const UInt8* image = (const UInt8*)GetModuleHandleA(NULL);
+			const IMAGE_NT_HEADERS* headers = (const IMAGE_NT_HEADERS*)(image + ((const IMAGE_DOS_HEADER*)image)->e_lfanew);
+			begin = (UInt32)image;
+			end = begin + headers->OptionalHeader.SizeOfImage;
+		}
+		return address >= begin && address < end;
+	}
+
+	static HMODULE ModuleOf(const void* address) {
+		HMODULE module = nullptr;
+		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)address, &module);
+		return module;
+	}
+
+	static void ModuleName(UInt32 address, char* name, size_t size) {
+		char path[MAX_PATH] = {};
+		HMODULE module = ModuleOf((const void*)address);
+		const char* file = nullptr;
+		if (module && GetModuleFileNameA(module, path, MAX_PATH)) file = strrchr(path, '\\');
+		strncpy_s(name, size, file ? file + 1 : "unknown", _TRUNCATE);
+	}
+
+	static bool Contains(const char* text, const char* part) {
+		if (!text) return false;
+		const size_t length = strlen(part);
+		for (; *text; text++) if (!_strnicmp(text, part, length)) return true;
+		return false;
+	}
+
+	// The scene a plugin walks is the world's: the world's ShadowSceneNode itself, a node above it or one below it.
+	static bool WorldRooted(const NiAVObject* scene) {
+		const NiAVObject* world = (const NiAVObject*)BSShaderManager::GetShadowSceneNode(BSShaderManager::BSSM_SSN_WORLD);
+		if (!scene || !world) return false;
+		const NiAVObject* node = world;
+		for (int depth = 0; node && depth < 8; depth++, node = node->m_parent) if (node == scene) return true;
+		node = scene->m_parent;
+		for (int depth = 0; node && depth < 16; depth++, node = node->m_parent) if (node == world) return true;
+		return false;
+	}
+
+	static float FovDegrees(float low, float high) { return D3DXToDegree(2.0f * atanf(0.5f * (high - low))); }
+
+	// A scope: a square target, a perspective field of view under 85 degrees. Cube map faces and reflection cameras are
+	// NonScope. Anything else (VATS Extender's picture, orthographic or screen shaped cameras) is left alone.
+	static Kind Classify(const NiCamera* camera, UINT width, UINT height, const char* module) {
+		const NiFrustum& frustum = camera->Frustum;
+		const float fovX = FovDegrees(frustum.Left, frustum.Right), fovY = FovDegrees(frustum.Bottom, frustum.Top);
+		const char* name = camera->m_pcName;
+		if (Contains(module, "dynamicreflection") || Contains(name, "reflect") || Contains(name, "cubemap") || Contains(name, "envmap")) return NonScope;
+		if (Contains(module, "itr-nvse") || !width || width != height || frustum.Ortho) return Other;
+		if (fovX >= 85.0f && fovY >= 85.0f) return NonScope;
+		return fovX < 85.0f && fovY < 85.0f ? Scope : Other;
+	}
+
+	// One line for each different caller / camera / picture (at most 16 a session).
+	static void LogScene(const NiCamera* camera, const char* module, UINT width, UINT height, D3DFORMAT format, Kind kind) {
+		static std::unordered_set<std::string> seen;
+		const NiFrustum& frustum = camera->Frustum;
+		const float fovX = FovDegrees(frustum.Left, frustum.Right), fovY = FovDegrees(frustum.Bottom, frustum.Top);
+		char key[256];
+		_snprintf_s(key, _TRUNCATE, "%s|%s|%ux%u|%d|%d|%d", module, camera->m_pcName ? camera->m_pcName : "?", width, height, (int)format, (int)fovX, (int)kind);
+		if (seen.size() >= 16 || !seen.insert(key).second) return;
+		Logger::Log("[Scope] extra camera scene of the world: camera '%s', drawn by %s into a %ux%u target (format %d), field of view %.2f x %.2f degrees, near %.2f, far %.0f%s: %s.",
+			camera->m_pcName ? camera->m_pcName : "?", module, width, height, (int)format, fovX, fovY, frustum.Near, frustum.Far, frustum.Ortho ? ", orthographic" : "",
+			kind == Scope ? "a scope" : kind == NonScope ? "a cube map or reflection camera, not a scope" : "not a scope, left alone");
+	}
+
+	// Shaders 1: terrain and object parallax off in the picture (depth scale 0), put back when the scene ends.
+	struct CheapScope {
+		float* terrain = nullptr;
+		float* objects = nullptr;
+		float savedTerrain = 0.0f, savedObjects = 0.0f;
+		explicit CheapScope(bool on) {
+			if (!on) return;
+			if (TerrainShaders* shaders = TheShaderManager->Shaders.Terrain) {
+				terrain = &shaders->ParallaxConstants.Data.x;
+				savedTerrain = *terrain;
+				*terrain = 0.0f;
+			}
+			if (POMShaders* shaders = TheShaderManager->Shaders.POM) {
+				objects = &shaders->Constants.Data.x;
+				savedObjects = *objects;
+				*objects = 0.0f;
+			}
+		}
+		~CheapScope() {
+			if (terrain) *terrain = savedTerrain;
+			if (objects) *objects = savedObjects;
+		}
+	};
+
+	static void Draw(NiCamera* camera, void* accumulator, UInt32 flag) {
+		UINT width = 0, height = 0;
+		D3DFORMAT format = D3DFMT_UNKNOWN;
+		IDirect3DSurface9* target = nullptr;
+		if (SUCCEEDED(TheRenderManager->device->GetRenderTarget(0, &target)) && target) {
+			D3DSURFACE_DESC desc = {};
+			if (SUCCEEDED(target->GetDesc(&desc))) { width = desc.Width; height = desc.Height; format = desc.Format; }
+			target->Release();
+		}
+		char module[MAX_PATH];
+		ModuleName(ScopeCamera::PendingCaller, module, sizeof(module));
+		const Kind kind = Classify(camera, width, height, module);
+		LogScene(camera, module, width, height, format, kind);
+		if (kind == Other) { RenderSceneNext(camera, accumulator, flag); return; }
+
+		// The scope picture with its own camera's constants (without them: the main camera's of the last frame). Not for a
+		// picture drawn with the game's shaders, which read none of them.
+		const bool scope = kind == Scope;
+		const bool gameShaders = !scope || ScopeCamera::Shaders == 2;
+		const bool own = scope && !gameShaders && ScopeCamera::OwnCamera && TheShaderManager->BeginExtraCamera(camera, width, height);
+		if (scope && !gameShaders) {
+			static int logged = -1;
+			if (logged != (int)own) {
+				logged = (int)own;
+				if (own) {
+					const NiPoint3& at = camera->m_worldTransform.pos;
+					Logger::Log("[Scope] OwnCamera: the picture is drawn with its own camera's constants (camera at %.0f %.0f %.0f, 1/%u x 1/%u).", at.x, at.y, at.z, width, height);
+				}
+				else Logger::Log("[Scope] OwnCamera not in effect (%s): the picture is drawn with the main camera's constants.", ScopeCamera::OwnCamera ? "the camera's frustum cannot be used" : "off");
+			}
+		}
+		{
+			CheapScope cheap(scope && ScopeCamera::Shaders == 1);
+			if (scope) ForceVertexConstants = ForcePixelConstants = true;
+			ScopeCamera::InScene = true;
+			ScopeCamera::NonScope = !scope;
+			ScopeCamera::GameShaders = gameShaders;
+			ScopeCamera::GameWater = !scope || ScopeCamera::Water == 1;
+			RenderSceneNext(camera, accumulator, flag);
+			ScopeCamera::InScene = ScopeCamera::NonScope = ScopeCamera::GameShaders = ScopeCamera::GameWater = false;
+		}
+		if (own) TheShaderManager->EndExtraCamera();
+		if (scope) ForceVertexConstants = ForcePixelConstants = true;	// the frame's first bind uploads the main values again
+		if (scope) ScopeCamera::ScenesDrawn++;
+		else ScopeCamera::OtherScenesDrawn++;
+	}
+
+	static void __cdecl AccumulateSceneHook(NiCamera* camera, NiAVObject* scene, void* culler, UInt32 flag) {
+		// The game's own walk of the world ends at the camera compare, its other walks at the address test.
+		if (ScopeCamera::Active() && camera && WorldSceneGraph && camera != WorldSceneGraph->camera) {
+			const UInt32 caller = (UInt32)_ReturnAddress();
+			if (!InExe(caller) && ModuleOf((const void*)caller) != ModuleOf(&ScopeCamera::Pending) && WorldRooted(scene)) {
+				ScopeCamera::Pending = camera;
+				ScopeCamera::PendingCaller = caller;
+			}
+		}
+		AccumulateSceneNext(camera, scene, culler, flag);
+	}
+
+	static void __cdecl RenderSceneHook(NiCamera* camera, void* accumulator, UInt32 flag) {
+		// The game's own calls end here: no plugin walked the world for this camera just before.
+		if (!camera || camera != ScopeCamera::Pending) { RenderSceneNext(camera, accumulator, flag); return; }
+		ScopeCamera::Pending = nullptr;
+		if (!ScopeCamera::Active() || ScopeCamera::InScene || InExe((UInt32)_ReturnAddress())) { RenderSceneNext(camera, accumulator, flag); return; }
+		Draw(camera, accumulator, flag);
+	}
+
+	// Once a frame (RenderHook).
+	static void FrameTick() {
+		ScopeCamera::Frame++;
+		ScopeCamera::ReadSettings();
+#ifdef NVR_DEV
+		// Dev build: what was drawn in the last 5 seconds, with the weapon holstered, drawn or aimed (viewmodel clip distance set).
+		if (!ScopeCamera::HooksIn) return;
+		static DWORD start = GetTickCount();
+		static unsigned frames = 0, weaponOut = 0, aiming = 0, scopes = 0, others = 0, clouds = 0;
+		static int lastState = -1;
+		CombineDepthEffect* depth = TheShaderManager->Effects.CombineDepth;
+		frames++;
+		if (Player && Player->process && Player->process->IsWeaponOut()) weaponOut++;
+		if (depth && depth->johnnyguitar && depth->JG_GetClipDist && depth->JG_GetClipDist()) aiming++;
+		const DWORD elapsed = GetTickCount() - start;
+		if (elapsed < 5000) return;
+		const unsigned drawn = ScopeCamera::ScenesDrawn - scopes, other = ScopeCamera::OtherScenesDrawn - others;
+		const int state = (drawn ? 1 : 0) | (weaponOut ? 2 : 0) | (aiming ? 4 : 0);
+		if (drawn || aiming || state != lastState)
+			Logger::Log("[Scope] last %.1f s: %u frames, %u scope scenes, %u other plugin scenes; weapon out in %u frames, viewmodel clip distance set (aiming) in %u frames; cloud layer binds in scope scenes %u.",
+				elapsed / 1000.0f, frames, drawn, other, weaponOut, aiming, ScopeCamera::CloudBinds - clouds);
+		lastState = state;
+		start += elapsed;
+		frames = weaponOut = aiming = 0;
+		scopes = ScopeCamera::ScenesDrawn;
+		others = ScopeCamera::OtherScenesDrawn;
+		clouds = ScopeCamera::CloudBinds;
+#endif
+	}
+}
+
+// Each function is hooked only where its first bytes are the game's, or a jump another plugin put there (Detours then chains
+// through that plugin's hook).
+void AttachScopeCameraHooks() {
+	ScopeCamera::ReadSettings(true);
+	if (!ScopeCamera::Detect) {
+		Logger::Log("[Scope] Detect off at startup: the extra camera hooks are not installed (restart to change).");
+		return;
+	}
+	const UInt8* accumulate = (const UInt8*)Hooks::AccumulateScene;
+	const UInt8* render = (const UInt8*)Hooks::RenderScene;
+	const bool accumulateKnown = (accumulate[0] == 0x6A && accumulate[1] == 0xFF && accumulate[2] == 0x68) || accumulate[0] == 0xE9;	// PUSH -1; PUSH handler
+	const bool renderKnown = (render[0] == 0x8B && render[1] == 0x0D && render[6] == 0x56) || render[0] == 0xE9;	// MOV ECX,[renderer]; PUSH ESI
+	if (!accumulateKnown || !renderKnown) {
+		Logger::Log("[Scope] the code at %08X / %08X is not the game's (first bytes %02X %02X / %02X %02X): not hooked.",
+			Hooks::AccumulateScene, Hooks::RenderScene, accumulate[0], accumulate[1], render[0], render[1]);
+		return;
+	}
+	const bool chained = accumulate[0] == 0xE9 || render[0] == 0xE9;
+	DetourTransactionBegin();
+	DetourUpdateThread(GetCurrentThread());
+	DetourAttach(&(PVOID&)ScopeScene::AccumulateSceneNext, &ScopeScene::AccumulateSceneHook);
+	DetourAttach(&(PVOID&)ScopeScene::RenderSceneNext, &ScopeScene::RenderSceneHook);
+	const LONG result = DetourTransactionCommit();
+	ScopeCamera::HooksIn = result == NO_ERROR;
+	Logger::Log("[Scope] BSShaderUtil::AccumulateScene / RenderScene %s (error %ld)%s.", ScopeCamera::HooksIn ? "hooked" : "NOT hooked", result,
+		chained ? ", through another plugin's hook" : "");
+}
 
 void (__thiscall* Render)(Main*, BSRenderedTexture*, int, int) = (void (__thiscall*)(Main*, BSRenderedTexture*, int, int))Hooks::Render;
 void __fastcall RenderHook(Main* This, UInt32 edx, BSRenderedTexture* RenderedTexture, int Arg2, int Arg3) {
@@ -25,6 +266,8 @@ void __fastcall RenderHook(Main* This, UInt32 edx, BSRenderedTexture* RenderedTe
 #endif
 	TheFrameRateManager->UpdatePerformance();
 	TheCameraManager->SetSceneGraph();
+	if (TheShaderManager->Effects.CombineDepth) TheShaderManager->Effects.CombineDepth->BeginFrame();
+	ScopeScene::FrameTick();
 	TheRenderManager->UpdateSceneCameraData();
 	TheRenderManager->SetupSceneCamera();
 
@@ -94,8 +337,8 @@ namespace MaterialRulesDraw {
 		HMODULE module = nullptr;
 		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&Load, &module);
 		GetModuleFileNameA(module, path, MAX_PATH);
-		char* ext = strrchr(path, '.');
-		if (ext) strcpy_s(ext, path + MAX_PATH - ext, ".dll.materials.txt");
+		char* name = strrchr(path, '\\');	// next to the DLL, under NVR's file name (see NewVegas/Defines.h)
+		if (name) strcpy_s(name + 1, path + MAX_PATH - name - 1, "NewVegasReloaded.dll.materials.txt");
 		std::ifstream file(path, std::ios::binary);
 		if (!file) { Logger::Log("MaterialRules: %s not found, no rules.", path); return; }
 		std::stringstream text;
@@ -175,14 +418,31 @@ void __fastcall SetShadersHook(BSShader* This, UInt32 edx, UInt32 PassIndex) {
 		if (VolumetricCloudsEffect::InReflections > 0) clouds->CaptureReflection(TheRenderManager->device);	// first bind of the reflection pass
 	}
 
+	// In an extra camera's picture every draw (Shaders 2, cube map cameras) or the water's alone (Water 1: NVGX's water reads the
+	// main view's depth and reflection by screen position) takes the game's own pair. The next bind picks NVGX's again.
+	bool gamePair = false;
+	if (ScopeCamera::InScene) {
+		const char* name = PixelShader ? PixelShader->Name : nullptr;
+		gamePair = ScopeCamera::GameShaders || (ScopeCamera::GameWater && name && !strncmp(name, "WATER", 5));
+		if (!ScopeCamera::NonScope && name && !_stricmp(name, "SKYTEX.pso")) ScopeCamera::CloudBinds++;
+	}
+
 	if (VertexShader) {
-		VertexShader->SetupShader(VertexShader2);
+		if (gamePair && VertexShader->ShaderHandleBackup) VertexShader->ShaderHandle = (IDirect3DVertexShader9*)VertexShader->ShaderHandleBackup;
+		else {
+			VertexShader->SetupShader(ForceVertexConstants ? nullptr : VertexShader2);
+			ForceVertexConstants = false;
+		}
 	}
 	else {
 		Logger::Log("Error getting vertex shader for pass %s", Pointers::Functions::GetPassDescription(PassIndex));
 	}
 	if (PixelShader) {
-		PixelShader->SetupShader(PixelShader2);
+		if (gamePair && PixelShader->ShaderHandleBackup) PixelShader->ShaderHandle = (IDirect3DPixelShader9*)PixelShader->ShaderHandleBackup;
+		else {
+			PixelShader->SetupShader(ForcePixelConstants ? nullptr : PixelShader2);
+			ForcePixelConstants = false;
+		}
 	}
 	else {
 		Logger::Log("Error getting pixel shader for pass %s", Pointers::Functions::GetPassDescription(PassIndex));
@@ -199,6 +459,13 @@ void __fastcall SetShadersHook(BSShader* This, UInt32 edx, UInt32 PassIndex) {
 		//DWNode::AddNode(Name, Geometry->m_parent, Geometry);
 	}
 	(*SetShaders)(This, PassIndex);
+	// Volumetric clouds in an MSAA water reflection: the game binds a pass's textures after this point, so the water's
+	// textures are read at the bind that follows a water pass (CopyReflectionToWater).
+	if (VolumetricCloudsEffect* clouds = TheShaderManager->Effects.VolumetricClouds) {
+		static bool afterWater = false;
+		if (afterWater) clouds->CopyReflectionToWater(TheRenderManager->device);
+		afterWater = clouds->ReflectionCopyPending() && !VolumetricCloudsEffect::InReflections && PixelShader && PixelShader->Name && !strncmp(PixelShader->Name, "WATER", 5);
+	}
 	HiddenObjectCulling::OnBind(PixelShader);	// Vegas Shaders port: only lamp-only passes may be skipped
 	if (GpuProfiler::PreOn) GpuProfiler::PreStack(PixelShader ? PixelShader->Name : (VertexShader ? VertexShader->Name : NULL));
 	if (GpuProfiler::PreOn) GpuProfiler::PreBind(TheRenderManager->device, PreShaderId(PixelShader, VertexShader));
@@ -258,6 +525,8 @@ void __fastcall RenderFirstPersonHook(Main* This, UInt32 edx, NiDX9Renderer* Ren
 		(*RenderFirstPerson)(This, Renderer, Geo, SkySun, RenderedTexture);
 	}
 	TheRenderManager->ResolveDepthBuffer(TheTextureManager->DepthTextureViewModel);
+	// 0xA0: TESMain::sp1stPersonAdjustedCamera, the camera whose frustum the call at 0x8752F2 (JohnnyGuitar's hook) sets
+	if (CombineDepthEffect* depth = TheShaderManager->Effects.CombineDepth) depth->OnFirstPersonRendered(*(NiCamera**)((UInt8*)This + 0xA0));
 }
 
 // HiddenObjectCulling (Vegas Shaders port, core/HiddenObjectCulling.h): detours on the entries of BSBatchRenderer::RenderPassImmediately_Standard
@@ -624,6 +893,7 @@ BSRenderedTexture* __cdecl CreateSaveTextureHook(BSString* apName, const UInt32 
 bool __fastcall NiDX9Renderer__Do_EndFrame(NiDX9Renderer* apThis, void*) {
 	bool bResult = ThisStdCall<bool>(0xE69660, apThis);
 	StartupTrace::FirstFrame();
+	CompileSplash::Done();
 
 	// Reload effects if queued.
 	if (TheShaderManager && TheShaderManager->EffectReloadQueued) {

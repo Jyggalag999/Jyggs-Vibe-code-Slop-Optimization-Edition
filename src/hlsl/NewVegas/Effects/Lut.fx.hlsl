@@ -1,4 +1,4 @@
-// LUT color grading for NVR Unofficial Jyggs Vibecoded Slop.
+// LUT color grading for NVGX.
 // Two 3-D lookup textures (volume DDS, R = width, G = height, B = depth), crossfaded by Mix, then mixed with the
 // original color by Strength. Values above 1 keep their excess, so a neutral LUT leaves the picture unchanged.
 

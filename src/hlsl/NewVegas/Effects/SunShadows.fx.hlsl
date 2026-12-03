@@ -233,8 +233,9 @@ float4 ScreenSpaceShadow(VSOUT IN) : COLOR0
     return color;
 }
 
-// UNOFFICIAL cloud shadows: sunlight let through by the volumetric clouds at a world point (game units); the map is the one
-// VolumetricClouds.fx.hlsl ShadowMap draws (same centre and light). 1 outside the map, faded in over its last tenth.
+// UNOFFICIAL cloud shadows: sunlight let through by the volumetric clouds at a world point (game units, absolute: the map's
+// centre is the camera's absolute position); the map is the one VolumetricClouds.fx.hlsl ShadowMap draws (same centre and
+// light). 1 outside the map (faded in over its last tenth) and above the cloud base.
 float CloudShadowAt(float3 worldPos)
 {
 	float range = max(TESR_CloudsShadow.y, 1000.0);
@@ -247,7 +248,7 @@ float CloudShadowAt(float3 worldPos)
 	float2 q = world.xy + light.xy * ((TESR_CloudsShape.x - world.z) / light.z);
 	float2 suv = (q - centre) / range + 0.5;
 	float2 edge = min(suv, 1.0 - suv);
-	float inside = saturate(min(edge.x, edge.y) * 10.0);
+	float inside = saturate(min(edge.x, edge.y) * 10.0) * saturate((TESR_CloudsShape.x - world.z) / 50.0);
 	return lerp(1.0, tex2Dlod(TESR_CloudShadow, float4(suv, 0, 0)).r, inside);
 }
 
@@ -263,8 +264,26 @@ float4 Shadow(VSOUT IN) : COLOR0
 	float4 Shadow = tex2D(TESR_PointShadowBuffer, IN.UVCoord);
     Shadow = pow(Shadow, TESR_ShadowScreenSpaceData.w);
 	float cloud = 1.0;
-	[branch] if (TESR_CloudsShadow.x > 0.0)
-		cloud = lerp(1.0, CloudShadowAt(worldPos.xyz), TESR_CloudsShadow.x); // clouds dim the sunlight only
+	// reconstructWorldPosition is relative to the camera (the view matrix has no translation): add the camera for the map.
+	// Not on the sky: its far-plane points under a cloud would take the cloud's shadow (a dark column in the sky).
+	// ReflectionDebug 3: only the raw cloud shadow (no strength, no shadow maps); 4: a black/white world checker of 4 m squares
+	// (not using the map: shows whether this pass reaches the screen at all and whether the positions are world-locked)
+	// ReflectionDebug 5: the normal result with the point light term (g) shown: dark where g is high
+	[branch] if (TESR_CloudsShadow.w > 4.5) return float4(1.0 - saturate(Shadow.g), 0.0, 0.0, 1.0);
+	[branch] if (TESR_CloudsShadow.w > 2.5) {
+		float3 world = (worldPos.xyz + TESR_CameraPosition.xyz);
+		float value = 1.0;
+		if (viewDepth < farZ * 0.9961) {
+			if (TESR_CloudsShadow.w < 3.5) value = CloudShadowAt(world);
+			else {
+				float2 cell = floor(world.xy / 280.0);
+				value = frac((cell.x + cell.y) * 0.5) < 0.25 ? 0.0 : 1.0;
+			}
+		}
+		return float4(value, 0.0, 0.0, 1.0);
+	}
+	[branch] if (TESR_CloudsShadow.x > 0.0 && viewDepth < farZ * 0.9961)
+		cloud = lerp(1.0, CloudShadowAt(worldPos.xyz + TESR_CameraPosition.xyz), TESR_CloudsShadow.x); // clouds dim the sunlight only
 	if (!TESR_ShadowFade.y) { Shadow.r *= cloud; return Shadow; } // disable shadow maps if ShadowFade.y == 0 (setting for shadow map disabled)
 
 	// Sample shadows from shadowmaps

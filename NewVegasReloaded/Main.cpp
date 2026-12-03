@@ -4,6 +4,87 @@
 #include "../src/NewVegas/Hooks/Hooks.h"
 #include "../src/core/Device/Hook.h"
 #include "../src/core/Occlusion/Occlusion.h"
+#include "../src/core/Menu/MenuInput.h"
+#include "../src/base/NVGXVersion.h"
+
+// NVGX's compatibility stub carries the old plugin file name.
+#define OldPluginDll "Data\\NVSE\\Plugins\\NewVegasReloaded.dll"
+
+// True for NVGX's own compatibility stub (same file name as the old plugin), told apart by its version resource.
+static bool IsCompatStub(const char* path) {
+	char full[MAX_PATH];
+	if (!GetFullPathNameA(path, MAX_PATH, full, nullptr)) return false;
+	DWORD handle = 0;
+	const DWORD size = GetFileVersionInfoSizeA(full, &handle);
+	if (!size) return false;
+	std::vector<char> data(size);
+	void* text = nullptr;
+	UINT length = 0;
+	return GetFileVersionInfoA(full, 0, size, data.data())
+		&& VerQueryValueA(data.data(), "\\StringFileInfo\\040904b0\\FileDescription", &text, &length)
+		&& length && !strcmp((const char*)text, NVGX_STUB_DESCRIPTION);
+}
+
+// A real NVR next to NVGX would patch the same game code and crash, so stop with a clear message.
+static void CheckOldDllName() {
+	if (GetFileAttributesA(OldPluginDll) == INVALID_FILE_ATTRIBUTES) {
+		Logger::Log("[Startup] NVGX's compatibility file %s is missing: mods that look for New Vegas Reloaded won't see NVGX", OldPluginDll);
+		return;
+	}
+	if (IsCompatStub(OldPluginDll)) return;
+	Logger::Log("[Startup] ERROR: %s is a real New Vegas Reloaded, exiting", OldPluginDll);
+	MessageBoxA(NULL,
+		"Data\\NVSE\\Plugins\\NewVegasReloaded.dll is New Vegas Reloaded (or an older version of this fork), "
+		"not NVGX's small compatibility file of the same name.\n\n"
+		"The game would crash with both. Remove or disable the old one, and let NVGX's NewVegasReloaded.dll win "
+		"(install NVGX over it, or put NVGX after it in your mod manager). Then start the game again.\n\n"
+		"Keep your NewVegasReloaded.dll.toml: NVGX uses the same settings file.",
+		"NVGX", MB_OK | MB_ICONERROR);
+	ExitProcess(0);
+}
+
+// Clears the compiled shader/effect cache when the DLL version changes, so users don't have to delete the
+// Cache folders by hand after an update. version.txt in Shaders\Cache holds the version that built the cache.
+// Files only (folders stay; ShaderManager creates missing ones). Locked files are logged and skipped.
+static void ClearShaderCacheOnVersionChange() {
+	const char* versionFile = ShadersPath "Cache\\version.txt";
+	const std::string current = PluginVersion::VersionString;
+
+	std::string stored;
+	bool hadFile = false;
+	{
+		std::ifstream in(versionFile, std::ios::in | std::ios::binary);
+		if (in) {
+			hadFile = true;
+			std::getline(in, stored);
+			while (!stored.empty() && (stored.back() == '\r' || stored.back() == '\n')) stored.pop_back();
+		}
+	}
+	if (hadFile && stored == current) {
+		Logger::Log("[Cache] Shader cache version matches, cache kept");
+		return;
+	}
+
+	int deleted = 0, failed = 0;
+	for (const char* dir : { ShadersPath "Cache", EffectsPath "Cache" }) {
+		std::error_code ec;
+		if (!std::filesystem::exists(dir, ec)) continue;
+		for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+			std::error_code fileEc;
+			if (!it->is_regular_file(fileEc)) continue;
+			if (std::filesystem::remove(it->path(), fileEc)) deleted++;
+			else if (fileEc) { failed++; Logger::Log("[Cache] Could not delete %s: %s", it->path().string().c_str(), fileEc.message().c_str()); }
+		}
+		if (ec) Logger::Log("[Cache] Could not list %s: %s", dir, ec.message().c_str());
+	}
+
+	std::error_code ec;
+	std::filesystem::create_directories(ShadersPath "Cache", ec);
+	std::ofstream out(versionFile, std::ios::out | std::ios::binary | std::ios::trunc);
+	if (out) out << current << "\r\n";
+	Logger::Log("[Cache] %s, cleared shader cache: %d files deleted, %d failed%s",
+		hadFile ? "DLL version changed" : "No cache version file", deleted, failed, out ? "" : " (could not write version.txt)");
+}
 
 extern "C" {
 
@@ -14,13 +95,13 @@ extern "C" {
 			StartupTrace::DumpModules("PostLoad");
 			if (!GetModuleHandle(L"LODFlickerFix.dll")) {
 				Logger::Log("[Startup] ERROR: LODFlickerFix.dll not loaded, exiting");
-				MessageBox(NULL, L"LOD Flicker Fix not found.\nNew Vegas Reloaded cannot be used without it, please install it.", L"Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)", MB_OK | MB_ICONERROR);
+				MessageBox(NULL, L"LOD Flicker Fix not found.\nNVGX cannot be used without it, please install it.", L"NVGX", MB_OK | MB_ICONERROR);
 				ExitProcess(0);
 			}
 
 			if (!GetModuleHandle(L"VanillaPlusTerrain.dll")) {
 				Logger::Log("[Startup] ERROR: VanillaPlusTerrain.dll not loaded, exiting");
-				MessageBox(NULL, L"Vanilla Plus Terrain not found.\nNew Vegas Reloaded cannot be used without it, please install it.", L"Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)", MB_OK | MB_ICONERROR);
+				MessageBox(NULL, L"Vanilla Plus Terrain not found.\nNVGX cannot be used without it, please install it.", L"NVGX", MB_OK | MB_ICONERROR);
 				ExitProcess(0);
 			}
 
@@ -85,8 +166,8 @@ extern "C" {
 	bool NVSEPlugin_Query(const PluginInterface* Interface, PluginInfo* Info) {
 		
 		Info->InfoVersion = PluginInfo::kInfoVersion;
-		Info->Name = "NewVegasReloaded";
-		Info->Version = 200;
+		Info->Name = "NVGX";
+		Info->Version = NVGX_PLUGIN_VERSION;
 		return true;
 
 	}
@@ -102,7 +183,7 @@ extern "C" {
 		AttachDeviceHooks();
 #endif
 
-		Logger::Initialize("NewVegasReloaded.log");
+		Logger::Initialize("NVGX.log");
 
 		PluginVersion::CreateVersionString();
 		Logger::Log(PluginVersion::VersionString);
@@ -115,6 +196,9 @@ extern "C" {
 			((NVSEMessagingInterface*)Interface->QueryInterface(kInterface_Messaging))->RegisterListener(Interface->GetPluginHandle(), "Shader Loader", ShaderLoaderHandler);
 			
 			LocationManager::SetConsoleInterface((NVSEConsoleInterface*)Interface->QueryInterface(kInterface_Console));
+			MenuInput::SetNvseDataInterface(Interface->QueryInterface(kInterface_Data));
+
+			CheckOldDllName();
 
 			StartupTrace::Stage("Loading settings (toml)");
 			SettingManager::Initialize();
@@ -127,13 +211,15 @@ extern "C" {
 				|| GetFileAttributesA(EffectsPath) == INVALID_FILE_ATTRIBUTES) {
 				Logger::Log("[Startup] ERROR: %s or %s missing, exiting", ShadersPath, EffectsPath);
 				MessageBoxA(NULL,
-					"The New Vegas Reloaded shader files are missing.\n\n"
+					"The NVGX shader files are missing.\n\n"
 					"Expected: Data\\Shaders\\NewVegasReloaded\\Shaders and Data\\Shaders\\NewVegasReloaded\\Effects\n\n"
-					"Install the full Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) zip, not only the DLL: "
+					"Install the full NVGX zip, not only the DLL: "
 					"for a manual install, everything in the zip (nvse, Shaders, Textures) goes inside the Data folder.",
-					"Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)", MB_OK | MB_ICONERROR);
+					"NVGX", MB_OK | MB_ICONERROR);
 				ExitProcess(0);
 			}
+
+			ClearShaderCacheOnVersionChange();
 
 			StartupTrace::Stage("Attaching hooks");
 			AttachHooks();

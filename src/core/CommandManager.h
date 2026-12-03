@@ -19,9 +19,16 @@ public:
 		void CameraLookAt(double* result, TESObjectREFR* Ref, NiPoint3* Value);
 		void CameraLookAtPosition(double* result, NiPoint3* Value);
 		void CameraReset(double* result);
+		void ForceRain(double* result, int On);
 	};
 
 	static void			Initialize(const PluginInterface* Interface);
+	// NVRForceRain / the menu's Force rain button: On = hold a rainy weather (the current climate's, else any loaded one), else release to the
+	// climate. Message says what happened. Engine calls only (Sky::SetWeatherOverride / ResetWeather), no hook.
+	static bool			ForceRain(bool On, std::string& Message);
+	// The menu's Force snow button / the test runner's forcesnow: the same for a snow weather (type Snow or a snow precipitation
+	// model, WeatherClass). No script command (no new opcode in NVR's range).
+	static bool			ForceSnow(bool On, std::string& Message);
 
 	PluginCommands		Commands;
 };

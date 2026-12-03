@@ -2,6 +2,15 @@
 
 class RenderManager: public RenderManagerBase {
 public:
+	// The camera values another camera's scene (a picture-in-picture scope, core/ScopeCamera.h) replaces for its length.
+	struct CameraState {
+		D3DXMATRIX	WorldViewProj, ViewProj, InvViewProj, InvProj, InvView, View;
+		D3DXVECTOR4	CameraData, FOVData, CameraForward, CameraPosition;
+	};
+	void				SaveCameraState(CameraState* state);
+	void				RestoreCameraState(const CameraState* state);
+	bool				SetupExtraCamera(NiCamera* camera);	// false (nothing changed): a frustum that cannot be used
+
 	void				Initialize();
 	void				ResolveDepthBuffer(IDirect3DTexture9* Buffer);
 	void				CreateD3DMatrix(D3DMATRIX* Matrix, NiTransform* Transform);

@@ -28,4 +28,18 @@ namespace MenuWidgets {
 	// One line of text cut with "..." to the width (default: the rest of the line). Returns true when it was cut (the caller
 	// shows the full text as a tooltip).
 	bool		Ellipsized(const std::string& text, float width = -1.0f);
+
+	// Step of the float sliders (user's call: 0.1, and 0.01 when the whole range is under 1).
+	float		FloatSliderStep(float lo, float hi);
+	// Nearest multiple of step (from 0), clamped to [lo, hi].
+	float		SnapToStep(float v, float step, float lo, float hi);
+	// True when v sits on the step grid (shown with one decimal then).
+	bool		OnStepGrid(float v, float step);
+	// printf format for a value: "%.1f"/"%.2f" when it sits on the 0.1/0.01 grid, else fallback (exact typed values).
+	const char*	StepFormat(float v, float step, const char* fallback);
+	// Left/Right arrow (with key repeat) while the last item is hovered and no text is being typed: moves v to the
+	// previous/next multiple of step, clamped to [lo, hi]. Returns true when v changed. Call right after the slider.
+	bool		ArrowStep(float* v, float step, float lo, float hi);
+	// SliderFloat whose drag snaps to step (Ctrl+click typing stays exact) and that steps with the arrow keys.
+	bool		SliderStepped(const char* id, float* v, float lo, float hi, const char* format, float step, int flags = 0);
 }

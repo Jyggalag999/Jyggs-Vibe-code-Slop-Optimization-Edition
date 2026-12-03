@@ -32,5 +32,7 @@ struct LocationStatus {
 	std::string SlotA, SlotB;			// the time is between the centers of these two slots
 	float TimeT = 0.0f;					// 0 = center of SlotA, 1 = center of SlotB
 	std::vector<std::string> SlotPresetsA, SlotPresetsB;	// slot presets found for them (empty = the weather presets only)
+	std::vector<std::string> LocationSlotPresetsA, LocationSlotPresetsB;	// location slot presets (<preset>_<slot>) found for them
+	std::string LocationTopPreset;		// the preset a location slot preset is named after ("" = none here)
 	std::string Preview;				// slot shown while the menu is open ("Plain" = weather presets only), empty = none
 };

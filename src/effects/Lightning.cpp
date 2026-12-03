@@ -106,6 +106,7 @@ void LightningEffect::UpdateSettings() {
 	Settings.ForceStorm = std::clamp(TheSettingManager->GetSettingF(main, "ForceStorm"), 0.0f, 600.0f);
 	Settings.NightFlashCap = std::clamp(TheSettingManager->GetSettingF(main, "NightFlashCap"), 0.0f, 1.0f);
 	Settings.HaloPx = std::clamp(TheSettingManager->GetSettingF(main, "HaloPx"), 4.0f, 200.0f);
+	Settings.Thickness = std::clamp(TheSettingManager->GetSettingF(main, "Thickness"), 0.25f, 2.0f);
 	Settings.HaloGain = std::clamp(TheSettingManager->GetSettingF(main, "HaloGain"), 0.0f, 100.0f);
 	auto text = [&](const char* key, std::string& out, const char* fallback) {
 		char buffer[128] = {};
@@ -972,7 +973,7 @@ void LightningEffect::UpdateConstants() {
 			D3DXVECTOR3 d = strike.centre - D3DXVECTOR3(cam.x, cam.y, cam.z);
 			if (D3DXVec3LengthSq(&d) > 1.0f) { D3DXVec3Normalize(&d, &d); Constants.Sky.x = d.x; Constants.Sky.y = d.y; Constants.Sky.z = d.z; }
 		}
-		Constants.Light = D3DXVECTOR4(k.lightRadiusM * kUnitsPerMetre, strike.channelLength, 0.0f, 1.0f);
+		Constants.Light = D3DXVECTOR4(k.lightRadiusM * kUnitsPerMetre, strike.channelLength, Settings.Thickness, 1.0f);
 		for (int i = 0; i < 17; i++) Constants.Points[i] = D3DXVECTOR4(0, 0, 0, 0);
 		for (size_t i = 0; i < strike.lightPts.size() && i < 16; i++) {
 			const D3DXVECTOR3 p = strike.lightPts[i] - D3DXVECTOR3(cam.x, cam.y, cam.z);
@@ -987,7 +988,7 @@ void LightningEffect::UpdateConstants() {
 		if (strike.photo >= 0 && !photos.empty()) {
 			Constants.Photo = D3DXVECTOR4(strike.axisStart, strike.axisEnd, strike.fadeLength, strike.axisU ? 1.0f : 0.0f);
 			const PhotoBolt& pb = photos[(size_t)strike.photo];
-			Constants.Photo2 = D3DXVECTOR4(pb.texW, pb.texH, Settings.HaloPx, Settings.HaloGain);
+			Constants.Photo2 = D3DXVECTOR4(pb.texW, pb.texH, Settings.HaloPx * Settings.Thickness, Settings.HaloGain);
 			BuildPhotoQuad();
 		}
 		else BuildRibbons();
@@ -1029,7 +1030,9 @@ void LightningEffect::BuildRibbons() {
 	const D3DXVECTOR3 forward(fwd4.x, fwd4.y, fwd4.z);
 	const float tanHalf = tanf(TheRenderManager->FOVData.w * 0.5f);
 	const float pixel = 2.0f * tanHalf * TheShaderManager->ShaderConst.ReciprocalResolution.y;	// world size of one pixel per unit of depth
-	const float coreWorld = strike.kind->widthM * kUnitsPerMetre;
+	const float thick = Settings.Thickness;
+	const float corePx = (std::max)(1.7f * thick, 1.0f), haloPx = 7.0f * thick;	// pixel minimums (thickness 1 = 1.7 / 7); the core keeps a floor so thin bolts do not vanish or shimmer
+	const float coreWorld = strike.kind->widthM * kUnitsPerMetre * thick;
 	const float haze = 1.0f - 0.55f * Clamp01(strike.distanceM / 9000.0f);
 	const bool leaderOnly = (float)(clock - strike.start) < (strike.strokeAt.empty() ? strike.leader : strike.strokeAt[0]);
 	vertices.reserve(2048);
@@ -1073,8 +1076,8 @@ void LightningEffect::BuildRibbons() {
 			const float width = path.width * (1.0f - 0.35f * frac);
 			Pt q;
 			q.pos = rel; q.side = side;
-			q.coreHalf = (std::max)(coreWorld * width, 1.7f * pixel * depth) * 0.5f;
-			q.haloHalf = (std::max)(coreWorld * width * strike.kind->halo, 7.0f * pixel * depth) * 0.5f;
+			q.coreHalf = (std::max)(coreWorld * width, corePx * pixel * depth) * 0.5f;
+			q.haloHalf = (std::max)(coreWorld * width * strike.kind->halo, haloPx * pixel * depth) * 0.5f;
 			q.bright = path.bright * (1.0f - 0.45f * frac) * haze * (leaderOnly ? 0.85f : 1.0f);
 			pts.push_back(q);
 			if (at >= limit) break;

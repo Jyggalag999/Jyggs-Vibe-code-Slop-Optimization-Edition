@@ -21,6 +21,9 @@ float4 TESR_WaterShorelineParams : register(c20);
 float4 TESR_DebugVar : register(c21);
 float4 TESR_WaterShallowColor : register(c22);
 float4 TESR_SunAmount : register(c23);
+float4 TESR_WaterIce : register(c24);
+float4 TESR_SunAmbient : register(c25);
+float4 TESR_CameraPosition : register(c26);
 
 sampler2D ReflectionMap : register(s0);
 sampler2D RefractionMap : register(s1); //unused
@@ -49,6 +52,7 @@ sampler2D TESR_samplerWater : register(s5) < string ResourceName = "Water\water_
 
 #include "Includes/Helpers.hlsl"
 #include "Includes/Water.hlsl"
+#include "Includes/WaterIce.hlsl"
 
 PS_OUTPUT main(PS_INPUT IN) {
     PS_OUTPUT OUT;
@@ -68,7 +72,15 @@ PS_OUTPUT main(PS_INPUT IN) {
     float isDayTime = smoothstep(0, 0.5, TESR_SunAmount.x);
     float sunLuma = luma(linSunColor) * isDayTime;
 
+    IceSurface ice = (IceSurface)0;
+    float2 iceWorld = IN.LTEXCOORD_0.xy + TESR_CameraPosition.xy;
+    float2 iceDx = ddx(iceWorld);
+    float2 iceDy = ddy(iceWorld);
+    float iceDepth = 1;
+    if (TESR_WaterIce.x > 0) ice = getIceSurface(iceWorld, iceDx, iceDy, iceDepth, distance);
+
     float3 surfaceNormal = getWaveTexture(IN, distance, TESR_WaveParams).xyz;
+    if (ice.amount > 0) surfaceNormal = getIceNormal(surfaceNormal, ice);
     float refractionCoeff = ((saturate(distance * 0.002) * (-4 + VarAmounts.w)) + 4);
     float4 reflectionPos = getReflectionSamplePosition(IN, surfaceNormal, refractionCoeff);
     float4 reflection = linearize(tex2Dproj(ReflectionMap, reflectionPos));
@@ -77,6 +89,8 @@ PS_OUTPUT main(PS_INPUT IN) {
     // color = getDiffuse(surfaceNormal, TESR_SunDirection.xyz, eyeDirection, distance, linHorizonColor, color);
     color = getFresnel(surfaceNormal, eyeDirection, reflection, TESR_WaveParams.w, color);
     color = getSpecular(surfaceNormal, TESR_SunDirection.xyz, eyeDirection, linSunColor.rgb, color);
+    if (ice.amount > 0)
+        color.rgb = getIceColor(ice, color.rgb, color.rgb, getIceReflection(ReflectionMap, reflectionPos, ice), eyeDirection, TESR_SunDirection.xyz, linSunColor.rgb, isDayTime, iceDepth);
     color.a = 1;
 
     color = delinearize(color); //delinearise

@@ -265,7 +265,10 @@ namespace {
 		else {
 			float v = (float)atof(it.value.c_str());
 			bool changed;
-			if (k.range) changed = ImGui::SliderFloat("##v", &v, std::min(k.lo, v), std::max(k.hi, v), "%.4g");
+			if (k.range) {
+				const float lo = std::min(k.lo, v), hi = std::max(k.hi, v), step = MenuWidgets::FloatSliderStep(lo, hi);
+				changed = MenuWidgets::SliderStepped("##v", &v, lo, hi, MenuWidgets::StepFormat(v, step, "%.4g"), step);
+			}
 			else changed = ImGui::DragFloat("##v", &v, std::max(0.001f, fabsf(v) * 0.01f), 0.0f, 0.0f, "%.4g");
 			if (changed) SetTyped(f.doc, it.section, it.key, k.type, v);
 			Tip(k.range ? "Drag, or Ctrl+click to type any value." : "Drag sideways, or double click to type a value.");
@@ -911,7 +914,7 @@ int UnsavedCount() {
 void Draw() {
 	const LocationStatus& st = Data().LocStatus();
 	if (!st.Enabled) {
-		ImGui::TextWrapped("%s", st.Warning.empty() ? "Locations is off (Main.Main.Locations Enabled), so there are no presets to manage." : st.Warning.c_str());
+		ImGui::TextWrapped("%s", st.Warning.empty() ? "Locations is not running yet, so there are no presets to manage." : st.Warning.c_str());
 		return;
 	}
 	const LocationConfig& cfg = Data().LocConfig();

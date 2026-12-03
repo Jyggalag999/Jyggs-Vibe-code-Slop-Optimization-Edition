@@ -24,6 +24,10 @@ float4 TESR_SunDirection : register(c19);
 float4 TESR_WetWorldData : register(c20);
 float4 TESR_PlacedWaterShorelineParams : register(c21);
 float4 TESR_DebugVar : register(c22);
+float4 TESR_WaterIce : register(c23);
+float4 TESR_SunAmbient : register(c24);
+float4 TESR_CameraPosition : register(c25);
+float4 TESR_SunAmount : register(c26);
 
 sampler2D ReflectionMap : register(s0);
 sampler2D RefractionMap : register(s1);
@@ -35,6 +39,7 @@ sampler2D TESR_RippleSampler : register(s6) < string ResourceName = "Precipitati
 
 #include "Includes/Helpers.hlsl"
 #include "Includes/Water.hlsl"
+#include "Includes/WaterIce.hlsl"
 
 
 PS_OUTPUT main(PS_INPUT IN, float2 PixelPos : VPOS) {
@@ -61,9 +66,17 @@ PS_OUTPUT main(PS_INPUT IN, float2 PixelPos : VPOS) {
 
     float2 fadedDepth = saturate(lerp(waterDepth, 1, invlerp(0, 4096, distance)));
 
+    IceSurface ice = (IceSurface)0;
+    float2 iceWorld = IN.LTEXCOORD_0.xy + TESR_CameraPosition.xy;
+    float2 iceDx = ddx(iceWorld);
+    float2 iceDy = ddy(iceWorld);
+    float iceDepth = saturate(waterDepth.x * 3);
+    if (TESR_WaterIce.x > 0) ice = getIceSurface(iceWorld, iceDx, iceDy, iceDepth, distance);
+
     float3 surfaceNormal = getWaveTexture(IN, distance, TESR_PlacedWaveParams).xyz;
     surfaceNormal = getRipples(IN, TESR_RippleSampler, surfaceNormal, distance, TESR_WetWorldData.x);
     surfaceNormal = getDisplacement(IN, BlendRadius.w, surfaceNormal);
+    if (ice.amount > 0) surfaceNormal = getIceNormal(surfaceNormal, ice);
     
     float refractionCoeff = (waterDepth.y * depthFog) * ((saturate(distance * 0.002) * (-4 + VarAmounts.w)) + 4);
     float4 reflectionPos = getReflectionSamplePosition(IN, surfaceNormal, refractionCoeff * placedWaterRefractionModifier );
@@ -78,6 +91,11 @@ PS_OUTPUT main(PS_INPUT IN, float2 PixelPos : VPOS) {
     //color = getDiffuse(surfaceNormal, TESR_SunDirection.xyz, eyeDirection, distance, linShallowColor, color);
     color = getFresnel(surfaceNormal, eyeDirection, linHorizonColor, TESR_PlacedWaveParams.w, color);
     color = getSpecular(surfaceNormal, TESR_SunDirection.xyz, eyeDirection, linSunColor.rgb, color);
+    if (ice.amount > 0) {
+        float3 below = linearize(tex2Dlod(RefractionMap, float4(refractionPos.xy / refractionPos.w, 0, 0)).rgb);
+        float isDayTime = smoothstep(0, 0.5, TESR_SunAmount.x);
+        color.rgb = getIceColor(ice, color.rgb, below, linHorizonColor.rgb, eyeDirection, TESR_SunDirection.xyz, linSunColor.rgb, isDayTime, iceDepth);
+    }
 
     color = delinearize(color); //delinearise
     

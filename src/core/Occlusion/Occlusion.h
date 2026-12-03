@@ -30,9 +30,6 @@ namespace Occ {
 		bool animThrottle = false;       // actors the main view does not draw update their bones every animInterval frames
 		int animInterval = 2;
 		float animNearDistance = 512.0f; // actors closer than this to the camera always update every frame
-		bool particleThrottle = false;   // particle systems on objects the main view does not draw update every particleInterval frames
-		int particleInterval = 3;
-		float particleNearDistance = 512.0f;
 		bool activatorCulling = true;    // doors, activators, talking activators and terminals are tested and hidden too
 		float activatorMargin = 16.0f;   // added around their bound (plus 5% of its radius)
 		bool treeCulling = true;         // SpeedTree trees and shrubs are tested and hidden too

@@ -13,7 +13,11 @@ if "%PROJECT%" NEQ "NewVegasReloaded" (
     )
 )
 
-@REM build project
+@REM DLL name: the NewVegasReloaded project builds NVGX.dll (config files and shader folder keep the project name)
+SET "NAME=%PROJECT%"
+if "%PROJECT%" == "NewVegasReloaded" SET "NAME=NVGX"
+
+@REM build project (NVGX also builds NVGXCompat, a solution dependency)
 msbuild -target:%PROJECT% /property:Configuration=Release /property:Platform=x86 -m
 
 if %ERRORLEVEL% NEQ 0 (
@@ -33,13 +37,15 @@ if "%PROJECT%" == "OblivionReloaded" (
 )
 
 @REM Copy dll & pdb
-xcopy "%PROJECT%\Release\%PROJECT%.dll" "build\%PROJECT%\%FOLDER%\Plugins\" /y /d
-xcopy "%PROJECT%\Release\%PROJECT%.pdb" "build\%PROJECT%\%FOLDER%\Plugins\" /y /d
+xcopy "%PROJECT%\Release\%NAME%.dll" "build\%PROJECT%\%FOLDER%\Plugins\" /y /d
+xcopy "%PROJECT%\Release\%NAME%.pdb" "build\%PROJECT%\%FOLDER%\Plugins\" /y /d
+if "%PROJECT%" == "NewVegasReloaded" xcopy "NVGXCompat\Release\NewVegasReloaded.dll" "build\%PROJECT%\%FOLDER%\Plugins\" /y /d
 
 @REM Copy config
 xcopy "resource\%PROJECT%.dll.config" "build\%PROJECT%\%FOLDER%\Plugins\" /y /d
 xcopy "resource\%PROJECT%.dll.defaults.toml" "build\%PROJECT%\%FOLDER%\Plugins\" /y /d
-echo F|xcopy "resource\%PROJECT%.dll.defaults.toml" "build\%PROJECT%\%FOLDER%\Plugins\%PROJECT%.dll.toml" /y /d
+@REM NVGX ships no user toml: it would override the user's or a preset mod's NewVegasReloaded.dll.toml
+if "%PROJECT%" == "OblivionReloaded" echo F|xcopy "resource\%PROJECT%.dll.defaults.toml" "build\%PROJECT%\%FOLDER%\Plugins\%PROJECT%.dll.toml" /y /d
 
 @REM Copy Shaders
 set GAME=%PROJECT:Reloaded=""%

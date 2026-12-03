@@ -1,5 +1,5 @@
 """
-NVR LUT Converter (NVR Unofficial Jyggs Vibecoded Slop, Shaders.Lut).
+NVR LUT Converter (NVGX, Shaders.Lut).
 
 Drop a file on the exe (or pass paths). For each one it writes <name>_nvr.dds next to it: a 32x32x32 volume LUT
 for Data\\Textures\\Effects\\LUT. What it does depends on the file:
@@ -288,7 +288,7 @@ def write_mod(lut_path, name, args):
         how = 'Give locations the keyword %s in a KEYWORDS file to use it there.' % preset
     with open(os.path.join(root, 'README.txt'), 'w', newline='') as f:
         f.write(lines('NVR LUT "%s" (made with NVR LUT Converter)' % name, '',
-                      'Needs NVR Unofficial Jyggs Vibecoded Slop with Locations on and the Lut effect turned on (menu, Lut page).',
+                      'Needs NVGX with Locations on and the Lut effect turned on (menu, Lut page).',
                       how, 'To use it everywhere instead, pick %s on the Lut page.' % dds_name))
     print('  mod folder', root, '(preset %s)' % preset)
 

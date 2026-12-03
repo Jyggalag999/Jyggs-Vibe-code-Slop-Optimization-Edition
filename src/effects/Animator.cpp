@@ -30,12 +30,11 @@ void Animator::Initialize(float value) {
 void Animator::Start(float duration, float finalValue) {
 	float currenttime = time->GameDaysPassed->data * 24;
 
+	startValue = GetValue(); // the value now, read before the times are replaced (it used to read the old start value: a fade cut short jumped back)
+	endValue = finalValue;
 	startTime = currenttime;
 	endTime = currenttime + duration;
 	running = true;
-
-	startValue = GetValue();
-	endValue = finalValue;
 }
 
 
@@ -46,13 +45,27 @@ float Animator::GetValue() {
 	float currenttime = time->GameDaysPassed->data * 24;
 	if (!running) return startValue;
 
-	if (currenttime > endTime) {
+	// >= : a zero duration (the WetWorld Increase/Decrease defaults are 0) ends at once instead of 0/0 = NaN
+	if (currenttime >= endTime) {
 		running = false;
 		startValue = endValue;
 		return endValue;
 	}
 
 	running = true;
-	currenttime = invLerp(startTime, endTime, currenttime);
+	// clamped: game time can run backwards (loading an older save), which made lerp extrapolate below/above the range
+	currenttime = std::clamp(invLerp(startTime, endTime, currenttime), 0.0f, 1.0f);
 	return std::lerp(startValue, endValue, currenttime);
 };
+
+
+bool GameTimeJump::Check(float maxForwardHours) {
+	const float now = TimeGlobals::Get()->GameDaysPassed->data * 24.0f;
+	const float before = last;
+	last = now;
+	forward = 0.0f;
+	if (before < 0.0f) return true;
+	if (now < before - 0.001f) return true;	// backwards: an older save
+	if (now - before > maxForwardHours) { forward = now - before; return true; }
+	return false;
+}

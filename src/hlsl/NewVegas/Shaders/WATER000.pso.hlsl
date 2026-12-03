@@ -23,6 +23,9 @@ float4 TESR_WaterShorelineParams : register(c22);
 float4 TESR_WaterLODColor : register(c23);
 float4 TESR_DebugVar : register(c24);
 float4 TESR_SunAmount : register(c25);
+float4 TESR_WaterIce : register(c26);
+float4 TESR_SunAmbient : register(c27);
+float4 TESR_CameraPosition : register(c28);
 
 sampler2D ReflectionMap : register(s0);
 sampler2D RefractionMap : register(s1);
@@ -34,6 +37,7 @@ sampler2D TESR_RippleSampler : register(s6) < string ResourceName = "Precipitati
 
 #include "Includes/Helpers.hlsl"
 #include "Includes/Water.hlsl"
+#include "Includes/WaterIce.hlsl"
 
 PS_OUTPUT main(PS_INPUT IN, float2 PixelPos : VPOS) {
     PS_OUTPUT OUT;
@@ -67,8 +71,16 @@ PS_OUTPUT main(PS_INPUT IN, float2 PixelPos : VPOS) {
     float exteriorRefractionModifier = TESR_WaterSettings.w;		// reduce refraction because of the way interior depth is encoded
     float exteriorDepthModifier = 1;			// reduce depth value for fog because of the way interior depth is encoded
 
+    IceSurface ice = (IceSurface)0;
+    float2 iceWorld = IN.LTEXCOORD_0.xy + TESR_CameraPosition.xy;
+    float2 iceDx = ddx(iceWorld);
+    float2 iceDy = ddy(iceWorld);
+    float iceDepth = lerp(saturate(waterDepth.x * 3), 1, LODfade);
+    if (TESR_WaterIce.x > 0) ice = getIceSurface(iceWorld, iceDx, iceDy, iceDepth, distance);
+
     float3 surfaceNormal = getWaveTexture(IN, distance, TESR_WaveParams).xyz;
     surfaceNormal = getRipples(IN, TESR_RippleSampler, surfaceNormal, distance, TESR_WetWorldData.x);
+    if (ice.amount > 0) surfaceNormal = getIceNormal(surfaceNormal, ice);
 
     float refractionCoeff = (waterDepth.y * depthFog) * ((saturate(distance * 0.002) * (-4 + VarAmounts.w)) + 4);
     float4 reflectionPos = getReflectionSamplePosition(IN, surfaceNormal, refractionCoeff * exteriorRefractionModifier);
@@ -88,6 +100,12 @@ PS_OUTPUT main(PS_INPUT IN, float2 PixelPos : VPOS) {
     color = lerp(color, getFresnel(surfaceNormal, eyeDirection, reflection, TESR_WaveParams.w, color), smoothstep(0, 0.2, refractedDepth.x)); // reduce fresnel in low depths
     color = getSpecular(surfaceNormal, TESR_SunDirection.xyz, eyeDirection, linSunColor.rgb, color);
     color = lerp(getShoreFade(IN, waterDepth.x, TESR_WaterShorelineParams.x, TESR_WaterVolume.y, color), color, LODfade);
+    if (ice.amount > 0) {
+        float3 below = linearize(tex2Dlod(RefractionMap, float4(refractionPos.xy / refractionPos.w, 0, 0)).rgb);
+        color.rgb = getIceColor(ice, color.rgb, below, getIceReflection(ReflectionMap, reflectionPos, ice), eyeDirection, TESR_SunDirection.xyz, linSunColor.rgb, isDayTime, iceDepth);
+        float shore = smoothstep(0, 0.03 + ice.grain * 0.02, waterDepth.x);    // a still, ragged edge
+        color.a = lerp(color.a, lerp(shore, 1, LODfade), ice.amount);
+    }
 
     color = delinearize(color);
     

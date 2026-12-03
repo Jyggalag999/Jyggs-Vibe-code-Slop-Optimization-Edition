@@ -121,9 +121,9 @@ float getF0(float specMask) {
 float3 getVanillaLighting(float3 lightDir, float radius, float3 lightColor, float3 viewDir, float3 normal, float3 albedo, float gloss, float glossPower) {
     float att = vanillaAtt(lightDir, radius);
     
-    lightDir = normalize(lightDir);
-    viewDir = normalize(viewDir);
-    float3 halfwayDir = normalize(lightDir + viewDir);
+    lightDir = safeNormalize(lightDir);
+    viewDir = safeNormalize(viewDir);
+    float3 halfwayDir = safeNormalize(lightDir + viewDir);
     
     float NdotL = shades(normal.xyz, lightDir.xyz);
     
@@ -142,9 +142,9 @@ float3 getVanillaLighting(float3 lightDir, float radius, float3 lightColor, floa
 }
 
 float3 getVanillaLightingAtt(float3 lightDir, float att, float3 lightColor, float3 viewDir, float3 normal, float3 albedo, float gloss, float glossPower) {
-    lightDir = normalize(lightDir);
-    viewDir = normalize(viewDir);
-    float3 halfwayDir = normalize(lightDir + viewDir);
+    lightDir = safeNormalize(lightDir);
+    viewDir = safeNormalize(viewDir);
+    float3 halfwayDir = safeNormalize(lightDir + viewDir);
     
     float NdotL = shades(normal.xyz, lightDir.xyz);
     
@@ -252,9 +252,9 @@ float computeSpecularAO(float NoV, float ao, float roughness) {
 //   Specular: sky gradient (horizon -> sky above, -> ground below) along the reflection vector, blurred toward its average by roughness,
 //             times the environment BRDF, a horizon fade (Filament 5.6.2, credit Jeff Russell 2015) and the specular occlusion above.
 float3 getAmbientLightingPBR(float3 ambient, float3 albedo, float3 normal, float3 viewDir, float3 up, float2 material, float ao) {
-    normal = normalize(normal);
-    viewDir = normalize(viewDir);
-    up = normalize(up);
+    normal = safeNormalize(normal);
+    viewDir = safeNormalize(viewDir);
+    up = safeNormalize(up);
     
     const float hemi = saturate(TESR_PBRAmbientData.x);
     const float ext = TESR_PBRAmbientData.w;

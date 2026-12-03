@@ -12,6 +12,7 @@ sampler2D TESR_PointShadowBuffer : register(s3) = sampler_state { ADDRESSU = CLA
 
 #include "Includes/Helpers.hlsl"
 #include "Includes/Depth.hlsl"
+#include "Includes/ScopeLens.hlsl"
 static const float MAXDISTANCE = TESR_ShadowFade.w;
 
 struct VSOUT
@@ -38,6 +39,7 @@ VSOUT FrameVS(VSIN IN)
 
 
 float4 ApplyInteriorShadow(float2 uv, float4 color, float shadowSample) {
+	[branch] if (IsScopeLens(uv)) return float4(color.rgb, 1);
     color.rgb = pows(color.rgb, 2.2); // linearise
 	float depth = readDepth(uv);
 	float3 eyeDir = toWorld(uv);

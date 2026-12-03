@@ -26,6 +26,7 @@
 #include "../lib/Bink/bink.h"
 #include "../Base/Logger.h"
 #include "../Base/StartupTrace.h"
+#include "../Core/CompileSplash.h"
 #include "../Base/Types.h"
 #include "../Base/SafeWrite.h"
 #include "../Base/PluginVersion.h"

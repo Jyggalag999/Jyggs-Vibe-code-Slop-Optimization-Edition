@@ -12,6 +12,7 @@ public:
 		D3DXVECTOR4		Data;
 	};
 	SnowStruct	Constants;
+	GameTimeJump	TimeJump;
 
 	void	UpdateConstants();
 	void	RegisterConstants();

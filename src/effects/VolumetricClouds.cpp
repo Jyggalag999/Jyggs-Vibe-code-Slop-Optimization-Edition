@@ -2,8 +2,10 @@
 // as NVR). Trimmed to the D3D9 path: March / MarchFixedExit, Temporal, Composite and the weather LayerProbe.
 #include "VolumetricClouds.h"
 #include "../core/GpuProfiler.h"
+#include "../core/WeatherClass.h"
 #include <fstream>
 #include <random>
+#include "../core/ScopeCamera.h"
 
 static bool LookFileExists(const std::string& path);
 
@@ -45,8 +47,10 @@ void VolumetricCloudsEffect::UpdateSettings() {
 	Settings.FromWeatherTextures = std::clamp(TheSettingManager->GetSettingF(section, "FromWeatherTextures"), 0.0f, 1.0f);
 	Settings.FixedMarchExit = TheSettingManager->GetSettingI(section, "FixedMarchExit") != 0;
 	Settings.WeatherTint = std::clamp(TheSettingManager->GetSettingF(section, "WeatherTint"), 0.0f, 1.0f);
+	Settings.RainOverhead = std::clamp(TheSettingManager->GetSettingF(section, "RainOverhead"), 0.0f, 1.0f);
 	Settings.WaterReflections = std::clamp(TheSettingManager->GetSettingF(section, "WaterReflections"), 0.0f, 1.0f);
-	Settings.ReflectionDebug = std::clamp(TheSettingManager->GetSettingI(section, "ReflectionDebug"), 0, 2);
+	Settings.WaterReflectionCopy = TheSettingManager->GetSettingI(section, "WaterReflectionCopy") != 0;
+	Settings.ReflectionDebug = std::clamp(TheSettingManager->GetSettingI(section, "ReflectionDebug"), 0, 5);
 	Settings.Shadows = std::clamp(TheSettingManager->GetSettingF(section, "Shadows"), 0.0f, 1.0f);
 	Settings.ShadowRange = std::clamp(TheSettingManager->GetSettingF(section, "ShadowRange"), 4000.0f, 100000.0f);
 	Settings.TransitionSeconds = std::clamp(TheSettingManager->GetSettingF(section, "TransitionSeconds"), 0.0f, 600.0f);
@@ -147,41 +151,15 @@ void VolumetricCloudsEffect::RegisterTextures() {
 	Logger::Log("VolumetricClouds: march grid %ux%u (Resolution %d), blocks %ux%u", lowWidth, lowHeight, resolution, blockWidth, blockHeight);
 }
 
-// The weather's precipitation model path (its rain / snow particle nif), lower case; "" when it has none or it cannot be read.
-static bool PrecipitationModel(TESWeather* weather, char* out, size_t size) {
-	out[0] = 0;
-	__try {
-		const char* path = weather->model.nifPath.m_data;
-		if (!path) return false;
-		size_t n = 0;
-		for (; n + 1 < size && path[n]; n++) out[n] = (char)tolower((unsigned char)path[n]);
-		out[n] = 0;
-		return n > 0;
-	}
-	__except (EXCEPTION_EXECUTE_HANDLER) { out[0] = 0; return false; }
-}
-
-// Why a weather counts as rainy (the type alone is not enough: CloudyWeather2 is typed Cloudy and rains): 0 not rainy, 1 its type is
-// Rainy, 2 it has a rain / storm precipitation model, 3 it has lightning (lightningFrequency 1..254). Snow stays snow.
-static int RainReason(TESWeather* weather) {
-	if (!weather) return 0;
-	const UInt8 type = weather->GetWeatherType();
-	if (type == TESWeather::WeatherType::kType_Snow) return 0;
-	if (type == TESWeather::WeatherType::kType_Rainy) return 1;
-	char model[260];
-	if (PrecipitationModel(weather, model, sizeof(model)) && (strstr(model, "rain") || strstr(model, "storm") || strstr(model, "precip"))) return 2;
-	// 255 is the editor default for "no lightning" (every ordinary weather carries it), so only 1..254 counts
-	if (weather->lightningFrequency > 0 && weather->lightningFrequency < 255) return 3;
-	return 0;
-}
-static const char* RainReasonName(int reason) {
-	static const char* names[4] = { "dry", "weather type Rainy", "rain precipitation model", "lightning frequency 1-254" };
-	return names[reason & 3];
-}
+// PrecipitationModel / RainReason / SnowReason: core/WeatherClass (shared with the game state and the tests).
+using WeatherClass::PrecipitationModel;
+using WeatherClass::RainReason;
+using WeatherClass::RainReasonName;
 
 // Index into the per-weather settings: 0 pleasant, 1 cloudy, 2 rainy, 3 snow. A weather that rains (RainReason) is rainy whatever its type.
 static int WeatherIndex(TESWeather* weather) {
 	if (!weather) return 0;
+	if (WeatherClass::DetectionOn() && WeatherClass::SnowReason(weather)) return 3;	// snow detection: a snow model is snow whatever the type
 	if (RainReason(weather)) return 2;
 	switch (weather->GetWeatherType()) {
 	case TESWeather::WeatherType::kType_Cloudy: return 1;
@@ -520,41 +498,91 @@ void VolumetricCloudsEffect::GetLooksStatus(LooksStatus& out) const {
 	for (const Look& look : looks) out.names.push_back(look.name);
 }
 
-const VolumetricCloudsEffect::Look* VolumetricCloudsEffect::PickLook(Sky* sky, UInt32 weatherId, const char* reason) {
+// Shuffle bag: for a weather, slot N is in cycle c = N / poolSize and shows perm_c[N % poolSize], where perm_c is a permutation of the
+// pool seeded by (weather refID, c). Every look shows once per cycle before any repeats. At a cycle boundary, if perm_c[0] is the
+// last look of cycle c-1, it swaps with another entry (never the last one, so a cycle's last look does not depend on the fix and
+// nothing needs the history: a pure function of weather + slot). A pool of 2 just alternates.
+static size_t BagPerm(size_t n, UInt32 weatherId, long long cycle, std::vector<size_t>& perm) {
+	perm.resize(n);
+	for (size_t i = 0; i < n; i++) perm[i] = i;
+	std::seed_seq seed{ weatherId, (UInt32)(cycle & 0xFFFFFFFFLL), (UInt32)((unsigned long long)cycle >> 32) };
+	std::mt19937 rng(seed);
+	for (size_t i = n; i > 1; i--) std::swap(perm[i - 1], perm[rng() % i]);	// Fisher-Yates
+	return rng();	// a spare number for the boundary swap
+}
+static size_t BagPick(size_t n, UInt32 weatherId, long long slot) {
+	if (n <= 1) return 0;
+	const long long size = (long long)n;
+	long long cycle = slot / size, at = slot % size;
+	if (at < 0) { at += size; cycle--; }
+	std::vector<size_t> perm, prev;
+	const size_t spare = BagPerm(n, weatherId, cycle, perm);
+	if (n == 2) { perm[0] = 0; perm[1] = 1; }	// alternates
+	else {
+		BagPerm(n, weatherId, cycle - 1, prev);
+		if (perm[0] == prev[n - 1]) std::swap(perm[0], perm[1 + spare % (n - 2)]);	// partner 1..n-2: the last entry stays put
+	}
+	return perm[(size_t)at];
+}
+
+// The look for a weather in a drift slot: a pure function of (weather refID, slot), with no history (see BagPick). salt > 0 (the
+// menu's "next") reseeds the pick and avoids the look now on show.
+const VolumetricCloudsEffect::Look* VolumetricCloudsEffect::PickLook(Sky* sky, UInt32 weatherId, long long slot, UInt32 salt, const Look* avoid) {
 	TESWeather* weather = sky ? sky->firstWeather : nullptr;
 	std::vector<std::string> poolNames; std::string source;
 	PoolFor(weather, poolNames, source);
-	const std::vector<std::string>* pool = &poolNames;
-	if (pool->empty()) return &defaultLook;
-	const size_t n = pickHistory.size();
-	auto candidates = [&](size_t avoid) {
-		std::vector<const Look*> list;
-		for (const std::string& name : *pool) {
-			const Look* look = FindLook(name);
-			if (!look) continue;
-			bool recent = false;
-			for (size_t i = 0; i < avoid && i < n; i++) if (pickHistory[n - 1 - i] == look->name) recent = true;
-			if (!recent) list.push_back(look);
-		}
-		return list;
-	};
-	std::vector<const Look*> list = candidates(2);
-	if (list.empty()) list = candidates(1);
-	if (list.empty()) list = candidates(0);
+	std::vector<const Look*> list;
+	for (const std::string& name : poolNames) if (const Look* look = FindLook(name)) list.push_back(look);
 	if (list.empty()) return &defaultLook;
-	TimeGlobals* clock = TimeGlobals::Get();
-	const UInt32 day = clock && clock->GameDaysPassed ? (UInt32)clock->GameDaysPassed->data : 0;
-	std::seed_seq seed{ day, weatherId, pickCounter };
-	std::mt19937 rng(seed);
-	return list[rng() % list.size()];
+	if (salt) {
+		std::vector<const Look*> others;
+		for (const Look* look : list) if (look != avoid) others.push_back(look);
+		if (others.empty()) return list[0];
+		std::seed_seq seed{ weatherId, (UInt32)(slot & 0xFFFFFFFFLL), (UInt32)((unsigned long long)slot >> 32), salt };
+		std::mt19937 rng(seed);
+		return others[rng() % others.size()];
+	}
+	return list[BagPick(list.size(), weatherId, slot)];
 }
+
+#ifdef NVR_DEV
+// Dev only (TestRunner "lookseq"): the next 30 slot picks of each pool for the current weather's refID, and how often each look shows over 400 slots.
+std::string VolumetricCloudsEffect::LookSequenceReport() {
+	TimeGlobals* clock = TimeGlobals::Get();
+	const double hours = clock && clock->GameDaysPassed ? (double)clock->GameDaysPassed->data * 24.0 : 0.0;
+	const double slotLength = Settings.LookChangeHours > 0.0f ? (double)Settings.LookChangeHours : 24.0;
+	const long long now = (long long)floor(hours / slotLength);
+	Sky* sky = Tes ? Tes->sky : nullptr;
+	const UInt32 weatherId = sky && sky->firstWeather ? sky->firstWeather->refID : 0;
+	Logger::Log("[LookSeq] slot %lld (every %.1f h), weather %08X; pools use this refID", now, slotLength, weatherId);
+	std::vector<std::pair<std::string, std::vector<std::string>>> pools;
+	{
+		std::vector<std::string> cur; std::string src;
+		PoolFor(sky ? sky->firstWeather : nullptr, cur, src);
+		pools.push_back({ "current weather (" + src + ")", cur });
+	}
+	for (const auto& t : typePools) pools.push_back({ "type pool " + t.first, t.second });
+	for (const auto& p : pools) {
+		std::vector<const Look*> list;
+		for (const std::string& name : p.second) if (const Look* look = FindLook(name)) list.push_back(look);
+		if (list.empty()) { Logger::Log("[LookSeq] %s: empty", p.first.c_str()); continue; }
+		std::string seq;
+		for (int i = 0; i < 30; i++) { seq += list[BagPick(list.size(), weatherId, now + i)]->name; seq += i < 29 ? ", " : ""; }
+		Logger::Log("[LookSeq] %s (%zu looks): next 30 slots: %s", p.first.c_str(), list.size(), seq.c_str());
+		std::vector<int> count(list.size(), 0); int repeats = 0; size_t last = (size_t)-1;
+		for (int i = 0; i < 400; i++) { const size_t k = BagPick(list.size(), weatherId, now + i); count[k]++; if (k == last) repeats++; last = k; }
+		std::string use;
+		for (size_t i = 0; i < list.size(); i++) use += list[i]->name + "=" + std::to_string(count[i]) + (i + 1 < list.size() ? ", " : "");
+		Logger::Log("[LookSeq]   usage over 400 slots: %s; back-to-back repeats %d", use.c_str(), repeats);
+	}
+	return "see the log ([LookSeq])";
+}
+#endif
 
 void VolumetricCloudsEffect::StartFade(const Look* to, float seconds, UInt32 weatherId, const char* reason, bool instant) {
 	const Look* from = fadeT >= 0.0f && lookB ? lookB : lookA;
 	Logger::Log("VolumetricClouds: look A '%s' -> B '%s' (weather %08X, reason %s%s)", from ? from->name.c_str() : "(none)", to->name.c_str(), weatherId, reason,
 		instant ? ", at once" : "");
-	pickHistory.push_back(to->name);
-	if (pickHistory.size() > 8) pickHistory.erase(pickHistory.begin());
 	if (instant || seconds <= 0.0f) {
 		lookA = to; lookB = nullptr; fadeT = -1.0f;
 		resetHistory = true;	// the old pattern's history no longer matches what is drawn
@@ -565,8 +593,10 @@ void VolumetricCloudsEffect::StartFade(const Look* to, float seconds, UInt32 wea
 
 static float LerpF(float a, float b, float t) { return a + (b - a) * t; }
 
-// Once a frame (UpdateConstants): load the library on the first switch-on, pick on weather change / drift / toggle / ForceLook,
-// advance the fade and blend the multipliers (CPU). A pick made while a fade runs waits for it to end (no pops).
+// Once a frame (UpdateConstants): load the library on the first switch-on, show the look the weather + drift slot give, advance the
+// fade and blend the multipliers (CPU). The look is a pure function of the weather and the game's time (see PickLook): a cell load,
+// an interior, fast travel or a save load show the same look at once; it fades only when the weather or the slot really changes.
+// A change that comes while a fade runs waits for it to end (no pops).
 void VolumetricCloudsEffect::UpdateLooks(Sky* sky, float dt) {
 	if (!lookA) lookA = &defaultLook;
 	if (Settings.LooksEnabled && !looksTried) LoadLooks();	// the first switch-on when it started off: one hitch
@@ -575,6 +605,9 @@ void VolumetricCloudsEffect::UpdateLooks(Sky* sky, float dt) {
 	const UInt32 weatherId = weather ? weather->refID : 0;
 	TimeGlobals* clock = TimeGlobals::Get();
 	const double hours = clock && clock->GameDaysPassed ? (double)clock->GameDaysPassed->data * 24.0 : -1.0;
+	// the drift slot: whole LookChangeHours of absolute game time (a whole game day when it is 0)
+	const double slotLength = Settings.LookChangeHours > 0.0f ? (double)Settings.LookChangeHours : 24.0;
+	const long long slot = hours >= 0.0 ? (long long)floor(hours / slotLength) : 0;
 
 	// ForceLook: shown at once, nothing is picked while it is set
 	const Look* forced = wanted && !Settings.ForceLook.empty() ? FindLook(Settings.ForceLook) : nullptr;
@@ -589,12 +622,11 @@ void VolumetricCloudsEffect::UpdateLooks(Sky* sky, float dt) {
 		const Look* showing = fadeT >= 0.0f && lookB ? lookB : lookA;
 		if (showing != forced) StartFade(forced, 0.0f, weatherId, "force", true);
 		pendingPick = false; nextRequested = false;
-		lookWeather = weather; lastWanted = wanted;
+		lookWeather = weather; keyValid = false;
 	}
 	else {
-		if (wasForced) { pendingPick = true; pendingReason = "change"; pendingWeather = weatherId; }
 		if (weather != lookWeather) {
-			lookWeather = weather; pickCounter = 0; lastPickHours = hours;
+			lookWeather = weather;
 			if (weather) {
 				char model[260];
 				PrecipitationModel(weather, model, sizeof(model));
@@ -603,28 +635,42 @@ void VolumetricCloudsEffect::UpdateLooks(Sky* sky, float dt) {
 					weather->GetEditorName() ? weather->GetEditorName() : "", (int)weather->GetWeatherType(), WeatherTypeNames[WeatherIndex(weather)],
 					RainReasonName(reason), (int)weather->lightningFrequency, model);
 			}
-			pendingPick = true; pendingReason = "change"; pendingWeather = weatherId;
 		}
-		else if (wanted != lastWanted) { pendingPick = true; pendingReason = "toggle"; pendingWeather = weatherId; lastPickHours = hours; }
-		else if (wanted && Settings.LookChangeHours > 0.0f && hours >= 0.0 && lastPickHours >= 0.0 && hours - lastPickHours >= Settings.LookChangeHours) {
-			pickCounter++; lastPickHours = hours;
-			pendingPick = true; pendingReason = "drift"; pendingWeather = weatherId;
-		}
-		if (nextRequested) {
+		if (!wanted) {
+			// off: the default look; coming back on shows what the function gives, at once
+			if (keyValid) { keyValid = false; pendingPick = true; pendingReason = "off"; pendingInstant = true; }
 			nextRequested = false;
-			if (wanted) { pickCounter++; pendingPick = true; pendingReason = "next"; pendingWeather = weatherId; lastPickHours = hours; }
 		}
-		lastWanted = wanted;
+		else if (weather && hours >= 0.0) {
+			if (wasForced) keyValid = false;
+			if (!keyValid) {
+				// first frame, a load, an interior and back, the effect back on: the look the function gives, no fade (after a ForceLook ends: a drift fade)
+				keyValid = true; keyWeather = weatherId; keySlot = slot; nextSalt = 0;
+				pendingPick = true; pendingReason = wasForced ? "unforce" : "restore"; pendingInstant = !wasForced;
+			}
+			else if (weatherId != keyWeather) {
+				keyWeather = weatherId; keySlot = slot; nextSalt = 0;
+				pendingPick = true; pendingReason = "change"; pendingInstant = false;
+			}
+			else if (slot != keySlot) {
+				keySlot = slot; nextSalt = 0;
+				pendingPick = true; pendingReason = "drift"; pendingInstant = false;
+			}
+			if (nextRequested) {
+				nextRequested = false;
+				nextSalt++;
+				pendingPick = true; pendingReason = "next"; pendingInstant = false;
+			}
+		}
 		if (pendingPick && fadeT < 0.0f) {
 			pendingPick = false;
-			const Look* pick = wanted ? PickLook(sky, pendingWeather, pendingReason) : &defaultLook;
+			const Look* pick = &defaultLook;
+			if (wanted && keyValid) pick = PickLook(sky, keyWeather, keySlot, nextSalt, lookA);
 			if (pick != lookA) {
-				const bool drift = !strcmp(pendingReason, "drift");
-				// the first pick after the effect starts (a load) shows at once; a weather change fades over the weather ramp's time
-				StartFade(pick, (drift || !wanted || wasForced || strcmp(pendingReason, "change")) ? Settings.LookFadeSeconds : Settings.TransitionSeconds,
-					pendingWeather, pendingReason, !firstPickDone);
+				const bool weatherChange = !strcmp(pendingReason, "change");
+				StartFade(pick, weatherChange ? Settings.TransitionSeconds : Settings.LookFadeSeconds, keyWeather, pendingReason, pendingInstant);
 			}
-			firstPickDone = true;
+			pendingInstant = false;
 		}
 	}
 	// the fade
@@ -774,30 +820,63 @@ void VolumetricCloudsEffect::UpdateConstants() {
 		const double days = clock && clock->GameDaysPassed ? (double)clock->GameDaysPassed->data : -1.0;
 		const double timeScale = clock && clock->TimeScale && clock->TimeScale->data > 0.0f ? (double)clock->TimeScale->data : 30.0;
 		if (days >= 0.0) {
-			const double gameNow = days * 86400.0 / timeScale;
 			const float dayCount = (float)days;
 			const double quantum = (double)(nextafterf(dayCount, FLT_MAX) - dayCount) * 86400.0 / timeScale;
 			const double lead = (std::max)(0.25, 2.0 * quantum);
-			if (lastCloudTime < 0.0 || gameNow < lastCloudTime - 60.0 - lead || gameNow - lastCloudTime > 30.0 * 86400.0) {
-				// from the date: the wind as it stands now, carried over the whole time since the game began
-				const double total = fmod(gameNow, 1.0e7);
+			// A load (the date goes back more than a game minute), the first frame, or a jump of over 30 days: place the
+			// clouds from the date. Otherwise the clock is summed frame by frame with this frame's time scale, so a TimeScale
+			// change (a mod or script setting it mid-game) no longer moves the clouds: before, the whole date was converted
+			// with the current scale and any change of it made the clouds jump or race.
+			const bool place = lastCloudTime < 0.0 || lastDays < 0.0 || days < lastDays - 1.0 / 1440.0 || days - lastDays > 30.0;
+			const char* event = nullptr;
+			// The anchor: the sky position from the absolute date, at the reference time scale (30), so a given date puts the
+			// clouds in the same place whatever TimeScale is set. Used on the first frame, a load, and a cut (a wait / sleep).
+			auto anchor = [&]() {
+				gameClock = days * 86400.0 / timeScale;
+				const double total = fmod(days * 86400.0 / 30.0, 1.0e7);
 				windX = fmod(cos((double)windAngle) * speed * total, 900000.0);
 				windY = fmod(sin((double)windAngle) * speed * total, 900000.0);
 				windZ = fmod(Settings.Evolution * total, 900000.0);
-				lastCloudTime = gameNow;
+				lastCloudTime = gameClock;
+			};
+			if (place) {
+				// from the date: the wind as it stands now, carried over the whole time since the game began
+				gameClock = days * 86400.0 / timeScale;
+				const double total = fmod(days * 86400.0 / 30.0, 1.0e7);
+				windX = fmod(cos((double)windAngle) * speed * total, 900000.0);
+				windY = fmod(sin((double)windAngle) * speed * total, 900000.0);
+				windZ = fmod(Settings.Evolution * total, 900000.0);
+				lastCloudTime = gameClock;
 				advance = 0.0f;
-			}
-			else if (gameNow - lastCloudTime > (std::max)(2.0, 4.0 * quantum) + dt) {
-				advance = (float)(gameNow - lastCloudTime);	// a wait, sleep or travel: move on with it
-				lastCloudTime = gameNow;
+				event = "placed from the date";
 			}
 			else {
-				double next = lastCloudTime + dt;
-				if (next > gameNow + lead) next = (std::max)(lastCloudTime, gameNow + lead);	// paused: hold
-				else if (next < gameNow - lead) next += (gameNow - lead - next) * (std::min)(1.0, 2.0 * dt);	// behind: catch up gently
-				advance = (float)(next - lastCloudTime);
-				lastCloudTime = next;
+				gameClock += (std::max)(0.0, days - lastDays) * 86400.0 / timeScale;	// a small step back (a script) holds the clouds
+				const double gap = gameClock - lastCloudTime;
+				// more than about three game minutes ahead in one go (a wait, sleep, or a script moving the hour): a cut, not a
+				// slide. The clouds move on at once and the history starts over, so they don't smear or race across the sky.
+				if (gap > (std::max)((std::max)(2.0, 4.0 * quantum), 180.0 / timeScale) + dt) {
+					anchor();	// re-anchored from the date (the same place a load of this moment gives)
+					advance = 0.0f;
+					cameraJumped = true;	// (the render reads this: no reprojection over the cut)
+					event = "cut ahead";
+				}
+				else {
+					double next = lastCloudTime + dt;
+					if (next > gameClock + lead) next = (std::max)(lastCloudTime, gameClock + lead);	// paused: hold
+					else if (next < gameClock - lead)	// behind: catch up gently, at most twice the normal speed
+						next += (std::min)((gameClock - lead - next) * (std::min)(1.0, 2.0 * dt), (double)dt);
+					advance = (float)(next - lastCloudTime);
+					lastCloudTime = next;
+				}
 			}
+#ifdef NVR_DEV
+			if (event || advance > 2.0f || (lastTimeScale > 0.0f && (float)timeScale != lastTimeScale))
+				Logger::Log("[CloudClock] %s: days %.6f (last %.6f) timeScale %.2f (last %.2f) advance %.2f s dt %.3f", event ? event : "step",
+					days, lastDays, timeScale, lastTimeScale, advance, dt);
+#endif
+			lastDays = days;
+			lastTimeScale = (float)timeScale;
 		}
 	}
 	// wrapped at 900 km, a whole number of tiles of every noise texture, so the wrap never shows (doubles: no uneven steps)
@@ -826,7 +905,7 @@ void VolumetricCloudsEffect::UpdateConstants() {
 	Constants.Look = D3DXVECTOR4(Settings.EdgeSharpness, std::clamp(Settings.ShapeSmoothing + lookNow.ShapeSmoothing, 0.0f, 3.0f), Settings.Turbulence * lookNow.Turbulence,
 		std::clamp(Settings.DetailSmoothness + lookNow.DetailMix, 0.0f, 1.0f));
 	// x: storm darkness 0..1, the look's Darkness above 0.4 (a heavy rain deck: the shader takes the light under thick cloud down much further than rain alone does)
-	Constants.Detail = D3DXVECTOR4(std::clamp((lookNow.Darkness - 0.4f) / 0.5f, 0.0f, 1.0f), Settings.GlowCap, 0.0f, std::clamp(Settings.CumulusShape + lookNow.CumulusShape, 0.0f, 1.0f));
+	Constants.Detail = D3DXVECTOR4(std::clamp((lookNow.Darkness - 0.4f) / 0.5f, 0.0f, 1.0f), Settings.GlowCap, rain * Settings.RainOverhead, std::clamp(Settings.CumulusShape + lookNow.CumulusShape, 0.0f, 1.0f));
 	// WeatherTint: the weather's cloud colour with its brightness taken out (the clouds keep the light they get from the
 	// sun and sky; only the colour moves), its strongest channel held to twice the brightness.
 	Constants.Tint = D3DXVECTOR4(1.0f, 1.0f, 1.0f, 0.0f);
@@ -864,6 +943,26 @@ void VolumetricCloudsEffect::UpdateConstants() {
 	// Cloud shadows: strength fainter at night and gone with a low sun (the map's light is held to 0.25 high, about 14 degrees)
 	Constants.Shadow = D3DXVECTOR4(0.0f, Settings.ShadowRange, (float)shadowMapSize, (float)Settings.ReflectionDebug);
 	if (Enabled && Effect && Settings.Shadows > 0.0f && drawn && ShouldRender()) Constants.Shadow.x = ShadowStrength();
+	if (Settings.ReflectionDebug >= 3 && Enabled && Effect && drawn && ShouldRender()) Constants.Shadow.x = (std::max)(Constants.Shadow.x, 1.0f);	// debug views: map drawn
+#ifdef NVR_DEV
+	// cloud shadow diagnostics: once a second for the first 30 lines, then every 30 s
+	if (diagLogTime < 0.0 || now - diagLogTime >= (diagLines < 30 ? 1.0 : 30.0)) {
+		diagLogTime = now; diagLines++;
+		const D3DXVECTOR4& sun = TheShaderManager->ShaderConst.SunDir;
+		const D3DXVECTOR4& cam = TheRenderManager->CameraPosition;
+		Logger::Log("[CloudShadow] x %.3f range %.0f size %.0f debug %.0f | Shadows %.2f enabled %d effect %d drawn %d should %d exterior %d | map draws %u | base %.0f thick %.0f coverage %.2f | sun %.2f %.2f %.2f amount %.2f | cam m %.0f %.0f %.0f | wind %.0f %.0f",
+			Constants.Shadow.x, Constants.Shadow.y, Constants.Shadow.z, Constants.Shadow.w, Settings.Shadows, Enabled ? 1 : 0, Effect ? 1 : 0, drawn ? 1 : 0, ShouldRender() ? 1 : 0,
+			TheShaderManager->GameState.isExterior ? 1 : 0, diagShadowRenders, Constants.Shape.x, Constants.Shape.y, Constants.Shape.z,
+			sun.x, sun.y, sun.z, TheShaderManager->ShaderConst.SunAmount.x, cam.x / 70.0f, cam.y / 70.0f, cam.z / 70.0f, Constants.Wind.x, Constants.Wind.y);
+		diagShadowRenders = 0;
+		ShadowsExteriorEffect* shadows = TheShaderManager->Effects.ShadowsExteriors;
+		EffectRecord* sunFx = TheShaderManager->Effects.SunShadows;
+		Logger::Log("[CloudShadow] SunShadows enabled %d effect %d should %d time %.3f | ShadowsExteriors enabled %d should %d fade %.2f %.2f %.2f darkness %.2f",
+			sunFx && sunFx->Enabled ? 1 : 0, sunFx && sunFx->Effect ? 1 : 0, sunFx && sunFx->ShouldRender() ? 1 : 0, sunFx ? sunFx->renderTime : -1.0f,
+			shadows && shadows->Enabled ? 1 : 0, shadows && shadows->ShouldRender() ? 1 : 0, shadows ? shadows->Constants.ShadowFade.x : -1.0f,
+			shadows ? shadows->Constants.ShadowFade.y : -1.0f, shadows ? shadows->Constants.ShadowFade.z : -1.0f, shadows ? shadows->Constants.Data.y : -1.0f);
+	}
+#endif
 	HideGameClouds = (Enabled && Effect && Settings.HideGameClouds && drawn && ShouldRender()) ? 1.0f : 0.0f;
 }
 
@@ -882,6 +981,52 @@ void VolumetricCloudsEffect::RenderShadowMap(IDirect3DDevice9* Device) {
 	GpuScope gpu(Device, "Clouds.ShadowMap");
 	TheShaderManager->RenderEffectToRT(Textures.ShadowSurface, this, false, 5);
 	shadowMapFrame = frame;
+#ifdef NVR_DEV
+	// read the map back every 10 s (a GPU stall: dev builds only) and log what it holds
+	diagShadowRenders++;
+	const double now = TheFrameRateManager->Time;
+	if (diagReadTime < 0.0 || now - diagReadTime >= 10.0) {
+		diagReadTime = now;
+		if (!diagReadback) Device->CreateOffscreenPlainSurface(shadowMapSize, shadowMapSize, D3DFMT_R16F, D3DPOOL_SYSTEMMEM, &diagReadback, nullptr);
+		D3DLOCKED_RECT rect;
+		HRESULT copy = diagReadback ? Device->GetRenderTargetData(Textures.ShadowSurface, diagReadback) : E_FAIL;
+		if (SUCCEEDED(copy) && SUCCEEDED(diagReadback->LockRect(&rect, nullptr, D3DLOCK_READONLY))) {
+			float lo = 1e30f, hi = -1e30f; double sum = 0.0; UINT dark = 0;
+			std::vector<float> row(shadowMapSize);
+			for (UINT y = 0; y < shadowMapSize; y++) {
+				D3DXFloat16To32Array(row.data(), (const D3DXFLOAT16*)((const BYTE*)rect.pBits + y * rect.Pitch), shadowMapSize);
+				for (float v : row) { lo = (std::min)(lo, v); hi = (std::max)(hi, v); sum += v; if (v < 0.9f) dark++; }
+			}
+			diagReadback->UnlockRect();
+			Logger::Log("[CloudShadow] map %ux%u: min %.3f mean %.3f max %.3f, %.1f%% of texels below 0.9", shadowMapSize, shadowMapSize, lo, sum / ((double)shadowMapSize * shadowMapSize), hi,
+				100.0 * dark / ((double)shadowMapSize * shadowMapSize));
+		}
+		else Logger::Log("[CloudShadow] map readback failed (%08X)", (UINT)copy);
+		// the point shadow buffer as PointShadows left it (SunShadows has not run yet): g = point light sum, added to the sun
+		// shadow by the composites (Shadow.r += Shadow.g)
+		IDirect3DSurface9* points = TheShaderManager->Effects.ShadowsExteriors->Textures.ShadowPassSurface;
+		D3DSURFACE_DESC desc;
+		if (points && SUCCEEDED(points->GetDesc(&desc)) && desc.Format == D3DFMT_G16R16) {
+			if (!diagPointReadback) Device->CreateOffscreenPlainSurface(desc.Width, desc.Height, D3DFMT_G16R16, D3DPOOL_SYSTEMMEM, &diagPointReadback, nullptr);
+			HRESULT pcopy = diagPointReadback ? Device->GetRenderTargetData(points, diagPointReadback) : E_FAIL;
+			if (SUCCEEDED(pcopy) && SUCCEEDED(diagPointReadback->LockRect(&rect, nullptr, D3DLOCK_READONLY))) {
+				double sumR = 0.0, sumG = 0.0; UINT n = 0, highG = 0; float maxG = 0.0f;
+				for (UINT y = 0; y < desc.Height; y += 4) {
+					const DWORD* row = (const DWORD*)((const BYTE*)rect.pBits + y * rect.Pitch);
+					for (UINT x = 0; x < desc.Width; x += 4) {
+						const float r = (row[x] & 0xFFFF) / 65535.0f, g = (row[x] >> 16) / 65535.0f;
+						sumR += r; sumG += g; n++; maxG = (std::max)(maxG, g); if (g > 0.5f) highG++;
+					}
+				}
+				diagPointReadback->UnlockRect();
+				Logger::Log("[CloudShadow] point buffer %ux%u: mean r %.3f mean g %.3f max g %.3f, %.1f%% of pixels g > 0.5", desc.Width, desc.Height,
+					sumR / n, sumG / n, maxG, 100.0 * highG / n);
+			}
+			else Logger::Log("[CloudShadow] point buffer readback failed (%08X)", (UINT)pcopy);
+		}
+		else Logger::Log("[CloudShadow] point buffer: format %u, not read", points && SUCCEEDED(points->GetDesc(&desc)) ? (UINT)desc.Format : 0u);
+	}
+#endif
 }
 
 bool VolumetricCloudsSkyTexConflict() { return VolumetricCloudsEffect::SkyTexState == 2; }
@@ -918,6 +1063,8 @@ void VolumetricCloudsEffect::RestoreGameClouds() {
 
 float VolumetricCloudsEffect::HideForCurrentDraw(const void* Shader) {
 	if (!Enabled || !Effect || HideGameClouds <= 0.0f || !Shader) return 0.0f;
+	// [Main.Main.Scope] Clouds: these clouds are a post effect of the main view and never reach a scope's picture
+	if (ScopeCamera::InScene && ScopeCamera::Clouds) return 0.0f;
 	// in the water reflection: only while these clouds are drawn into it (the reflection target is smaller than the screen)
 	const bool reflection = InReflections > 0;
 	if (reflection && !ReflectionWanted()) return 0.0f;
@@ -1045,6 +1192,7 @@ bool VolumetricCloudsEffect::ReflectionWanted() const {
 
 // At the first shader bind in the reflection pass: its target, depth buffer and camera (later targets in the pass are other work).
 void VolumetricCloudsEffect::CaptureReflection(IDirect3DDevice9* Device) {
+	if (reflectResolve) { reflectResolve->Release(); reflectResolve = nullptr; }	// no water was drawn since the last reflection
 	if (reflectNoted || !ReflectionWanted()) return;
 	reflectNoted = true;
 	if (FAILED(Device->GetRenderTarget(0, &reflectTarget))) { reflectTarget = nullptr; return; }
@@ -1080,7 +1228,7 @@ void VolumetricCloudsEffect::DrawIntoReflection(IDirect3DDevice9* Device) {
 			Constants.ReflectData = D3DXVECTOR4(std::clamp(Settings.WaterReflections, 0.0f, 1.0f), (float)desc.Width, (float)desc.Height, reversed ? 0.0f : 1.0f);
 			if (!reflectLogged) {
 				reflectLogged = true;
-				Logger::Log("VolumetricClouds: drawing the clouds into the water reflection (%ux%u, format %u, multisample %u, %s depth). If ReflectionDebug 1 shows no red/blue in the water, the game resolves the reflection inside its pass (needs the StretchRect hook).",
+				Logger::Log("VolumetricClouds: drawing the clouds into the water reflection (%ux%u, format %u, multisample %u, %s depth). If ReflectionDebug 1 shows no red/blue in the water, check the copied-the-multisampled-reflection line and WaterReflectionCopy.",
 					desc.Width, desc.Height, (unsigned)desc.Format, (unsigned)desc.MultiSampleType, reversed ? "reversed" : "normal");
 			}
 			reflectState->Capture();
@@ -1120,6 +1268,10 @@ void VolumetricCloudsEffect::DrawIntoReflection(IDirect3DDevice9* Device) {
 			if (oldTarget) oldTarget->Release();
 			if (oldDepth) oldDepth->Release();
 			reflectState->Apply();
+			if (Settings.WaterReflectionCopy && desc.MultiSampleType != D3DMULTISAMPLE_NONE && !reflectResolve) {
+				reflectResolve = target;
+				reflectResolve->AddRef();
+			}
 			// SetCT wrote our textures and sampler states through the game's render-state cache, and the state block has just put the
 			// device back behind its back: the cache still holds ours. A later draw that wants exactly our value would be skipped and
 			// keep the device's restored one (a terrain layer drawn clamped, its edge texels smeared into stripes). Tell the cache what
@@ -1141,6 +1293,29 @@ void VolumetricCloudsEffect::DrawIntoReflection(IDirect3DDevice9* Device) {
 	}
 	target->Release();
 	if (depth) depth->Release();
+}
+
+// The reflection texture the water samples is not one NVR knows: it is whatever sits in s0 when the water draws. Only a
+// render target texture of the reflection's own size and format is written, anything else is left alone.
+void VolumetricCloudsEffect::CopyReflectionToWater(IDirect3DDevice9* Device) {
+	if (!reflectResolve) return;
+	IDirect3DBaseTexture9* base = nullptr;
+	if (FAILED(Device->GetTexture(0, &base)) || !base) return;
+	IDirect3DSurface9* level = nullptr;
+	D3DSURFACE_DESC from, to;
+	if (base->GetType() == D3DRTYPE_TEXTURE && SUCCEEDED(((IDirect3DTexture9*)base)->GetSurfaceLevel(0, &level)) &&
+		SUCCEEDED(level->GetDesc(&to)) && SUCCEEDED(reflectResolve->GetDesc(&from)) && (to.Usage & D3DUSAGE_RENDERTARGET) &&
+		to.Width == from.Width && to.Height == from.Height && to.Format == from.Format && to.MultiSampleType == D3DMULTISAMPLE_NONE) {
+		GpuScope gpu(Device, "Clouds.ReflectionCopy");
+		const HRESULT result = Device->StretchRect(reflectResolve, nullptr, level, nullptr, D3DTEXF_NONE);
+		if (!reflectCopyLogged) {
+			reflectCopyLogged = true;
+			Logger::Log("VolumetricClouds: copied the multisampled reflection into the water's texture (%ux%u, format %u): 0x%08X", to.Width, to.Height, (unsigned)to.Format, (unsigned)result);
+		}
+		reflectResolve->Release(); reflectResolve = nullptr;
+	}
+	if (level) level->Release();
+	base->Release();
 }
 
 // ---- Lightning: the glow, the strike points, the Storminess key (cloud phase 5, LIGHTNING_PLAN.md) ----

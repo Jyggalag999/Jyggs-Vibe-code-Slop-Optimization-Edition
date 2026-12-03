@@ -40,9 +40,9 @@ float4 TESR_CloudsBlocks;      // xy: one march texel (a 2 x 2 block) in UV, zw:
 float4 TESR_CloudsLook;        // x: edge sharpness (1 = soft .. 8 = hard), y: shape noise mip bias (0 = full detail),
                                // z: turbulence (distortion of the noise lookups), w: share of smooth noise in the detail
 float4x4 TESR_CloudsPrevViewProj; // last frame's view-projection, for the history
-float4 TESR_CloudsDetail;      // x: storm darkness 0..1 (a heavy rain deck), y: lightning glow soft cap, w: cumulus shaping 0..1 (0 = the older slab profile)
+float4 TESR_CloudsDetail;      // x: storm darkness 0..1 (a heavy rain deck), y: lightning glow soft cap, z: rain overhead 0..1 (rain x RainOverhead), w: cumulus shaping 0..1 (0 = the older slab profile)
 float4 TESR_CloudsMotion;      // xy: the cloud pattern's move this frame (m), z: layer probe mip, w: sharpness 0..3
-float4 TESR_CloudsShadow;      // x: shadow strength now (0 = off), y: map range (m across), z: map size (texels), w: ReflectionDebug 0-2
+float4 TESR_CloudsShadow;      // x: shadow strength now (0 = off), y: map range (m across), z: map size (texels), w: ReflectionDebug 0-4 (3-4: cloud shadow views, SunShadows)
 float4x4 TESR_CloudsReflectInvVP;    // the water reflection camera's clip space -> world direction (no translation)
 float4x4 TESR_CloudsHistoryViewProj; // the view-projection the cloud history was drawn with
 float4 TESR_CloudsReflectData;       // x: strength in the reflection, yz: its size (texels), w: the depth of the far plane
@@ -129,6 +129,11 @@ float CloudDensity(float3 p, float h, float lod, bool cheap) {
 	// (the test uses the map's own alpha, 1 in every map: a branch on a pure constant takes a boolean register, and ps_3_0 has too few for the unrolled marches)
 	float blend = TESR_CloudsBlend.x * weather.a;
 	[branch] if (blend > 0.0) weather = lerp(weather, tex2Dlod(TESR_CloudWeatherB, float4(p.xy / WeatherTile, 0.0, 0.0)), TESR_CloudsBlend.x);
+	// Rain overhead: while it rains (or snows) the weather map is filled in around the player (full inside 2.5 km, fading out by 6 km),
+	// so the rain always falls from cloud and the sky right above is never a gap. p carries the wind offset: so does the player's spot.
+	// No branch (too few boolean registers in the unrolled marches): 0 when it does not rain.
+	float2 fromPlayer = p.xy - (TESR_CameraPosition.xy * MetresPerUnit + TESR_CloudsWind.xy);
+	weather.r = max(weather.r, TESR_CloudsDetail.z * (1.0 - smoothstep(2500.0, 6000.0, length(fromPlayer))));
 	float local = saturate(Remap(weather.r, 1.0 - Coverage, 1.0, 0.0, 1.0));
 	float type = saturate(weather.g + TESR_CloudsWind.w);
 	if (local <= 0.0) return 0.0;
@@ -464,7 +469,7 @@ float4 ReflectionPS(VSOUT IN, float2 vpos : VPOS) : COLOR0 {
 	float3 dir = normalize(far.xyz / far.w);
 	float4 clouds = float4(0.0, 0.0, 0.0, 1.0);
 	// ReflectionDebug: red where the reflection looks up (sky), blue where down, full cover
-	[branch] if (TESR_CloudsShadow.w > 0.0) return dir.z > 0.0 ? float4(1.0, 0.0, 0.0, 0.0) : float4(0.0, 0.0, 1.0, 0.0);
+	[branch] if (TESR_CloudsShadow.w > 0.0 && TESR_CloudsShadow.w < 2.5) return dir.z > 0.0 ? float4(1.0, 0.0, 0.0, 0.0) : float4(0.0, 0.0, 1.0, 0.0);
 	float4 clip = mul(float4(dir, 0.0), TESR_CloudsHistoryViewProj);
 	float2 at = clip.xy / max(clip.w, 1e-4) * float2(0.5, -0.5) + 0.5;
 	float2 edge = min(at, 1.0 - at);

@@ -1,5 +1,5 @@
 """
-LUT tool for NVR Unofficial Jyggs Vibecoded Slop (Shaders.Lut).
+LUT tool for NVGX (Shaders.Lut).
 
 Strip layout (same as ReShade / Unreal LUT strips): N tiles of N x N side by side, image size N*N x N.
 Inside tile b: x = red (0..N-1, left to right), y = green (0..N-1, top to bottom), tile index = blue.

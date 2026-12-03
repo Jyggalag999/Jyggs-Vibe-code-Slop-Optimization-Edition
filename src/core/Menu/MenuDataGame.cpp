@@ -4,6 +4,7 @@
 #include "../Occlusion/Occlusion.h"
 #include "../Locations/LocationApply.h"
 #include "../GameMenuManager.h"
+#include "../SkyColors.h"
 #include <algorithm>
 
 // The game headers define min/max macros.
@@ -166,6 +167,8 @@ namespace {
 			TESWeather* weather = (TESWeather*)DataHandler->GetFormByName(name.c_str(), TESForm::FormType::kFormType_Weather);
 			if (weather && Tes && Tes->sky) Tes->sky->ForceWeather(weather);
 		}
+		bool ForceRain(bool on, std::string& message) override { return CommandManager::ForceRain(on, message); }
+		bool ForceSnow(bool on, std::string& message) override { return CommandManager::ForceSnow(on, message); }
 		std::string CurrentWeather() override {
 			const char* id = (Tes && Tes->sky && Tes->sky->firstWeather) ? ((TESForm*)Tes->sky->firstWeather)->GetEditorName() : nullptr;
 			return id ? id : "";
@@ -173,6 +176,7 @@ namespace {
 		bool SaveWeatherPreset(const std::string& weather, const std::string& slot, bool worldspace, std::string& message) override { return TheLocationManager->SaveWeatherPreset(weather, slot, worldspace, message); }
 		std::string WeatherPresetPath(const std::string& weather, const std::string& slot, bool worldspace) override { return TheLocationManager->WeatherPresetPath(weather, slot, worldspace); }
 		std::string WeatherFileName(const std::string& weather, const std::string& slot, bool worldspace) override { return TheLocationManager->WeatherFileName(weather, slot, worldspace); }
+		bool SaveLocationSlotPreset(const std::string& slot, std::string& message) override { return TheLocationManager->SaveLocationSlotPreset(slot, message); }
 		void SetSlotPreview(const std::string& slot) override { TheLocationManager->SetSlotPreview(slot); }
 		bool TimeSlotsEnabled() override { return TheSettingManager->SettingsMain.WeatherPresets.TimeSlots; }
 		std::vector<std::string> LutFiles() override {
@@ -202,6 +206,9 @@ namespace {
 			out.loaded = s.loaded; out.enabled = s.enabled; out.a = s.a; out.b = s.b; out.forced = s.forced; out.t = s.t; out.names = s.names;
 		}
 		void CloudLooksNext() override { if (TheShaderManager->Effects.VolumetricClouds) TheShaderManager->Effects.VolumetricClouds->RequestNextLook(); }
+		bool SkyColorsActive() override { return SkyColors::Active(); }
+		bool SkyColorsCopyWeather(std::string& message) override { return SkyColors::CopyFromWeather(message); }
+		bool SkyColorsCopyCurrent(int time, std::string& message) override { return SkyColors::CopyCurrent(time, message); }
 		void SetForceLook(const std::string& name) override {
 			if (name.size() >= 160) return;
 			TheSettingManager->Config.MenuWritten.insert("Shaders.VolumetricClouds.Main|ForceLook");

@@ -31,6 +31,7 @@ public:
 		bool	InCloud = true;				// strikes (also forced ones) only where the look's coverage has cloud; the bolt's top is inside the layer
 		float	NightFlashCap = 0.55f;		// share of the strike's light and sky flash left in the dark (eye adaptation boosts the night picture)
 		float	HaloPx = 28.0f;				// the bolt's halo width in screen pixels (any distance)
+		float	Thickness = 1.0f;			// multiplies the bolt's core and glow widths (world and pixel minimums, photo bolts too); 1 = the stock look
 		float	HaloGain = 10.0f;			// the halo's strength
 		float	ForceStorm = 0.0f;			// testing: seconds between strikes straight ahead, with the storm look forced (0 = off)
 		std::string	StormLook;				// the cloud look ForceStorm shows (default overcast_low)

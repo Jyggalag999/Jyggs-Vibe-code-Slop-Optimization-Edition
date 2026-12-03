@@ -25,6 +25,9 @@ float4 TESR_WaterShorelineParams : register(c23);
 float4 TESR_SunColor : register(c24);
 float4 TESR_CameraPosition : register(c25);
 float4 TESR_DebugVar : register(c26);
+float4 TESR_WaterIce : register(c27);
+float4 TESR_SunAmbient : register(c28);
+float4 TESR_SunAmount : register(c29);
 
 sampler2D ReflectionMap : register(s0);
 sampler2D RefractionMap : register(s1);
@@ -37,6 +40,7 @@ sampler2D TESR_RippleSampler : register(s6) < string ResourceName = "Precipitati
 
 #include "Includes/Helpers.hlsl"
 #include "Includes/Water.hlsl"
+#include "Includes/WaterIce.hlsl"
 
 
 float4 getFresnelBelowWater(float3 surfaceNormal, float3 eyeDirection, float4 reflectionColor, float4 color){
@@ -67,8 +71,17 @@ PS_OUTPUT main(PS_INPUT IN) {
     float sunLuma = luma(linSunColor.rgb);
     float exteriorRefractionModifier = TESR_WaterSettings.w;	// reduce refraction because of the way interior depth is encoded
 
+    IceSurface ice = (IceSurface)0;
+    float2 iceWorld = IN.LTEXCOORD_0.xy + TESR_CameraPosition.xy;
+    float2 iceDx = ddx(iceWorld);
+    float2 iceDy = ddy(iceWorld);
+    float iceDepth = 1;
+    if (TESR_WaterIce.x > 0) ice = getIceSurface(iceWorld, iceDx, iceDy, iceDepth, distance);
+
     float3 surfaceNormal = getWaveTexture(IN, distance, TESR_WaveParams).xyz;
-    surfaceNormal = getRipples(IN, TESR_RippleSampler, surfaceNormal, distance, TESR_WetWorldData.x) * -1;
+    surfaceNormal = getRipples(IN, TESR_RippleSampler, surfaceNormal, distance, TESR_WetWorldData.x);
+    if (ice.amount > 0) surfaceNormal = getIceNormal(surfaceNormal, ice);
+    surfaceNormal *= -1;
 
     float4 refractionPos = getReflectionSamplePosition(IN, surfaceNormal, exteriorRefractionModifier);
     refractionPos.y = refractionPos.w - refractionPos.y;
@@ -80,6 +93,10 @@ PS_OUTPUT main(PS_INPUT IN) {
     float4 color = sky;
     color = getFresnelBelowWater(surfaceNormal, eyeDirection, linShallowColor * sunLuma, color);
     color +=  2 * pow(dot(surfaceNormal, eyeDirection), 2) * (refractions); // highlight
+    if (ice.amount > 0) {
+        float3 under = float3(0.30, 0.45, 0.58) * (1 + ice.grain * 0.3 + ice.crack * 0.6) * (1 - ice.dust * 0.5);   // light through the ice
+        color.rgb = lerp(color.rgb, under * getIceLight(linSunColor.rgb, smoothstep(0, 0.5, TESR_SunAmount.x)), ice.amount * 0.9);
+    }
 
     color = delinearize(color); //delinearise
     

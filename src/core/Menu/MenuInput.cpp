@@ -22,6 +22,35 @@ namespace {
 
 	CallDetour			gUpdateValuesDetour;
 
+	// View of xNVSE's DIHookControl singleton (NVSEDataInterface::GetSingleton(kNVSEData_DIHookControl)). Script mods
+	// (IsKeyPressed, JIP/JG key events: hotkey mods like QuickSelect) read these per-key states, not the game's copy
+	// that ClearGameInput clears. Layout = xNVSE Hooks_DirectInput8Create.h; JIP LN static_asserts the same layout
+	// (0x74C) and itr-nvse's ConsoleInputSuppression clears it the same way while the console is open.
+	struct DIKeyInfo {
+		bool	rawState;
+		bool	gameState;
+		bool	insertedState;
+		bool	hold;
+		bool	tap;
+		bool	userDisable;
+		bool	scriptDisable;
+	};
+	constexpr UInt32	kDIMaxMacros = 256 + 8 + 2;	// keys, 8 mouse buttons, wheel up/down
+	struct DIHookControlView {
+		void*		vtbl;
+		DIKeyInfo	keys[kDIMaxMacros];
+	};
+	static_assert(sizeof(DIKeyInfo) == 7, "xNVSE KeyInfo layout");
+	static_assert(sizeof(DIHookControlView) == 0x74C, "xNVSE DIHookControl layout");
+
+	struct NVSEDataInterfaceView {
+		UInt32	version;
+		void*	(*GetSingleton)(UInt32 singletonID);
+	};
+	constexpr UInt32	kNVSEData_DIHookControl = 1;
+
+	DIHookControlView*	gDIHook = nullptr;
+
 	WNDPROC				gPrevProc = nullptr;
 	HWND				gHwnd = nullptr;
 	bool				gProcIsUnicode = false;
@@ -169,6 +198,19 @@ namespace {
 			memset(joy[i].rgbButtons, 0, sizeof(joy[i].rgbButtons));
 			for (int p = 0; p < 4; p++) joy[i].rgdwPOV[p] = 0xFFFFFFFF;
 		}
+
+		// xNVSE's key states, so script hotkeys (weapon quick-select, Pip-Boy, activate mods) do not fire either. Only
+		// the per-frame states are cleared; script holds/taps and DisableKey flags are left alone. The menu's own keys
+		// (menu, locations, see-through, save) stay visible, as the game never sees them anyway.
+		if (gDIHook) {
+			const UInt8 keep[4] = { TheSettingManager->SettingsMain.Menu.KeyEnable, TheSettingManager->SettingsMain.Menu.KeyLocations,
+									TheSettingManager->SettingsMain.Menu.KeySeeThrough, TheSettingManager->SettingsMain.Menu.KeySave };
+			for (UInt32 k = 1; k < kDIMaxMacros; k++) {
+				if (k < 256 && (k == keep[0] || k == keep[1] || k == keep[2] || k == keep[3])) continue;
+				DIKeyInfo& info = gDIHook->keys[k];
+				info.rawState = info.gameState = info.insertedState = false;
+			}
+		}
 	}
 
 	void __fastcall UpdateValuesHook(void* apControls, void*) {
@@ -184,16 +226,23 @@ namespace {
 		GameMenuManager* menu = TheGameMenuManager;
 		InputControl* input = (InputControl*)apControls;
 		if (!menu || !input) return;
+		const bool wasOpen = menu->Enabled;
+
+		// The menu reads xNVSE's raw (physical) key state when it can: the game's copy is filtered by xNVSE, and a key a
+		// script mod has disabled (DisableKey, e.g. hotkey mods taking over 1-9) is always up there.
+		UInt8 keys[256];
+		if (gDIHook) for (int d = 0; d < 256; d++) keys[d] = gDIHook->keys[d].rawState ? 0x80 : 0x00;
+		else memcpy(keys, input->CurrentKeyState, sizeof(keys));
 
 		// Key capture for the Keybinds page: the first new key press is taken before the hotkeys below see it.
 		if (gCapture && menu->Enabled) {
 			if (gCaptureFresh) {
-				memcpy(gCapPrev, input->CurrentKeyState, sizeof(gCapPrev));
+				memcpy(gCapPrev, keys, sizeof(gCapPrev));
 				gCaptureFresh = false;
 			}
 			else {
 				for (int d = 1; d < 256; d++) {
-					if ((input->CurrentKeyState[d] & 0x80) && !(gCapPrev[d] & 0x80)) {
+					if ((keys[d] & 0x80) && !(gCapPrev[d] & 0x80)) {
 						gCapturedDik = d;
 						gCapture = false;
 						gCapturePending = true;
@@ -201,12 +250,12 @@ namespace {
 						break;
 					}
 				}
-				memcpy(gCapPrev, input->CurrentKeyState, sizeof(gCapPrev));
+				memcpy(gCapPrev, keys, sizeof(gCapPrev));
 			}
 		}
 		if (gHotkeyHold && !gCapture && !gCapturePending) {
 			bool any = false;
-			for (int d = 1; d < 256; d++) if (input->CurrentKeyState[d] & 0x80) any = true;
+			for (int d = 1; d < 256; d++) if (keys[d] & 0x80) any = true;
 			if (!any) gHotkeyHold = false;
 		}
 		const bool suppressHotkeys = gCapture || gCapturePending || gHotkeyHold;
@@ -218,11 +267,11 @@ namespace {
 		static bool sSaveKeyDown = false;
 		static bool sLocationsKeyDown = false;
 		const UInt8 key = TheSettingManager->SettingsMain.Menu.KeyEnable;
-		const bool menuKeyDown = key && input->CurrentKeyState[key];
+		const bool menuKeyDown = key && keys[key];
 		const bool menuKeyPressed = menuKeyDown && !sMenuKeyDown && !suppressHotkeys;
 		sMenuKeyDown = menuKeyDown;
 		const UInt8 locKey = TheSettingManager->SettingsMain.Menu.KeyLocations;
-		const bool locKeyDown = locKey && input->CurrentKeyState[locKey];
+		const bool locKeyDown = locKey && keys[locKey];
 		const bool locKeyPressed = locKeyDown && !sLocationsKeyDown && !suppressHotkeys;
 		sLocationsKeyDown = locKeyDown;
 		// Closed: a key opens its window. Open: the same key closes it, the other key switches window.
@@ -245,14 +294,14 @@ namespace {
 		// The see-through key works while the menu is open (game input is cleared then, so it never reaches the game).
 		static bool sSeeKeyDown = false;
 		const UInt8 seeKey = TheSettingManager->SettingsMain.Menu.KeySeeThrough;
-		const bool seeKeyDown = seeKey && input->CurrentKeyState[seeKey];
+		const bool seeKeyDown = seeKey && keys[seeKey];
 		const bool seeKeyPressed = seeKeyDown && !sSeeKeyDown && !suppressHotkeys;
 		sSeeKeyDown = seeKeyDown;
 		if (menu->Enabled && seeKeyPressed && !MenuTextActive()) MenuBackend::ToggleSeeThrough();
 
 		// The save key works while the menu is open.
 		const UInt8 saveKey = TheSettingManager->SettingsMain.Menu.KeySave;
-		const bool saveKeyDown = saveKey && input->CurrentKeyState[saveKey];
+		const bool saveKeyDown = saveKey && keys[saveKey];
 		const bool saveKeyPressed = saveKeyDown && !sSaveKeyDown && !suppressHotkeys;
 		sSaveKeyDown = saveKeyDown;
 		if (menu->Enabled && saveKeyPressed && !MenuTextActive() && TheSettingManager->hasUnsavedChanges)
@@ -264,11 +313,12 @@ namespace {
 			gPendingDX += mouse.lX;
 			gPendingDY += mouse.lY;
 			gPendingWheel += mouse.lZ;
-			for (int b = 0; b < 3; b++) gMouseButtons[b] = (mouse.rgbButtons[b] & 0x80) != 0;
-			memcpy(gKeys, input->CurrentKeyState, sizeof(gKeys));
-				gKeysValid = true;
-				ClearGameInput(input, apControls);
+			for (int b = 0; b < 3; b++) gMouseButtons[b] = gDIHook ? gDIHook->keys[256 + b].rawState : (mouse.rgbButtons[b] & 0x80) != 0;
+			memcpy(gKeys, keys, sizeof(gKeys));
+			gKeysValid = true;
 		}
+		// Also on the frame the menu closes, so the closing key press is not handed to the game or to scripts.
+		if (menu->Enabled || wasOpen) ClearGameInput(input, apControls);
 	}
 
 	bool IsMouseMessage(UINT msg) {
@@ -314,6 +364,13 @@ namespace {
 		return gProcIsUnicode ? CallWindowProcW(gPrevProc, hWnd, msg, wParam, lParam)
 							  : CallWindowProcA(gPrevProc, hWnd, msg, wParam, lParam);
 	}
+}
+
+void MenuInput::SetNvseDataInterface(void* dataInterface) {
+	NVSEDataInterfaceView* data = (NVSEDataInterfaceView*)dataInterface;
+	gDIHook = (data && data->GetSingleton) ? (DIHookControlView*)data->GetSingleton(kNVSEData_DIHookControl) : nullptr;
+	Logger::Log(gDIHook ? "Menu: NVSE key states found, script hotkeys are blocked while the menu is open."
+						: "Menu: NVSE key states not available, script hotkeys may still fire while the menu is open.");
 }
 
 void MenuInput::InstallHooks() {

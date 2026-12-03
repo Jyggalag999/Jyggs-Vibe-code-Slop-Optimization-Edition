@@ -4,7 +4,7 @@
 *
 * Test runner: plays a test script from Data\NVR_Tests\<[_Main.Develop.Main] TestScript> once per game session,
 * line by line with waits, so in-game tests run back to back without typing. Off while TestScript is empty.
-* Every step is logged as "[Test] ..." in NewVegasReloaded.log; screenshots (effects output, no HUD) go to
+* Every step is logged as "[Test] ..." in NVGX.log; screenshots (effects output, no HUD) go to
 * Data\NVR_Tests\shots. tools/TestRunner/nvr_test_report.py turns the log and shots into a report.
 *
 * Script lines (# = comment):

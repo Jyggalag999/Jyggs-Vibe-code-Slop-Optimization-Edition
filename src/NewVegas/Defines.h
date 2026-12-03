@@ -1,5 +1,7 @@
 #pragma once
 #define CommandPrefix "NVR"
+// The settings files and the shader folder keep NVR's names on purpose (the DLL is NVGX.dll): preset and addon
+// mods ship them, and CacheUI reads the toml.
 #define SettingsFile "\\Data\\NVSE\\Plugins\\NewVegasReloaded.dll.config"
 #define TomlSettingsFile "\\Data\\NVSE\\Plugins\\NewVegasReloaded.dll.toml"
 #define DefaultsSettingsFile "\\Data\\NVSE\\Plugins\\NewVegasReloaded.dll.defaults.toml"
@@ -21,7 +23,7 @@
 static const char* IntroMovie = "NVRGameStudios.bik";
 static const char* MainMenuMovie = "\\Data\\Video\\NVRMainMenu.bik";
 static const char* MainMenuMusic = "NVRMainMenu";
-static char* TitleMenu = (char*)"Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) - Settings";
+static char* TitleMenu = (char*)"NVGX: New Vegas Graphics Extender - Settings";
 
 // to review
 static const char* WeatherColorTypes[TESWeather::kNumColorTypes] = { "SkyUpper", "Fog", "CloudsLower", "Ambient", "Sunlight", "Sun", "Stars", "SkyLower", "Horizon", "CloudsUpper" };

@@ -10,7 +10,7 @@ float4 TESR_LightningData;     // x: flash (already x LightStrength), y: number 
 float4 TESR_LightningColour;   // xyz: the flash colour (linear), w: brightness
 float4 TESR_LightningImpact;   // xyz: the ground impact relative to the camera (units), w: its strength (0 = none)
 float4 TESR_LightningSky;      // xyz: world direction to the strike, w: sky flash strength
-float4 TESR_LightningLight;    // x: light radius (units), y: channel length (units)
+float4 TESR_LightningLight;    // x: light radius (units), y: channel length (units), z: bolt thickness (1 = stock)
 float4 TESR_LightningPoints[16]; // the channel's points relative to the camera (units), w = 1 when used
 float4 TESR_LightningPhoto2;   // photo bolt: x, y: the texture size in texels, z: halo width (screen pixels), w: halo gain
 float4 TESR_LightningPhoto;    // photo bolt: x, y: the reveal axis start / end (v, or u when w = 1), z: top fade length (share of the axis), w: 1 when the axis is u
@@ -168,7 +168,9 @@ float4 PhotoPS(PhotoOUT IN, float2 vpos : VPOS) : COLOR0 {
 	float branch = f.g;
 	// pixels per metre at this depth (1 unit = 1/70 m): the core is 1.3 px far away, up to ~0.4 m (never more than 5 px) near
 	float ppm = TESR_ProjectionTransform[0][0] * 0.5 / TESR_ReciprocalResolution.x * 70.0 / max(viewZ, 1.0);
-	float w = clamp(0.4 * ppm, 1.3, 5.0) * (0.45 + 0.55 * branch);
+	float thick = TESR_LightningLight.z;
+	float wLo = max(1.3 * thick, 0.8);
+	float w = clamp(0.4 * ppm * thick, wLo, max(5.0 * thick, wLo)) * (0.45 + 0.55 * branch);
 	float core = 1.0 - smoothstep(max(w - 1.0, 0.0), w + 1.0, dPx);
 	// the halo: a gaussian of fixed width in screen pixels (limited to 12 texels where the texture's field would run out)
 	float haloPx = min(TESR_LightningPhoto2.z, 12.0 / tpp);

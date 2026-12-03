@@ -549,7 +549,7 @@ PS_OUTPUT main(PS_INPUT IN) {
     #endif
     
     float4 normal = tex2D(NormalMap, IN.uv.xy);
-    normal.xyz = normalize(expand(normal.xyz));
+    normal.xyz = safeNormalize(expand(normal.xyz));
     
     // Mesh gloss exists in every pass that has specular, except the OPT diffuse-only ones (no specular there).
     #if defined(OPT)
@@ -646,6 +646,7 @@ PS_OUTPUT main(PS_INPUT IN) {
     #endif
     
     finalColor.rgb = PBRMaterialDebug(finalColor.rgb, baseColor.rgb);
+    finalColor.rgb = min(max(finalColor.rgb, 0.0), 60000.0); // no NaN/negative/Inf pixels (they showed as black blocks)
     OUT.color.rgb = finalColor.rgb;
     
     #if defined(DIFFUSE)
@@ -741,7 +742,7 @@ PS_OUTPUT main(PS_INPUT IN) {
     baseColor.rgb = PBRToLinear(baseColor.rgb);
     
     float4 normal = tex2D(NormalMap, IN.uv.xy);
-    normal.xyz = normalize(expand(normal.xyz));
+    normal.xyz = safeNormalize(expand(normal.xyz));
     
     float roughness = getRoughness(normal.a, glossPow);
     #if PBR_MODE == 1
@@ -807,6 +808,7 @@ PS_OUTPUT main(PS_INPUT IN) {
     #endif
     
     finalColor.rgb = PBRMaterialDebug(finalColor.rgb, baseColor.rgb);
+    finalColor.rgb = min(max(finalColor.rgb, 0.0), 60000.0); // no NaN/negative/Inf pixels (they showed as black blocks)
     OUT.color.rgb = finalColor.rgb;
     OUT.color.a = baseColor.a * AmbientColor.a;
 

@@ -13,6 +13,9 @@ namespace MenuInput {
 	// ImGui::NewFrame (after the backend's GetCursorPos fallback, so ours wins), only while the menu is open.
 	void		FeedInput();
 	void		InstallHooks();
+	// NVSE data interface (kInterface_Data), for xNVSE's DIHookControl: its key states are cleared while the menu is
+	// open so script hotkey mods do not fire. Call from NVSEPlugin_Load; null is fine (then only the game is blocked).
+	void		SetNvseDataInterface(void* dataInterface);
 	// Subclasses the game window. Idempotent; call once the window exists.
 	void		InstallWndProc(HWND hwnd);
 	// Restores the previous window procedure, only if ours is still the current one.

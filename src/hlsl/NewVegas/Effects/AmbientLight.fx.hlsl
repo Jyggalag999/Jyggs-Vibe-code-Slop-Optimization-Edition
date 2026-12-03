@@ -45,6 +45,7 @@ VSOUT FrameVS(VSIN IN) {
 
 #include "Includes/Helpers.hlsl"
 #include "Includes/Depth.hlsl"
+#include "Includes/ScopeLens.hlsl"
 
 bool IsViewModel(float2 uv) {
 	float d = tex2Dlod(NVR_ALViewModel, float4(uv, 0.0f, 0.0f)).x;
@@ -244,7 +245,7 @@ AccumulateOut Accumulate(VSOUT IN) {
 float4 Apply(VSOUT IN) : COLOR0 {
 	float4 color = tex2D(TESR_SourceBuffer, IN.UVCoord);
 	float depth = readDepth(IN.UVCoord);
-	[branch] if (depth < NearFade || depth > DrawDistance || IsViewModel(IN.UVCoord)) {
+	[branch] if (depth < NearFade || depth > DrawDistance || IsViewModel(IN.UVCoord) || IsScopeLens(IN.UVCoord)) {
 		return DebugView > 0.5f ? float4(0.0f, 0.0f, 0.0f, 1.0f) : color;
 	}
 

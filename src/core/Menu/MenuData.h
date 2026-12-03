@@ -69,8 +69,11 @@ public:
 	virtual void	Timings(std::vector<MenuTiming>& rows, float& shadowMaps) = 0;
 	virtual std::string OcclusionStatus() = 0;
 	virtual void	ForceWeather(const std::string& name) = 0;
+	virtual bool	ForceRain(bool on, std::string& message) = 0;				// a rainy weather held (on) or released to the climate (off)
+	virtual bool	ForceSnow(bool on, std::string& message) = 0;				// a snow weather held (on) or released to the climate (off)
 	virtual std::string CurrentWeather() = 0;						// editor ID of the sky's current weather, "" if none
 	virtual bool	SaveWeatherPreset(const std::string& weather, const std::string& slot, bool worldspace, std::string& message) = 0;	// NVR preset Weather_<weather>[@<worldspace>][_<slot>]
+	virtual bool	SaveLocationSlotPreset(const std::string& slot, std::string& message) = 0;	// NVR preset <top location preset>_<slot>
 	virtual std::string WeatherPresetPath(const std::string& weather, const std::string& slot, bool worldspace) = 0;					// "" if that preset does not exist
 	virtual std::string WeatherFileName(const std::string& weather, const std::string& slot, bool worldspace) = 0;
 	virtual void	SetSlotPreview(const std::string& slot) = 0;	// time slots: show this slot while the menu is open ("" none, "Plain")
@@ -87,6 +90,9 @@ public:
 	virtual void	CloudLooksNext() = 0;												// another look from the current weather's pool, faded in
 	virtual void	SetForceLook(const std::string& name) = 0;							// "" = pick by weather
 	virtual std::string WeatherLookPool(const std::string& weatherEditorId, std::vector<std::string>& pool) = 0;	// the looks a weather draws from; returns where the pool comes from ("" none)
+	virtual bool	SkyColorsActive() = 0;												// Shaders.SkyColors: hook installed and the tables in use
+	virtual bool	SkyColorsCopyWeather(std::string& message) = 0;						// the current weather's colours -> all five time tables
+	virtual bool	SkyColorsCopyCurrent(int time, std::string& message) = 0;			// the colours on screen -> one time table (SkyColors::kTimeSections order)
 
 	// ---- style
 	virtual void	StyleRgb(const char* key, unsigned char out[3]) = 0;	// AccentColor, BackgroundColor, PanelColor, FrameColor, TextColor, CursorColor

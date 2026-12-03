@@ -20,10 +20,25 @@ public:
 		D3DXVECTOR4		deepColor;
 		D3DXVECTOR4		shallowColor;
 		D3DXVECTOR4		LODColor;
+		D3DXVECTOR4		Ice;		// x freeze level 0..1 (0 = no ice drawn), y strength, z snow dusting
 	};
 	WaterConstants		Constants;
 
 	float	causticsStrength;
+
+	// icy water: how far the water has frozen, built up over game hours of snow and thawed over game hours without it
+	struct IceSettingsStruct {
+		bool	Enabled = false;
+		float	FreezeHours = 6.0f;
+		float	ThawHours = 12.0f;
+		float	Strength = 1.0f;
+		float	Dusting = 0.5f;
+	};
+	IceSettingsStruct	Ice;
+	float				iceLevel = 0.0f;
+	GameTimeJump		IceTimeJump;
+
+	void	UpdateIce(TESWaterForm* currentWater);
 
 	void	UpdateConstants();
 	void	RegisterConstants();

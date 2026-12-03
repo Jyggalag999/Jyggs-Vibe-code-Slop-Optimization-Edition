@@ -351,7 +351,7 @@ bool LocationManager::EnsureInit() {
 
 bool LocationManager::Active() {
 	if (!EnsureInit()) return false;
-	Status.Enabled = !Status.CartographerEsp && TheSettingManager->SettingsMain.Locations.Enabled;
+	Status.Enabled = !Status.CartographerEsp;	// always on, no switch; Cartographer.esp takes over when loaded
 	return Status.Enabled;
 }
 
@@ -444,6 +444,14 @@ void LocationManager::Update() {
 				TransitionSeen = true;
 				if (pct > BlendT) BlendT = pct;
 				stepped = true;
+				// A transition that stops moving (seen after a load: the percent held all session until a menu
+				// opened) would leave the old look mixed in. After 5 s without movement, finish on BlendSeconds.
+				if (fabsf(pct - TransitionLastPct) > 1e-5f) { TransitionLastPct = pct; TransitionStill = 0.0f; }
+				else if ((TransitionStill += dt) > 5.0f) {
+					Log("weather blend: the sky's transition stopped at %.3f for 5 s, finishing on BlendSeconds", pct);
+					BlendMode = BlendWeatherSeconds;
+					stepped = false;
+				}
 			}
 			else if (pct >= 1.0f && pct <= 1.001f && (TransitionSeen || ++TransitionWait <= 3)) {
 				if (TransitionSeen) BlendT = 1.0f;
@@ -865,6 +873,10 @@ void LocationManager::SetWeatherState(const Target& aTarget) {
 	}
 	WeatherNames = WeatherPresetNames(Config, FeatureNVR, Status.Weather, aTarget.Name);
 	Status.WeatherPresets = WeatherNames;
+	// Location slot presets (<preset>_<slot> next to a preset of this location's stack): checked once per location, not per frame.
+	LocationSlots = aTarget.Form && HasLocationSlotPresets(Config, FeatureNVR, aTarget.Name, aTarget.Interior);
+	Status.LocationTopPreset = aTarget.Form ? LocationTopPreset(Config, FeatureNVR, aTarget.Name, aTarget.Interior) : std::string();
+	SetSlotStatus();
 }
 
 /*
@@ -892,13 +904,19 @@ void LocationManager::ApplyWeatherLayer(bool abForce) {
 	if (!abForce && !SlotMode && !SlotModeWanted(t) && SameStack(oldNames, WeatherNames)) return;
 
 	const auto& wp = TheSettingManager->SettingsMain.WeatherPresets;
+	// No weather before and no blend running (first sky after a load, applied instant): nothing on screen to blend
+	// from. The old side would be the values applied at the load-time hour, not the save's. A location blend that
+	// is still running (through a door) keeps blending.
+	const bool firstSky = oldWeather.empty() && !Blending;
 	RebaseBlend();
 	BlendMode = wp.FollowGameTransition ? BlendWeatherGame : BlendWeatherSeconds;
-	const bool instant = !wp.FollowGameTransition && wp.BlendSeconds <= 0.0f;
+	const bool instant = firstSky || (!wp.FollowGameTransition && wp.BlendSeconds <= 0.0f);
 	Blending = !instant;
 	BlendT = Blending ? 0.0f : 1.0f;
 	TransitionSeen = false;
 	TransitionWait = 0;
+	TransitionLastPct = -1.0f;
+	TransitionStill = 0.0f;
 	NvrBlends.clear();
 	HaveLastStack[FeatureNVR] = false;	// re-apply every value from where it is now, even if the stack happens to match
 	ApplyNVR(t, instant);
@@ -911,7 +929,9 @@ void LocationManager::ApplyWeatherLayer(bool abForce) {
 /* ---------------------------------------------------------------- time slots (Phase 3) and weather x time (Phase 4) */
 
 bool LocationManager::SlotModeWanted(const Target& aTarget) {
-	return TheSettingManager->SettingsMain.WeatherPresets.TimeSlots && WantedWeather(aTarget) != nullptr;
+	// Slots drive the values when there is a weather (its Weather_<id>_<slot> presets) or the location has slot presets
+	// of its own (<preset>_<slot>): so also in interiors and with the weather layer off.
+	return TheSettingManager->SettingsMain.WeatherPresets.TimeSlots && (WantedWeather(aTarget) != nullptr || (LocationSlots && aTarget.Form));
 }
 
 /*
@@ -1001,9 +1021,10 @@ void LocationManager::FillSlotCache(int aiSlot, int aiWhich, std::vector<Setting
 	std::vector<std::string> extra = WeatherNames;
 	std::vector<std::string> slotNames = SlotPresetNames(Config, FeatureNVR, Status.Weather, CurrentTarget.Name, slotName);
 	extra.insert(extra.end(), slotNames.begin(), slotNames.end());
-	Resolution r = Resolve(Config, FeatureNVR, CurrentTarget.Name, false, extra);
-	if (aiWhich == 0) { Status.Features[FeatureNVR] = r; Status.SlotPresetsA = slotNames; }
-	else Status.SlotPresetsB = slotNames;
+	// The slot's location presets (<preset>_<slot>) sit right above their presets, under the weather presets given as extra.
+	Resolution r = Resolve(Config, FeatureNVR, CurrentTarget.Name, CurrentTarget.Interior, extra, slotName);
+	if (aiWhich == 0) { Status.Features[FeatureNVR] = r; Status.SlotPresetsA = slotNames; Status.LocationSlotPresetsA = r.locationSlotPresets; }
+	else { Status.SlotPresetsB = slotNames; Status.LocationSlotPresetsB = r.locationSlotPresets; }
 	if (!r.valid) return;
 	for (const ResolvedValue& v : WithRestores(r)) {	// extra keys this slot doesn't set: the user's own value
 		if (IsStringSetting(v.section, v.key)) { if (apDiscrete) ApplyStringSetting(v.section, v.key, v.value); continue; }	// text: switches with slot A
@@ -1040,16 +1061,17 @@ void LocationManager::StartSlotTrack() {
 	// own values are remembered first, so caches without them go back to the user's value).
 	SlotKeys.clear();
 	SlotIndex.clear();
-	Resolution base = Resolve(Config, FeatureNVR, CurrentTarget.Name, false, WeatherNames);
+	Resolution base = Resolve(Config, FeatureNVR, CurrentTarget.Name, CurrentTarget.Interior, WeatherNames);
 	std::vector<ResolvedValue> keyValues;
 	if (base.valid) {
 		NoteExtras(base);
 		for (const SlotDef& d : SlotDefs) {
 			std::vector<std::string> names = WeatherNames;
 			std::vector<std::string> slotNames = SlotPresetNames(Config, FeatureNVR, Status.Weather, CurrentTarget.Name, d.Name);
-			if (slotNames.empty()) continue;
 			names.insert(names.end(), slotNames.begin(), slotNames.end());
-			NoteExtras(Resolve(Config, FeatureNVR, CurrentTarget.Name, false, names));
+			Resolution withSlot = Resolve(Config, FeatureNVR, CurrentTarget.Name, CurrentTarget.Interior, names, d.Name);
+			if (slotNames.empty() && withSlot.locationSlotPresets.empty()) continue;
+			NoteExtras(withSlot);
 		}
 		keyValues = WithRestores(base);
 	}
@@ -1179,6 +1201,7 @@ void LocationManager::WriteSlotValues(bool abForce) {
 
 void LocationManager::SetSlotStatus() {
 	Status.TimeSlotsOn = SlotMode;
+	if (!SlotMode) BuildSlotDefs();	// the Locations window's slot picker can name the slots before the first slot file exists
 	Status.SlotNames.clear();
 	Status.SlotStarts.clear();
 	for (const SlotDef& s : SlotDefs) { Status.SlotNames.push_back(s.Name); Status.SlotStarts.push_back(s.Start); }
@@ -1187,7 +1210,7 @@ void LocationManager::SetSlotStatus() {
 	Status.SlotB = SlotMode ? name(SlotB) : std::string();
 	Status.TimeT = TimeT;
 	Status.Preview = SlotPreview;
-	if (!SlotMode) { Status.SlotPresetsA.clear(); Status.SlotPresetsB.clear(); }
+	if (!SlotMode) { Status.SlotPresetsA.clear(); Status.SlotPresetsB.clear(); Status.LocationSlotPresetsA.clear(); Status.LocationSlotPresetsB.clear(); }
 }
 
 void LocationManager::SetSlotPreview(const std::string& asSlot) {
@@ -1263,9 +1286,19 @@ bool LocationManager::SaveWeatherPreset(const std::string& asWeather, const std:
 	if (!asSlot.empty()) for (const std::string& c : cands) order.push_back(c + "_" + asSlot);
 	std::vector<std::string> below;
 	for (const std::string& n : order) { if (!_stricmp(n.c_str(), fileName.c_str())) break; below.push_back(n); }
-	Resolution base = Resolve(Config, FeatureNVR, CurrentTarget.Name, false, below);
+	Resolution base = Resolve(Config, FeatureNVR, CurrentTarget.Name, false, below, asSlot);	// with the location's own slot presets
 	if (!base.valid) { arMessage = "NVR presets: " + base.reason; return false; }
 
+	return WritePresetValues(fileName, base, true, "the presets below " + fileName, arMessage);
+}
+
+/*
+* Writes fileName.ini in the NVR preset folder: the NVR values that differ from aBase (the presets below the file, or for a
+* location slot preset the whole stack that is on screen), plus values changed in the menu that no preset lists. With
+* abKeepFileKeys keys already in the file are updated too. Reloads and re-takes the edit baseline.
+*/
+bool LocationManager::WritePresetValues(const std::string& fileName, const Resolution& base, bool abKeepFileKeys, const std::string& asBelow, std::string& arMessage) {
+	const FeatureConfig& fc = Config.Features[FeatureNVR];
 	const std::string folder = Config.Root + "\\" + fc.PresetFolder;
 	const std::string path = folder + "\\" + fileName + ".ini";
 	IniDocument doc;
@@ -1283,7 +1316,7 @@ bool LocationManager::SaveWeatherPreset(const std::string& asWeather, const std:
 		if (type == SettingManager::Configuration::NodeType::String) {
 			const std::string live = GetStringSetting(v.section, v.key);
 			const bool differs = _stricmp(live.c_str(), v.value.c_str()) != 0;
-			const bool inFile = doc.Get(v.section, v.key) != nullptr;
+			const bool inFile = abKeepFileKeys && doc.Get(v.section, v.key) != nullptr;
 			if (!differs && !inFile) continue;
 			doc.Set(v.section, v.key, live);
 			if (differs) changed++; else kept++;
@@ -1293,7 +1326,7 @@ bool LocationManager::SaveWeatherPreset(const std::string& asWeather, const std:
 		if (!ParseValue(v.value, baseValue)) continue;
 		float live = TheSettingManager->GetSettingF(v.section.c_str(), v.key.c_str());
 		const bool differs = fabsf(live - baseValue) > 1e-5f * (fabsf(baseValue) > 1.0f ? fabsf(baseValue) : 1.0f);
-		const bool inFile = doc.Get(v.section, v.key) != nullptr;
+		const bool inFile = abKeepFileKeys && doc.Get(v.section, v.key) != nullptr;
 		if (!differs && !inFile) continue;
 		char text[64];
 		if (type == SettingManager::Configuration::NodeType::Boolean) snprintf(text, sizeof(text), "%s", live != 0.0f ? "true" : "false");
@@ -1326,7 +1359,7 @@ bool LocationManager::SaveWeatherPreset(const std::string& asWeather, const std:
 			if (e.Type == SettingManager::Configuration::NodeType::Boolean) switches.push_back(e.Section + " " + e.Key);
 		}
 	}
-	if (!existed && !changed) { arMessage = "Nothing to save: every NVR value here is what the presets below " + fileName + " give. Change some values first."; return false; }
+	if (!existed && !changed) { arMessage = "Nothing to save: every NVR value here is what " + asBelow + " give. Change some values first."; return false; }
 
 	// New keys: the value from before the edit is the user's own, restored wherever no preset sets the key.
 	for (const EditValue* e : added) {
@@ -1336,7 +1369,7 @@ bool LocationManager::SaveWeatherPreset(const std::string& asWeather, const std:
 
 	std::string err;	// Save creates the folders
 	if (!doc.Save(path, &err)) { arMessage = "Save failed: " + err; return false; }
-	Logger::Log("[Locations] saved weather preset %s (%u value(s) changed, %u kept, %zu new key(s))", path.c_str(), changed, kept, added.size());
+	Logger::Log("[Locations] saved preset %s (%u value(s) changed, %u kept, %zu new key(s))", path.c_str(), changed, kept, added.size());
 	arMessage = "Saved " + fileName + ".ini (" + std::to_string(changed) + " value(s) changed" + (kept ? ", " + std::to_string(kept) + " kept" : std::string()) + ").";
 	if (!added.empty()) arMessage += " " + std::to_string(added.size()) + " of them no preset listed before; other places keep your previous value.";
 	if (!switches.empty()) {
@@ -1348,6 +1381,35 @@ bool LocationManager::SaveWeatherPreset(const std::string& asWeather, const std:
 	Reload();	// pick up the new file; the values are already live, so nothing visible changes
 	TakeEditBaseline();
 	return true;
+}
+
+/*
+* "Save slot preset" on the Locations window: writes <top location preset>_<slot>.ini. The values on screen are the whole
+* stack (location, its slot presets, weather, weather slot presets) for that slot, so the baseline is that stack and only
+* values changed since then are written (weather values that merely show through are not copied into the file).
+*/
+bool LocationManager::SaveLocationSlotPreset(const std::string& asSlot, std::string& arMessage) {
+	if (!Active()) { arMessage = "Locations is off."; return false; }
+	const FeatureConfig& fc = Config.Features[FeatureNVR];
+	if (!fc.Active()) { arMessage = "NVR presets are switched off (bNVR in Data\\Config\\Cartographer\\Settings.ini)."; return false; }
+	if (!CurrentTarget.Form) { arMessage = "No current location yet."; return false; }
+	if (!TheSettingManager->SettingsMain.WeatherPresets.TimeSlots) { arMessage = "Time slots are off (Weather presets, Time slots in the settings menu)."; return false; }
+	BuildSlotDefs();
+	bool known = false;
+	for (const SlotDef& s : SlotDefs) if (!_stricmp(s.Name.c_str(), asSlot.c_str())) known = true;
+	if (!known) { arMessage = "Pick a time slot first."; return false; }
+	if (Status.LocationTopPreset.empty()) { arMessage = "This location has no preset to attach a slot preset to."; return false; }
+	if (SlotMode && _stricmp(SlotPreview.c_str(), asSlot.c_str())) { arMessage = "Time slots are running: pick " + asSlot + " in the slot picker first, so the values shown are " + asSlot + "'s."; return false; }
+
+	std::vector<std::string> extra = WeatherNames;
+	std::vector<std::string> slotNames = SlotPresetNames(Config, FeatureNVR, Status.Weather, CurrentTarget.Name, asSlot);
+	extra.insert(extra.end(), slotNames.begin(), slotNames.end());
+	Resolution base = Resolve(Config, FeatureNVR, CurrentTarget.Name, CurrentTarget.Interior, extra, asSlot);
+	if (!base.valid) { arMessage = "NVR presets: " + base.reason; return false; }
+	const std::string fileName = Status.LocationTopPreset + "_" + asSlot;
+	const bool saved = WritePresetValues(fileName, base, false, "the stack shown (location, weather and slot presets)", arMessage);
+	if (saved && SlotMode) SetSlotPreview(asSlot);	// the reload restarted the track: keep showing this slot
+	return saved;
 }
 
 /*
@@ -1434,7 +1496,7 @@ bool LocationManager::DumpWeathers(std::string& arMessage) {
 	}
 
 	if (!existed) {
-		lines.push_back("; Weathers of the load order, written by Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) (Dump weathers).");
+		lines.push_back("; Weathers of the load order, written by NVGX (Dump weathers).");
 		lines.push_back("; Plugin = the file that CREATED the weather (top byte of its form ID), not the last one that edits it.");
 		lines.push_back("; WeatherID=Keyword: the NVR preset of that name (NVRPresets\\<Keyword>.ini) is added for this weather.");
 		lines.push_back("; Point many weathers at one preset by giving them the same keyword. A re-dump only adds new weathers.");

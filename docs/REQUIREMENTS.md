@@ -1,4 +1,4 @@
-# NVR Unofficial Jyggs Vibecoded Slop - requirements and compatibility
+# NVGX: New Vegas Graphics Extender - requirements and compatibility
 
 Covers the build with the new menu and the built-in Cartographer ("Locations"). Status: planned, not
 built or tested in game yet. "Checked" below means checked against the plugins' source code, not tested in

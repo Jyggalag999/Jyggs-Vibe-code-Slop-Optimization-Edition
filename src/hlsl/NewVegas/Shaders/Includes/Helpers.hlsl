@@ -2,6 +2,7 @@
 #define	compress(v)         (((v) * 0.5) + 0.5)  // from -1/1 to 0/1 
 #define	shade(n, l)         max(dot(n, l), 0)
 #define	shades(n, l)        saturate(dot(n, l))
+#define safeNormalize(v)    ((v) * rsqrt(max(dot(v, v), 1e-12))) // normalize that gives 0 instead of NaN for a zero vector
 #define invlerp(a, b, t)    ((t-a)/(b-a))
 #define invlerps(a, b, t)   saturate((t-a)/(b-a))
 #define luma(color)         dot(color.rgb, float3(0.2126f, 0.7152f, 0.0722f)) // extract luminance (BT.709)

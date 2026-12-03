@@ -219,6 +219,95 @@ void RenderManager::SetupSceneCamera() {
 
 }
 
+// Adapted from Vegas Shaders (core/RenderManager.cpp). The main camera's values of this object's own members, kept while
+// another camera's scene is drawn and put back after it.
+void RenderManager::SaveCameraState(CameraState* state) {
+	state->WorldViewProj = WorldViewProjMatrix;
+	state->ViewProj = ViewProjMatrix;
+	state->InvViewProj = InvViewProjMatrix;
+	state->InvProj = InvProjMatrix;
+	state->InvView = InvViewMatrix;
+	state->View = ViewMatrix;
+	state->CameraData = CameraData;
+	state->FOVData = FOVData;
+	state->CameraForward = CameraForward;
+	state->CameraPosition = CameraPosition;
+}
+
+void RenderManager::RestoreCameraState(const CameraState* state) {
+	WorldViewProjMatrix = state->WorldViewProj;
+	ViewProjMatrix = state->ViewProj;
+	InvViewProjMatrix = state->InvViewProj;
+	InvProjMatrix = state->InvProj;
+	InvViewMatrix = state->InvView;
+	ViewMatrix = state->View;
+	CameraData = state->CameraData;
+	FOVData = state->FOVData;
+	CameraForward = state->CameraForward;
+	CameraPosition = state->CameraPosition;
+}
+
+// SetupSceneCamera's values for another camera, with the same formulas, into this object's own members only. Not written:
+// the renderer's worldMatrix / viewMatrix / projMatrix / invViewMatrix (the game fills those when it makes the camera current,
+// in BSShaderUtil::RenderScene), the game's camera globals, and DepthConstants (it describes the frame's depth texture). The
+// field of view comes from the frustum: WorldSceneGraph->cameraFOV is the main camera's.
+bool RenderManager::SetupExtraCamera(NiCamera* camera) {
+	if (!camera) return false;
+	const NiFrustum& frustum = camera->Frustum;
+	const float width = frustum.Right - frustum.Left;
+	const float height = frustum.Top - frustum.Bottom;
+	const float nearZ = frustum.Near;
+	const float farZ = frustum.Far;
+	if (frustum.Ortho || !(width > 1.0e-6f) || !(height > 1.0e-6f) || !(nearZ > 0.0f) || !(farZ > nearZ)) return false;
+	const float fInvFmN = 1.0f / (farZ - nearZ);
+
+	const NiMatrix33& rot = camera->m_worldTransform.rot;
+	NiPoint3 place = camera->m_worldTransform.pos;
+	NiPoint3 loc = *Pointers::Generic::CameraLocation;
+	NiPoint3 forward = { rot.data[0][0], rot.data[1][0], rot.data[2][0] };
+	NiPoint3 up = { rot.data[0][1], rot.data[1][1], rot.data[2][1] };
+	NiPoint3 right = { rot.data[0][2], rot.data[1][2], rot.data[2][2] };
+
+	const D3DXMATRIX world(
+		1.0f, 0.0f, 0.0f, 0.0f,
+		0.0f, 1.0f, 0.0f, 0.0f,
+		0.0f, 0.0f, 1.0f, 0.0f,
+		-place.x, -place.y, -place.z, 1.0f);
+	const D3DXMATRIX view(
+		right.x, up.x, forward.x, 0.0f,
+		right.y, up.y, forward.y, 0.0f,
+		right.z, up.z, forward.z, 0.0f,
+		-(right * loc), -(up * loc), -(forward * loc), 1.0f);
+	const D3DXMATRIX invView(
+		right.x, right.y, right.z, 0.0f,
+		up.x, up.y, up.z, 0.0f,
+		forward.x, forward.y, forward.z, 0.0f,
+		loc.x, loc.y, loc.z, 1.0f);
+	const bool reversed = IsReversedDepth();
+	const D3DXMATRIX projection(
+		2.0f / width, 0.0f, 0.0f, 0.0f,
+		0.0f, 2.0f / height, 0.0f, 0.0f,
+		-(frustum.Right + frustum.Left) / width, -(frustum.Top + frustum.Bottom) / height, reversed ? -(nearZ * fInvFmN) : farZ * fInvFmN, 1.0f,
+		0.0f, 0.0f, reversed ? nearZ * farZ * fInvFmN : -(nearZ * farZ * fInvFmN), 0.0f);
+
+	InvViewMatrix = invView;
+	ViewMatrix = view;
+	WorldViewProjMatrix = world * view * projection;
+	ViewProjMatrix = view * projection;
+	D3DXMatrixInverse(&InvProjMatrix, NULL, &projection);
+	InvViewProjMatrix = InvProjMatrix * invView;
+
+	CameraForward = forward.toD3DXVEC4();
+	CameraPosition = place.toD3DXVEC4();
+
+	// x, y: horizontal and vertical field of view in degrees; z, w: the same in radians
+	const float horizontal = 2.0f * atanf(0.5f * width);
+	const float vertical = 2.0f * atanf(0.5f * height);
+	FOVData = D3DXVECTOR4(D3DXToDegree(horizontal), D3DXToDegree(vertical), horizontal, vertical);
+	CameraData = D3DXVECTOR4(nearZ, farZ, width / height, FOVData.x);
+	return true;
+}
+
 // detect if dxvk is present
 bool getDXVKPresent() {
 	DWORD  verHandle = 0;

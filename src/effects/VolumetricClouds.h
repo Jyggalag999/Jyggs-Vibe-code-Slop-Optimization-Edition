@@ -38,8 +38,10 @@ public:
 		float	FromWeatherTextures;			// share of the coverage taken from the weather's own cloud textures
 		bool	FixedMarchExit;					// technique MarchFixedExit: the march stops at Steps / when opaque
 		float	WeatherTint;
+		float	RainOverhead;				// [0-1] clouds filled in over the player while it rains
 		float	WaterReflections;			// the clouds in the water's reflection, 0 = the game's flat clouds there
-		int		ReflectionDebug;			// 1: red sky / blue ground in the reflection, 2: also without the depth test
+		int		ReflectionDebug;			// 1: red sky / blue ground in the reflection, 2: also without the depth test; 3: sun shadows show only the raw cloud shadow, 4: the cloud shadow map's grid on the ground
+		bool	WaterReflectionCopy;	// MSAA reflection: copy it, clouds included, into the texture the water samples
 		float	Shadows;					// cloud shadow strength on the sunlight, 0 = off (no map drawn)
 		float	ShadowRange;				// metres across the shadow map
 		float	TransitionSeconds;			// how long the clouds take to reach a new weather's look					// how much the weather's own cloud colours tint the clouds
@@ -129,6 +131,9 @@ public:
 	void	CaptureReflection(IDirect3DDevice9* Device);
 	// RenderReflectionsHook, right after the game's reflection pass: draws the clouds into the noted target.
 	void	EndReflectionPass(IDirect3DDevice9* Device);
+	// SetShadersHook, at a water pixel shader outside the reflection pass: s0 holds the reflection texture the water samples.
+	bool		ReflectionCopyPending() const { return reflectResolve != nullptr; }
+	void		CopyReflectionToWater(IDirect3DDevice9* Device);
 
 	// ---- Cloud looks ----
 	// One look: a weather map, a shape set and multipliers / offsets on the Main settings (so the user's tuning and the
@@ -151,6 +156,9 @@ public:
 	// For the menu (VolumetricClouds page, Weathers tab).
 	struct LooksStatus { bool loaded = false, enabled = false; std::string a, b, forced; float t = 0.0f; std::vector<std::string> names; };
 	void	GetLooksStatus(LooksStatus& out) const;
+#ifdef NVR_DEV
+	std::string	LookSequenceReport();	// dev: logs the next 30 slot picks per pool + a usage count (TestRunner "lookseq")
+#endif
 	void	RequestNextLook() { nextRequested = true; }	// pick another look from the current weather's pool now (a fade over LookFadeSeconds)
 	// The look names a weather draws from (its own pool by editor id / form id, else its weather type's pool); source says which.
 	void	PoolFor(TESWeather* weather, std::vector<std::string>& pool, std::string& source) const;
@@ -176,6 +184,10 @@ private:
 	double		windX = 0.0, windY = 0.0, windZ = 0.0;	// the wind offset, kept in doubles
 	D3DXMATRIX	lastViewProj;
 	UINT		frame = 0, read = 0;
+	// With MSAA the game has already resolved its reflection when the clouds are drawn: the drawn target waits here until
+	// the first water draw, which shows the texture the water samples (CopyReflectionToWater).
+	IDirect3DSurface9*	reflectResolve = nullptr;
+	bool		reflectCopyLogged = false;
 	bool		reflectNoted = false, reflectLogged = false;
 	IDirect3DSurface9*	reflectTarget = nullptr;
 	IDirect3DSurface9*	reflectDepth = nullptr;
@@ -186,6 +198,16 @@ private:
 	double		lastRenderTime = -1.0;		// TheFrameRateManager->Time of the last frame drawn
 	double		lastUpdateTime = -1.0;		// TheFrameRateManager->Time of the last UpdateConstants
 	double		lastCloudTime = -1.0;		// GameTime: the clouds' own smooth clock
+	double		gameClock = -1.0;			// GameTime: the game's clock in real seconds, summed frame by frame
+	double		lastDays = -1.0;			// GameTime: GameDaysPassed at the last update
+#ifdef NVR_DEV
+	UINT		diagShadowRenders = 0;		// cloud shadow diagnostics: RenderShadowMap draws since the last log line
+	double		diagLogTime = -1.0, diagReadTime = -1.0;
+	int			diagLines = 0;
+	IDirect3DSurface9*	diagReadback = nullptr;	// system-memory copy of the cloud shadow map
+	IDirect3DSurface9*	diagPointReadback = nullptr;	// system-memory copy of the point shadow buffer (TESR_PointShadowBuffer)
+#endif
+	float		lastTimeScale = 0.0f;		// GameTime: TimeScale at the last update (dev log only)
 	UINT		lowWidth = 0, lowHeight = 0, blockWidth = 0, blockHeight = 0;
 	// Weather sync: how much of the sky each weather's own cloud layers fill (0-1), read from the game's loaded cloud
 	// textures the first time that weather is shown.
@@ -195,21 +217,23 @@ private:
 	IDirect3DBaseTexture9*	standInCirrus = nullptr;	// bound to the cirrus slots of a look with no cirrus (its density is 0): never a null binding
 	std::unordered_map<std::string, std::vector<std::string>>	typePools, weatherPools;	// look names; weather pools by lower-case editor id / form id
 	bool				looksLoaded = false, looksTried = false;
-	std::vector<std::string>	pickHistory;		// look names shown, newest last ("" = the default look)
 	const Look*			lookA = nullptr;			// slot A: showing (or fading out); never null once UpdateLooks has run
 	const Look*			lookB = nullptr;			// slot B: fading in (when fadeT >= 0)
 	float				fadeT = -1.0f, fadeSeconds = 0.0f;	// -1 = no fade running
 	LookParams			lookNow;					// the blended multipliers this frame
 	bool				nextRequested = false;
-	bool				pendingPick = false; const char* pendingReason = "change"; UInt32 pendingWeather = 0;
+	bool				pendingPick = false, pendingInstant = false; const char* pendingReason = "change";
 	TESWeather*			lookWeather = nullptr;
-	double				lastPickHours = -1.0;
-	UInt32				pickCounter = 0;
-	bool				lastWanted = false, resetHistory = false, firstPickDone = false;
+	// The look is a pure function of (weather refID, drift slot): keyValid says the pair below is what is shown / on its way.
+	bool				keyValid = false;
+	UInt32				keyWeather = 0;
+	long long			keySlot = 0;
+	UInt32				nextSalt = 0;			// the menu's "next": reseeds the pick until the weather or the slot changes
+	bool				resetHistory = false;
 	std::string			lastForce;
 	void				UpdateLooks(Sky* sky, float dt);
 	const Look*			FindLook(const std::string& name) const;
-	const Look*			PickLook(Sky* sky, UInt32 weatherId, const char* reason);
+	const Look*			PickLook(Sky* sky, UInt32 weatherId, long long slot, UInt32 salt, const Look* avoid);
 	void				StartFade(const Look* to, float seconds, UInt32 weatherId, const char* reason, bool instant);
 	void				BindSlots();
 	std::unordered_map<TESWeather*, float>	weatherFill;

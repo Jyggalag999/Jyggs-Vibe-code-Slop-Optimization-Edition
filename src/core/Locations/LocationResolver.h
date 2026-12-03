@@ -25,6 +25,7 @@ struct Resolution {
 	std::string defaultPreset;
 	std::vector<std::string> keywords;		// aliases and preset names the target has
 	std::vector<std::string> stack;			// preset names, in order; later wins
+	std::vector<std::string> locationSlotPresets;	// <preset>_<slot> files of the location stack that were added (slot given)
 	std::vector<std::string> extraStack;	// presets added after the location stack (weather layer), in order
 	std::vector<ResolvedValue> values;
 };
@@ -32,7 +33,14 @@ struct Resolution {
 // target: editor ID of the cell (interior) or worldspace (exterior).
 Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior);
 // extra: preset names added after the location stack (later wins); names with no preset file are skipped.
-Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior, const std::vector<std::string>& extra);
+// slot: a time slot name ("Dawn"...): every preset of the location stack (default, alias, keyword, overrides) is followed by its
+// own <name>_<slot> preset if that file exists, so it sits right above its preset and under the weather layer. "" = none.
+Resolution Resolve(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior, const std::vector<std::string>& extra, const std::string& slot = std::string());
+// True when any preset of the location stack has a slot preset file (<name>_Dawn/_Day/_Midday/_Dusk/_Night/_LateNight).
+bool HasLocationSlotPresets(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior);
+// The most specific preset of the location stack (last of default, alias, keyword, overrides; no weather, no slot): the one a
+// location slot preset is named after ("<it>_<slot>"). Empty if the stack is empty.
+std::string LocationTopPreset(const LocationConfig& cfg, Feature feature, const std::string& target, bool interior);
 
 // Weather layer: preset names for a weather editor ID, in stack order (keyword presets, then "Weather_<id>"). Only names that exist
 // as presets of the feature, original case. Empty if none (or no editor ID).

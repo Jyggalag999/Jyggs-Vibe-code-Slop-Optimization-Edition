@@ -1,4 +1,4 @@
-// Occlusion Culling, built into NVR Unofficial Jyggs Vibecoded Slop.
+// Occlusion Culling, built into NVGX.
 // Ported from "Occlusion Culling" 1.2.3 by Conor / mrfury97 (https://github.com/mrfury97/FNV-Occlusion-Culling, GPL-3.0);
 // the logic is unchanged. Replaced for the port: the NVSE entry points (Install/Reload below, called from our deferred init),
 // the INI reader (settings come from [_Main.Main.Occlusion] through Occlusion.h's Config), the log (our Logger, "[Occlusion]"
@@ -13,8 +13,8 @@
 //     activators and terminals, SpeedTree trees (BSTreeNode);
 //   - land squares, distant terrain LOD chunks and grass groups (BSMultiBoundNode, see "Land" below);
 //   - lamps: a lamp whose whole reach is covered is switched off for the main view.
-// Two throttles use the same knowledge: NPCs the main view does not draw update their bones, and particle systems on
-// objects it does not draw step, only every few frames. A hotkey (iToggleKey) switches it all on and off while
+// A throttle uses the same knowledge: NPCs the main view does not draw update their bones only every few frames.
+// Particles are never touched: objects holding a particle system are never hidden and their particles always step. A hotkey (iToggleKey) switches it all on and off while
 // playing; developer builds keep measuring either way and compare the frame time of the two states.
 //
 // How (FalloutNV.exe 1.4.0.525, checked against the decompile and in IDA):
@@ -188,6 +188,7 @@ namespace Game {
 	constexpr uintptr_t Fade_LinkedRef = 0xCC;      // TESObjectREFR* pLinkedObj
 	constexpr uintptr_t RTTI_NiNode = 0x011F4428;
 	constexpr uintptr_t RTTI_NiGeometry = 0x011F4ACC;
+	constexpr uintptr_t RTTI_NiParticles = 0x011F5F64;      // NiParticles::ms_RTTI (NiParticleSystem and the BS particle shapes derive from it)
 	constexpr uintptr_t RTTI_NiTriBasedGeom = 0x011F5B70;   // NiTriShape, NiTriStrips and the BS shapes derived from them
 	constexpr uintptr_t Obj_Controllers = 0x0C;     // NiObjectNET::m_spControllers
 	constexpr uintptr_t Geo_ModelData = 0xB8;       // NiGeometry::m_spModelData (NiGeometryData*)
@@ -217,11 +218,6 @@ namespace Game {
 	};
 	constexpr uintptr_t Anim_Actor = 0x04;                        // Animation::pActor
 	constexpr uintptr_t Fn_SetDelayUpdateScenegraph = 0x004939B0;   // Animation::SetDelayUpdateScenegraph(bool)
-	// Particles: TESObjectCELL::RunQueuedParticleUpdates 0x552570 (main thread, after the frame) steps the particle
-	// systems under each node the AI thread's cell update (TESObjectCELL::UpdateManagedNodes 0x551890) queued: animated
-	// references' roots and the cell's dynamic node.
-	constexpr uintptr_t Call_ParticlesOnly = 0x005525E3;          // -> TESObjectCELL::UpdateParticlesOnly(NiNode*) 0x5526F0
-	constexpr uintptr_t Fn_ParticlesOnly = 0x005526F0;
 	constexpr uintptr_t Vtbl_BSFadeNode = 0x010A8F90;
 	// Land: TESObjectCELL::Load3D 0x545CF0 gives each cell's land node four BSMultiBoundNode quadrants (cull mode
 	// ALLPASS, one BSMultiBoundAABB each); TESObjectLAND::Attach3D 0x5374F0 puts the quadrant's land strips in child 0
@@ -309,6 +305,7 @@ struct Record {
 	float corner[8][3] = {};                   // the tested box's corners (world); mn/mx then hold it too
 	bool oriented = false;                     // the box is rot * [lmn, lmx] + org
 	float rot[9] = {}, org[3] = {}, lmn[3] = {}, lmx[3] = {};
+	bool particles = false;                    // holds a particle system: its particles leave any box we build, never hidden
 	bool boxPartial = false;                   // built with the frame's vertex budget spent: built again later
 	uint32_t boxGen = 0;                       // box mode it was built in (the compare key changes it)
 	bool actor = false;                        // an NPC or creature: box rebuilt every frame
@@ -372,8 +369,7 @@ static bool gActivatorsOn = true;   // bActivatorCulling, then the compare key
 static bool gRevealOn = true;       // fRevealDepth > 0, then the compare key
 static bool gLandOn = true;         // bLandCulling, then the compare key
 static bool gGrassOn = true;        // bGrassCulling, then the compare key
-static bool gAnimThrottleOn = true; // bAnimThrottle, then the compare key (with the particle throttle)
-static bool gParticleThrottleOn = true;
+static bool gAnimThrottleOn = true; // bAnimThrottle, then the compare key
 constexpr float kRevealMinMove = 0.5f;   // camera moves below this (units per frame) grow nothing
 // 0 the INI's settings, 1 land flipped, 2 grass flipped, 3 actor bone throttle flipped (the features still being compared)
 static int gCompareMode = 0;
@@ -427,9 +423,8 @@ struct Stats {
 } gStats;
 static LARGE_INTEGER gQpcFreq;
 
-// What the main view did with each actor (keyed by its reference) and each object root (keyed by its BSFadeNode) in its
-// newest frames. The throttles read it from other threads (actor bones on the AI and parallel task threads, particles
-// after the frame), so each list sits behind a lock. gFrame and the camera position (gNowPos) are read there too,
+// What the main view did with each actor (keyed by its reference) in its newest frames. The bone throttle reads it
+// from other threads (the AI and parallel task threads), so the list sits behind a lock. gFrame and the camera position (gNowPos) are read there too,
 // without atomics: aligned 32-bit reads are whole on x86, and a value one frame old only moves a throttle decision by
 // a frame.
 enum SeenClass { kDrawn, kHidden, kOutside, kSeenClasses };
@@ -473,10 +468,9 @@ private:
 	SRWLOCK lock = SRWLOCK_INIT;
 	std::unordered_map<void*, Entry> map;
 };
-static SeenList gSeenActors, gSeenNodes;
-// Developer builds' log: bone and particle updates per log block, by what the main view did with their owner.
+static SeenList gSeenActors;
+// Developer builds' log: bone updates per log block, by what the main view did with their owner.
 static volatile LONG64 gBonesDone[kSeenClasses], gBonesSkipped[kSeenClasses];
-static volatile LONG64 gParticlesDone[kSeenClasses], gParticlesSkipped[kSeenClasses], gParticlesOther;
 
 static bool gDepthGrows = true, gLoggedFirst = false;
 
@@ -505,7 +499,7 @@ struct Shape {
 	// Tighter boxes (rot set): in the root's frame (omn/omx) and along the world axes (wmn/wmx)
 	const float* rot; const float* org;
 	float omn[3], omx[3], wmn[3], wmx[3]; bool tightAny;
-	int vertexShapes, sphereShapes, oddShapes; bool animated, partial;
+	int vertexShapes, sphereShapes, oddShapes; bool animated, partial, particles;
 };
 
 // A shape's extent in its own (model) space, from its vertices: measured once per mesh data and cached.
@@ -565,6 +559,7 @@ static void WalkShapes(void* object, int depth, Shape& s) {
 		for (uint16_t i = 0; children && i < count; ++i) WalkShapes(children[i], depth + 1, s);
 	} else if (IsKindOf(object, Game::RTTI_NiGeometry)) {
 		++s.geoms;
+		if (IsKindOf(object, Game::RTTI_NiParticles)) s.particles = true;
 		const float* b = Game::At<const float*>(object, Game::Ni_WorldBound);
 		if (!b || !(b[3] > 0.0f)) return;
 		const float smn[3] = { b[0] - b[3], b[1] - b[3], b[2] - b[3] }, smx[3] = { b[0] + b[3], b[1] + b[3], b[2] + b[3] };
@@ -615,6 +610,7 @@ static void RebuildShape(void* node, const float* bound, Record& rec) {
 	if (rec.tree) {   // the bound's cube plus room for the leaf cards (see the header)
 		WalkShapes(node, 0, s);
 		rec.geoms = (uint16_t)min(s.geoms, 65535);
+		rec.particles = s.particles;
 		const float reach = bound[3] * 1.2f + gSet.treeMargin;
 		for (int i = 0; i < 3; ++i) { rec.mn[i] = bound[i] - reach; rec.mx[i] = bound[i] + reach; }
 		rec.oriented = false;
@@ -635,6 +631,7 @@ static void RebuildShape(void* node, const float* bound, Record& rec) {
 	if (gOrientedOn && rotation) { s.rot = rot; s.org = org; }
 	WalkShapes(node, 0, s);
 	rec.geoms = (uint16_t)min(s.geoms, 65535);
+	rec.particles = s.particles;
 	for (int i = 0; i < 3; ++i) {
 		const float lo = bound[i] - bound[3], hi = bound[i] + bound[3];
 		rec.mn[i] = s.any ? max(s.mn[i], lo) : lo;
@@ -824,7 +821,6 @@ static bool CollectMoving(void* node, void* ref, const float* bound, bool isActo
 	gCandidates.push_back({ &rec, hide });
 	if (hide && gCullingOn) { st.hidden += 1; st.hiddenGeoms += rec.geoms; }
 	if (isActor && hide && gCullingOn) gSeenActors.Mark(ref, ref, gFrame, true);
-	if (gSet.particleThrottle && hide && gCullingOn) gSeenNodes.Mark(node, ref, gFrame, true);
 	return hide;
 }
 
@@ -835,7 +831,6 @@ static __declspec(noinline) bool Collect(void* node, bool tree) {
 	}
 	gStats.topFade += 1;
 	void* ref = Game::At<void*>(node, Game::Fade_LinkedRef);
-	if (gSet.particleThrottle) gSeenNodes.Mark(node, ref, gFrame, false);   // reached by the main view (particles)
 	if (!ref) { gStats.noRef += 1; return false; }
 	const uint8_t refType = Game::At<uint8_t>(ref, Game::Form_Type);
 	void* base = Game::At<void*>(ref, Game::Ref_Base);
@@ -901,6 +896,9 @@ static __declspec(noinline) bool Collect(void* node, bool tree) {
 		RebuildShape(node, bound, rec);   // another box mode, or measured in full now: both boxes hold the object, answers stay
 	}
 	rec.lastSeen = gFrame;
+	// Dust, smoke, steam: particles drift outside the box measured from the emitter, so a covered box would hide
+	// particles still in view (the dust blinked). Never hidden.
+	if (rec.particles) { gStats.kinds += 1; return false; }
 
 	const float distance = rec.oriented ? OcclusionMath::DistanceToOrientedBox(gNowPos, rec.rot, rec.org, rec.lmn, rec.lmx) :
 		OcclusionMath::DistanceToBox(gNowPos, rec.mn, rec.mx);
@@ -921,7 +919,6 @@ static __declspec(noinline) bool Collect(void* node, bool tree) {
 	if (hide) { gStats.wouldHide += 1; gStats.hideGeoms += rec.geoms; }
 	gCandidates.push_back({ &rec, hide });
 	if (hide && gCullingOn) { gStats.hidden += 1; gStats.hiddenGeoms += rec.geoms; }
-	if (gSet.particleThrottle && hide && gCullingOn) gSeenNodes.Mark(node, ref, gFrame, true);
 	if (mult == Game::kLodImposter) {
 		gStats.impCands += 1;
 		gStats.impGeoms += rec.geoms;
@@ -1534,16 +1531,9 @@ static void LogBlock() {
 			"the view, left for later %.1f hidden + %.1f outside", gAnimThrottleOn && gSet.animInterval > 1 ? "throttled" :
 			"every frame", gSet.animInterval, gSet.animNearDistance, per(gBonesDone, kDrawn), per(gBonesDone, kHidden),
 			per(gBonesDone, kOutside), per(gBonesSkipped, kHidden), per(gBonesSkipped, kOutside));
-		Log("  particles (%s, every %d frames beyond %.0f units), per frame: updated %.1f drawn / %.1f hidden / %.1f outside "
-			"the view, left for later %.1f hidden + %.1f outside | other queued nodes (cell dynamic nodes) %.1f",
-			gParticleThrottleOn && gSet.particleInterval > 1 ? "throttled" : "every frame", gSet.particleInterval,
-			gSet.particleNearDistance, per(gParticlesDone, kDrawn), per(gParticlesDone, kHidden), per(gParticlesDone, kOutside),
-			per(gParticlesSkipped, kHidden), per(gParticlesSkipped, kOutside), (double)gParticlesOther / f);
 		for (int c = 0; c < kSeenClasses; ++c) {
 			InterlockedExchange64(&gBonesDone[c], 0); InterlockedExchange64(&gBonesSkipped[c], 0);
-			InterlockedExchange64(&gParticlesDone[c], 0); InterlockedExchange64(&gParticlesSkipped[c], 0);
 		}
-		InterlockedExchange64(&gParticlesOther, 0);
 	}
 	Log("  flicker guard: %.0f objects newly found hiding their own box in this block, %.1f such objects per frame left drawn",
 		gStats.unstableMarked, gStats.unstableSkipped / f);
@@ -1798,7 +1788,6 @@ static void __cdecl OpaqueHook(void* camera, void* accumulator) {
 		gLandOn = gSet.landCulling != (gCompareMode == 1);
 		gGrassOn = gSet.grassCulling != (gCompareMode == 2);
 		gAnimThrottleOn = gSet.animThrottle != (gCompareMode == 3);
-		gParticleThrottleOn = gSet.particleThrottle != (gCompareMode == 3);
 		gCompareMessage = true;
 		Log("[frame %u] compare key: land %s, grass %s, actor bone throttle %s", gFrame, gLandOn ? "ON" : "OFF",
 			gGrassOn ? "ON" : "OFF", gAnimThrottleOn ? "ON" : "OFF");
@@ -1820,7 +1809,7 @@ static void __cdecl OpaqueHook(void* camera, void* accumulator) {
 	for (int i = 0; i < 3; ++i) gCamPos[slot][i] = gNowPos[i];
 	for (int i = 0; i < 9; ++i) gCamRot[slot][i] = gNowRot[i];
 	++gFrame;
-	if (gFrame % 600 == 0) { gSeenActors.Prune(gFrame); gSeenNodes.Prune(gFrame); }
+	if (gFrame % 600 == 0) { gSeenActors.Prune(gFrame); }
 	gStats.frames += 1;
 	if (gStats.frames >= gSet.logInterval) {
 		if (kDevTools) LogBlock();
@@ -1832,8 +1821,6 @@ static void __cdecl OpaqueHook(void* camera, void* accumulator) {
 		static const char* const kWhat[4] = { "as set in the INI", "land switched", "grass switched", "throttles switched" };
 		snprintf(message, sizeof(message), "Occlusion culling (%s): land %s, grass %s, bones %s", kWhat[gCompareMode],
 			gLandOn ? "ON" : "OFF", gGrassOn ? "ON" : "OFF", gAnimThrottleOn ? "throttled" : "every frame");
-		if (gParticleThrottleOn != gAnimThrottleOn) snprintf(message + strlen(message), sizeof(message) - strlen(message),
-			", particles %s", gParticleThrottleOn ? "throttled" : "every frame");
 		Game::ShowMessage(message, 0, nullptr, nullptr, 2.0f, true);
 	}
 	if (gToggleMessage) {
@@ -1844,9 +1831,8 @@ static void __cdecl OpaqueHook(void* camera, void* accumulator) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Throttles: actor bones ([Actors] bAnimThrottle) and particles ([Particles] bParticleThrottle). What the main view did
-// not draw (hidden by us, or not reached in the last two frames) and is not near the camera is brought up to date only
-// every iAnimInterval / iParticleInterval frames, each owner on its own turn (its address picks the frame).
+// Throttle: actor bones (AnimThrottle). What the main view did not draw (hidden by us, or not reached in the last two
+// frames) and is not near the camera is brought up to date only every AnimInterval frames, each owner on its own turn (its address picks the frame).
 
 static bool FartherThan(const float* p, float distance) {
 	const float dx = p[0] - gNowPos[0], dy = p[1] - gNowPos[1], dz = p[2] - gNowPos[2];
@@ -1880,33 +1866,8 @@ static char __fastcall QueuedScenegraphHook(void* animation, void*) {
 	return updated;
 }
 
-typedef void(__cdecl* ParticlesOnly_t)(void*);
-
-// Only object roots (BSFadeNode) are throttled; particle systems run on the time they are given, so a skipped frame
-// is caught up at the next step. Other queued nodes (the cell's dynamic node with projectiles and dropped things)
-// always update.
-static void __cdecl ParticlesOnlyHook(void* node) {
-	if (!node || *(uintptr_t*)node != Game::Vtbl_BSFadeNode) {
-		if (kDevTools) InterlockedIncrement64(&gParticlesOther);
-		((ParticlesOnly_t)Game::Fn_ParticlesOnly)(node);
-		return;
-	}
-	// Port: the hook is installed whenever culling is, so the throttle can be switched in the menu; with nothing to throttle or measure it passes straight through.
-	if (!gParticleThrottleOn && !kDevTools) { ((ParticlesOnly_t)Game::Fn_ParticlesOnly)(node); return; }
-	const uint32_t now = gFrame;
-	const SeenClass c = gSeenNodes.Classify(node, Game::At<void*>(node, Game::Fade_LinkedRef), now);
-	if (gParticleThrottleOn && gCullingOn && !gFaulted && gSet.particleInterval > 1 && c != kDrawn &&
-		NotItsTurn(node, now, gSet.particleInterval) &&
-		FartherThan(&Game::At<float>(node, Game::Ni_WorldTranslate), gSet.particleNearDistance)) {
-		if (kDevTools) InterlockedIncrement64(&gParticlesSkipped[c]);
-		return;
-	}
-	((ParticlesOnly_t)Game::Fn_ParticlesOnly)(node);
-	if (kDevTools) InterlockedIncrement64(&gParticlesDone[c]);
-}
-
 // Only calls that still point at the game's own function are taken (another plugin's hook is left alone). Installed
-// whenever culling is (port), so the two throttles can be switched on in the menu; each hook passes straight through while its throttle is off.
+// whenever culling is (port), so the bone throttle can be switched on in the menu; the hook passes straight through while it is off.
 static void InstallThrottleHooks() {
 	if (*(uint8_t*)(Game::Fn_SetDelayUpdateScenegraph) != 0x55) {   // push ebp: the function is where it should be
 		Log("Actor bones: 0x%08X is not Animation::SetDelayUpdateScenegraph; actor bones left alone",
@@ -1924,14 +1885,6 @@ static void InstallThrottleHooks() {
 			}
 		}
 		Log("Actor bone hook: %d of 3 bone transform calls", bones);
-	}
-	const uintptr_t at = Game::Call_ParticlesOnly;
-	const uintptr_t target = *(uint8_t*)at == 0xE8 ? at + 5 + *(int32_t*)(at + 1) : 0;
-	if (target == Game::Fn_ParticlesOnly) {
-		ReplaceCall(at, &ParticlesOnlyHook);
-		Log("0x%08X -> 0x%08X (vanilla) RunQueuedParticleUpdates -> UpdateParticlesOnly", (unsigned)at, (unsigned)target);
-	} else {
-		Log("0x%08X -> 0x%08X (another plugin, left alone) RunQueuedParticleUpdates -> UpdateParticlesOnly", (unsigned)at, (unsigned)target);
 	}
 }
 
@@ -1957,11 +1910,7 @@ static void LogSettings() {
 			gSet.animInterval);
 	else
 		Log("Actor bones: every frame for all actors (AnimThrottle off or AnimInterval=1)");
-	if (gSet.particleThrottle && gSet.particleInterval > 1)
-		Log("Particles: on objects behind cover or outside the view, %.0f+ units away, update every %d frames",
-			gSet.particleNearDistance, gSet.particleInterval);
-	else
-		Log("Particles: every frame (ParticleThrottle off or ParticleInterval=1)");
+	Log("Particles: never touched (objects holding particle systems are never hidden)");
 	Log("Land: %s, height margin %.0f units", gSet.landCulling ? "quadrants tested and hidden like objects" :
 		"never touched (LandCulling off)", gSet.landMargin);
 	Log("Distant terrain LOD: %s", gSet.lodTerrain ? "chunks tested and hidden like land" : "never touched (TerrainLOD off)");
@@ -2024,7 +1973,6 @@ static void InstallHooks() {
 	gActivatorsOn = gSet.activatorCulling;
 	gRevealOn = gSet.revealDepth > 0.0f;
 	gAnimThrottleOn = gSet.animThrottle;
-	gParticleThrottleOn = gSet.particleThrottle;
 	gLandOn = gSet.landCulling;
 	gGrassOn = gSet.grassCulling;
 	gState = Occlusion::kInstalled;
@@ -2068,7 +2016,6 @@ namespace Occlusion {
 		if (c.activatorCulling != old.activatorCulling) gActivatorsOn = c.activatorCulling;
 		gRevealOn = c.revealDepth > 0.0f;
 		if (c.animThrottle != old.animThrottle) gAnimThrottleOn = c.animThrottle;
-		if (c.particleThrottle != old.particleThrottle) gParticleThrottleOn = c.particleThrottle;
 		if (c.landCulling != old.landCulling) gLandOn = c.landCulling;
 		if (c.grassCulling != old.grassCulling) gGrassOn = c.grassCulling;
 	}

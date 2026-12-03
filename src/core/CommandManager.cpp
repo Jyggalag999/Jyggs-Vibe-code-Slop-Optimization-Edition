@@ -1,4 +1,5 @@
 #include "CellProfiler.h"
+#include "WeatherClass.h"
 static CommandParam SetCustomConstantParams[5] = {
 
 	{ "string",	CommandParam::ParamType::kParamType_String, 0 },
@@ -28,6 +29,12 @@ static CommandParam SetSettingParams[3] = {
 	{ "string",	CommandParam::ParamType::kParamType_String, 0 },
 	{ "string",	CommandParam::ParamType::kParamType_String, 0 },
 	{ "float",  CommandParam::ParamType::kParamType_Float,  0 },
+
+};
+
+static CommandParam ForceRainParams[1] = {
+
+	{ "int",	CommandParam::ParamType::kParamType_Integer, 0 },
 
 };
 
@@ -181,6 +188,15 @@ static bool CommandExecuter_CameraReset(CommandArgs Args) {
 
 }
 
+static bool CommandExecuter_ForceRain(CommandArgs Args) {
+
+	int On;
+
+	if (Pointers::Functions::ExtractArgs(Args.paramInfo, Args.arg1, Args.opcodeOffset, Args.thisObj, Args.Obj, Args.scriptObj, Args.eventList, &On)) TheCommandManager->Commands.ForceRain(Args.result, On);
+	return true;
+
+}
+
 static CommandInfo CommandInfo_GetVersion					= { CommandPrefix"GetVersion", "", 0, "Returns the plugin version (console command only)", 0, 0, NULL, CommandExecuter_GetVersion, NULL, NULL, 0 };
 static CommandInfo CommandInfo_GetLocationName				= { CommandPrefix"GetLocationName", "", 0, "Gets the name of the current worldspace and current cell(console command only)", 0, 0, NULL, CommandExecuter_GetLocationName, NULL, NULL, 0 };
 static CommandInfo CommandInfo_SetExtraEffectEnabled		= { CommandPrefix"SetExtraEffectEnabled", "", 0, "Enables or disables a custom effect", 0, 2, SetExtraEffectEnabledParams, CommandExecuter_SetExtraEffectEnabled, NULL, NULL, 0 };
@@ -194,6 +210,7 @@ static CommandInfo CommandInfo_CameraTranslateToPosition	= { CommandPrefix"Camer
 static CommandInfo CommandInfo_CameraRotateToPosition		= { CommandPrefix"CameraRotateToPosition", "", 0, "Rotates the camera in the world (yaw, pitch, roll)", 0, 3, CameraTranslateToPositionParams, CommandExecuter_CameraRotateToPosition, NULL, NULL, 0 };
 static CommandInfo CommandInfo_CameraLookAt					= { CommandPrefix"CameraLookAt", "", 0, "Looks at the ref with an offset", 0, 4, CameraTranslateParams, CommandExecuter_CameraLookAt, NULL, NULL, 0 };
 static CommandInfo CommandInfo_CameraLookAtPosition			= { CommandPrefix"CameraLookAtPosition", "", 0, "Looks at the position in the world", 0, 3, CameraTranslateToPositionParams, CommandExecuter_CameraLookAtPosition, NULL, NULL, 0 };
+static CommandInfo CommandInfo_ForceRain					= { CommandPrefix"ForceRain", "", 0, "1 = force a rainy weather and hold it, 0 = release back to the climate", 0, 1, ForceRainParams, CommandExecuter_ForceRain, NULL, NULL, 0 };
 static CommandInfo CommandInfo_CameraReset					= { CommandPrefix"CameraReset", "", 0, "Resets the camera to the normal state", 0, 0, NULL, CommandExecuter_CameraReset, NULL, NULL, 0 };
 
 static bool Papyrus_SetExtraEffectEnabled(BSFixedString Name, bool Value) {
@@ -221,9 +238,9 @@ void CommandManager::Initialize(const PluginInterface* Interface) {
 	TheCommandManager = new CommandManager();
 
 	void* CommandExecuters[] = { CommandExecuter_IsThirdPerson };
-	CommandInfo* CommandInfos[] = { &CommandInfo_GetVersion, &CommandInfo_GetLocationName, &CommandInfo_SetExtraEffectEnabled, &CommandInfo_SetCustomConstant, &CommandInfo_GetWeatherName, &CommandInfo_GetSetting, &CommandInfo_SetSetting, &CommandInfo_CameraTranslate, &CommandInfo_CameraRotate, &CommandInfo_CameraTranslateToPosition, &CommandInfo_CameraRotateToPosition, &CommandInfo_CameraLookAt, &CommandInfo_CameraLookAtPosition, &CommandInfo_CameraReset };
+	CommandInfo* CommandInfos[] = { &CommandInfo_GetVersion, &CommandInfo_GetLocationName, &CommandInfo_SetExtraEffectEnabled, &CommandInfo_SetCustomConstant, &CommandInfo_GetWeatherName, &CommandInfo_GetSetting, &CommandInfo_SetSetting, &CommandInfo_CameraTranslate, &CommandInfo_CameraRotate, &CommandInfo_CameraTranslateToPosition, &CommandInfo_CameraRotateToPosition, &CommandInfo_CameraLookAt, &CommandInfo_CameraLookAtPosition, &CommandInfo_CameraReset, &CommandInfo_ForceRain };
 	void* PapyrusCommands[] = { Papyrus_SetExtraEffectEnabled, Papyrus_SetCustomConstant };
-	TheCommandManager->RegisterCommands(Interface, CommandExecuters, CommandInfos, 14, PapyrusCommands);
+	TheCommandManager->RegisterCommands(Interface, CommandExecuters, CommandInfos, 15, PapyrusCommands);
 
 }
 
@@ -399,5 +416,133 @@ void CommandManager::PluginCommands::CameraReset(double* result) {
 	CameraCommands->IsLookingAt = false;
 	CameraCommands->IsLookingAtPosition = false;
 	*result = 1;
+
+}
+
+// How well a weather rains, best first: 3 = type Rainy with a precipitation model, 2 = a rain / storm precipitation model (weather mods often
+// type a raining weather Cloudy), 1 = type Rainy without a model, 0 = not rainy. Snow never counts.
+static int RainScore(TESWeather* Weather) {
+
+	if (!Weather) return 0;
+	const UInt8 type = Weather->GetWeatherType();
+	if (type == TESWeather::WeatherType::kType_Snow) return 0;
+	bool model = false, rainModel = false;
+	__try {
+		const char* path = Weather->model.nifPath.m_data;
+		if (path && path[0]) {
+			model = true;
+			char low[260]; size_t n = 0;
+			for (; n + 1 < sizeof(low) && path[n]; n++) low[n] = (char)tolower((unsigned char)path[n]);
+			low[n] = 0;
+			rainModel = strstr(low, "rain") || strstr(low, "storm") || strstr(low, "precip");
+		}
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) { model = rainModel = false; }
+	if (type == TESWeather::WeatherType::kType_Rainy) return model ? 3 : 1;
+	return rainModel ? 2 : 0;
+
+}
+
+bool CommandManager::ForceRain(bool On, std::string& Message) {
+
+	Sky* sky = Tes ? Tes->sky : NULL;
+	if (!sky) { Message = "No sky loaded."; return false; }
+	if (!On) {
+		sky->ResetWeather();
+		Message = "Weather released back to the climate.";
+		return true;
+	}
+	TESWeather* pick = NULL;
+	int best = 0;
+	bool fromClimate = false;
+	int total = 0;
+	// the climate's own weathers first (best score wins), else every loaded weather
+	if (sky->firstClimate) {
+		for (TList<TESClimate::WeatherType>::Iterator Itr = sky->firstClimate->weatherTypes.Begin(); !Itr.End() && Itr.Get(); ++Itr) {
+			total++;
+			const int score = RainScore(Itr.Get()->weather);
+			if (score > best) { best = score; pick = Itr.Get()->weather; fromClimate = true; }
+		}
+	}
+	if (!pick && DataHandler) {
+		for (TList<TESWeather>::Iterator Itr = DataHandler->weathers.Begin(); !Itr.End() && Itr.Get(); ++Itr) {
+			const int score = RainScore(Itr.Get());
+			if (score > best) { best = score; pick = Itr.Get(); }
+		}
+	}
+	if (!pick) {
+		char buf[120];
+		sprintf_s(buf, "No rainy weather found (climate has %d weathers, none rain).", total);
+		Message = buf;
+		return false;
+	}
+	sky->SetWeatherOverride(pick);
+	const char* name = ((TESForm*)pick)->GetEditorName();
+	static const char* kWhy[4] = { "", "type Rainy, no precipitation model", "rain precipitation model", "type Rainy with precipitation" };
+	Message = std::string("Forced weather ") + (name ? name : "(unnamed)") + " (" + kWhy[best & 3] + (fromClimate ? ", from the current climate)." : ", not in the current climate).");
+	return true;
+
+}
+
+void CommandManager::PluginCommands::ForceRain(double* result, int On) {
+
+	std::string message;
+	*result = CommandManager::ForceRain(On != 0, message) ? 1 : 0;
+	Pointers::Functions::PrintToConsole(message.c_str());
+
+}
+
+// How well a weather snows, best first: 3 = type Snow with a snow precipitation model, 2 = a snow precipitation model (any type),
+// 1 = type Snow without one, 0 = no snow.
+static int SnowScore(TESWeather* Weather) {
+
+	const int reason = WeatherClass::SnowReason(Weather);
+	if (!reason) return 0;
+	char model[260];
+	const bool snowModel = WeatherClass::PrecipitationModel(Weather, model, sizeof(model)) && (strstr(model, "snow") || strstr(model, "blizzard"));
+	if (reason == 1) return snowModel ? 3 : 1;
+	return 2;
+
+}
+
+bool CommandManager::ForceSnow(bool On, std::string& Message) {
+
+	Sky* sky = Tes ? Tes->sky : NULL;
+	if (!sky) { Message = "No sky loaded."; return false; }
+	if (!On) {
+		sky->ResetWeather();
+		Message = "Weather released back to the climate.";
+		return true;
+	}
+	TESWeather* pick = NULL;
+	int best = 0;
+	bool fromClimate = false;
+	int total = 0;
+	// the climate's own weathers first (best score wins), else every loaded weather
+	if (sky->firstClimate) {
+		for (TList<TESClimate::WeatherType>::Iterator Itr = sky->firstClimate->weatherTypes.Begin(); !Itr.End() && Itr.Get(); ++Itr) {
+			total++;
+			const int score = SnowScore(Itr.Get()->weather);
+			if (score > best) { best = score; pick = Itr.Get()->weather; fromClimate = true; }
+		}
+	}
+	if (!pick && DataHandler) {
+		for (TList<TESWeather>::Iterator Itr = DataHandler->weathers.Begin(); !Itr.End() && Itr.Get(); ++Itr) {
+			const int score = SnowScore(Itr.Get());
+			if (score > best) { best = score; pick = Itr.Get(); }
+		}
+	}
+	if (!pick) {
+		char buf[160];
+		sprintf_s(buf, "No snow weather found (climate has %d weathers, none snow; no loaded weather is typed Snow or has a snow model).", total);
+		Message = buf;
+		return false;
+	}
+	sky->SetWeatherOverride(pick);
+	const char* name = ((TESForm*)pick)->GetEditorName();
+	static const char* kWhy[4] = { "", "type Snow, no precipitation model", "snow precipitation model", "type Snow with a snow model" };
+	Message = std::string("Forced weather ") + (name ? name : "(unnamed)") + " (" + kWhy[best & 3] + (fromClimate ? ", from the current climate)." : ", not in the current climate).");
+	if (best == 2 && !WeatherClass::DetectionOn()) Message += " Snow detection is off, so the game state does not count it as snow.";
+	return true;
 
 }

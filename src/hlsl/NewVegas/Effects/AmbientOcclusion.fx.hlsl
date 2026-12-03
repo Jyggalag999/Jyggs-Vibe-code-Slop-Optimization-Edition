@@ -52,6 +52,7 @@ VSOUT FrameVS(VSIN IN)
 #include "Includes/BlurDepth.hlsl"
 #include "Includes/Helpers.hlsl"
 #include "Includes/Normals.hlsl"
+#include "Includes/ScopeLens.hlsl"
 
 
 // returns a semi random float3 between 0 and 1 based on the given seed.
@@ -146,6 +147,7 @@ float4 Expand(VSOUT IN) : COLOR0
 float4 Combine(VSOUT IN) : COLOR0
 {
 	float3 color = tex2D(TESR_SourceBuffer, IN.UVCoord).rgb;
+	[branch] if (IsScopeLens(IN.UVCoord)) return float4(color, 1.0f);
 	color = pows(color,2.2); // linearise
 	float ao = lerp(AOclamp, 1.0, tex2D(TESR_RenderedBuffer, IN.UVCoord).r);
 
@@ -361,7 +363,9 @@ float4 CombineAO(float3 color, float aoTerm)
 
 float4 DedicatedCombine(VSOUT IN) : COLOR0
 {
-	return CombineAO(tex2D(TESR_RenderedBuffer, IN.UVCoord).rgb, tex2D(NVR_AOBuffer, IN.UVCoord).r);
+	float3 color = tex2D(TESR_RenderedBuffer, IN.UVCoord).rgb;
+	[branch] if (IsScopeLens(IN.UVCoord)) return float4(color, 1.0f);
+	return CombineAO(color, tex2D(NVR_AOBuffer, IN.UVCoord).r);
 }
 
 technique DedicatedAO

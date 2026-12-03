@@ -2,6 +2,8 @@
 #define RESZ_CODE 0x7FA05000
 #include "GpuProfiler.h"
 #include "PortalLights.h"
+#include "SkyColors.h"
+#include "WeatherClass.h"
 
 /**
 * Initializes the Shader Manager Singleton.
@@ -83,6 +85,7 @@ void ShaderManager::Initialize() {
 	TheShaderManager->RegisterEffect<UnderwaterEffect>(&TheShaderManager->Effects.Underwater);
 	TheShaderManager->RegisterEffect<VolumetricFogEffect>(&TheShaderManager->Effects.VolumetricFog);
 	TheShaderManager->RegisterEffect<WaterLensEffect>(&TheShaderManager->Effects.WaterLens);
+	TheShaderManager->RegisterEffect<SnowLensEffect>(&TheShaderManager->Effects.SnowLens);
 	TheShaderManager->RegisterEffect<WetWorldEffect>(&TheShaderManager->Effects.WetWorld);
 	TheShaderManager->RegisterEffect<SMAAEffect>(&TheShaderManager->Effects.SMAA);
 
@@ -190,6 +193,48 @@ void ShaderManager::RegisterConstant(const char* Name, D3DXVECTOR4* FloatValue)
 }
 
 
+// Adapted from Vegas Shaders (core/ShaderManager.cpp). For the length of an extra camera's scene the memory the TESR_
+// camera constants point at holds that camera's values; the picture's size is the reciprocal resolution (the sky rebuilds
+// its view direction from the pixel). Sun shadow maps are not moved: NVGX's object shaders read none. The caller forces the
+// next shader bind to upload again after each call (Render.cpp), since constants only reach a shader when its handle changes.
+namespace {
+	struct ExtraCameraSave {
+		bool						active = false;
+		RenderManager::CameraState	camera;
+		D3DXVECTOR4					reciprocal, viewLight, screenLight;
+	};
+	ExtraCameraSave ExtraSave;
+}
+
+bool ShaderManager::BeginExtraCamera(NiCamera* camera, UINT width, UINT height) {
+	ExtraCameraSave& s = ExtraSave;
+	if (s.active || !camera || !width || !height) return false;
+	TheRenderManager->SaveCameraState(&s.camera);
+	if (!TheRenderManager->SetupExtraCamera(camera)) return false;	// (it changed nothing)
+	s.active = true;
+
+	s.reciprocal = ShaderConst.ReciprocalResolution;
+	s.viewLight = ShaderConst.ViewSpaceLightDir;
+	s.screenLight = ShaderConst.ScreenSpaceLightDir;
+	// x, y: one pixel of the picture in uv; z: its aspect ratio; w: kept (the field of view CameraManager puts there)
+	ShaderConst.ReciprocalResolution = D3DXVECTOR4(1.0f / (float)width, 1.0f / (float)height, (float)width / (float)height, s.reciprocal.w);
+	D3DXVec4Transform(&ShaderConst.ScreenSpaceLightDir, &ShaderConst.SunDir, &TheRenderManager->ViewProjMatrix);
+	D3DXVec4Normalize(&ShaderConst.ScreenSpaceLightDir, &ShaderConst.ScreenSpaceLightDir);
+	D3DXVec4Transform(&ShaderConst.ViewSpaceLightDir, &ShaderConst.SunDir, &TheRenderManager->ViewMatrix);
+	D3DXVec4Normalize(&ShaderConst.ViewSpaceLightDir, &ShaderConst.ViewSpaceLightDir);
+	return true;
+}
+
+void ShaderManager::EndExtraCamera() {
+	ExtraCameraSave& s = ExtraSave;
+	if (!s.active) return;
+	s.active = false;
+	TheRenderManager->RestoreCameraState(&s.camera);
+	ShaderConst.ReciprocalResolution = s.reciprocal;
+	ShaderConst.ViewSpaceLightDir = s.viewLight;
+	ShaderConst.ScreenSpaceLightDir = s.screenLight;
+}
+
 void ShaderManager::InitializeConstants() {
 
 	ShaderConst.pWeather = NULL;
@@ -258,11 +303,32 @@ void ShaderManager::UpdateConstants() {
 	if (GameState.isCellChanged) TheSettingManager->SettingsChanged = true; // force update constants during cell transition
 
 	GameState.isUnderwater = Tes->sky->GetIsUnderWater();
-	GameState.isRainy = currentWeather?currentWeather->GetWeatherType() == TESWeather::WeatherType::kType_Rainy : false;
+	// snow detection (WeatherClass, on by default): a snow precipitation model counts as snow and wins over the Rainy type; off or
+	// Compat.OriginalBehaviour: the stock rule (type only)
+	GameState.isRainy = WeatherClass::IsRainyType(currentWeather);
 #ifdef NVR_DEV
 	if (TheSettingManager->GetSettingI("Main.Develop.Main", "ForceRainy") != 0) GameState.isRainy = true; // dev build: rain effects without a rainy weather
 #endif
-	GameState.isSnow = currentWeather?currentWeather->GetWeatherType() == TESWeather::WeatherType::kType_Snow : false;
+	GameState.isSnow = WeatherClass::IsSnow(currentWeather);
+#ifdef NVR_DEV
+	if (TheSettingManager->GetSettingI("Main.Develop.Main", "ForceSnowy") != 0) { GameState.isSnow = true; GameState.isRainy = false; } // dev build: snow effects without a snow weather
+#endif
+	{
+		// why, once per weather change (or a detection switch)
+		static TESWeather* loggedWeather = nullptr;
+		static int loggedRule = -1;
+		const int rule = WeatherClass::DetectionOn() ? 1 : 0;
+		if (currentWeather && (currentWeather != loggedWeather || rule != loggedRule)) {
+			loggedWeather = currentWeather;
+			loggedRule = rule;
+			char model[260];
+			WeatherClass::PrecipitationModel(currentWeather, model, sizeof(model));
+			const char* name = currentWeather->GetEditorName();
+			Logger::Log("Weather: %08X '%s' type %d: %s (%s; snow detection %s, precipitation model '%s')", currentWeather->refID, name ? name : "",
+				(int)currentWeather->GetWeatherType(), GameState.isSnow ? "snow" : (GameState.isRainy ? "rainy" : "no snow or rain"),
+				(GameState.isSnow && !WeatherClass::IsSnow(currentWeather)) ? "dev ForceSnowy" : WeatherClass::SnowReasonName(rule ? WeatherClass::SnowReason(currentWeather) : (GameState.isSnow ? 1 : 0)), rule ? "on" : "off (type only)", model);
+		}
+	}
 
 	TimeGlobals* GameTimeGlobals = TimeGlobals::Get();
 	float GameHour = fmod(GameTimeGlobals->GameHour->data, 24); // make sure the hours values are less than 24
@@ -414,6 +480,7 @@ void ShaderManager::UpdateConstants() {
 
 		// sky settings are used in several shaders whether the shader is active or not
 		ShaderConst.SunAmount.w = TheSettingManager->GetSettingF("Shaders.Sky.Main", "GlareStrength");
+		SkyColors::UpdateSettings();	// preset-owned sky colours (applied in Sky::UpdateColors, next frame)
 		timer.LogTime("ShaderManager::UpdateSettings for shaders & effects");
 		const float updateMs = settingsTimer.LogTime("ShaderManager::UpdateSettings pass");	// Locations blend cost log
 		TheSettingManager->UpdateCount++;
@@ -457,17 +524,23 @@ float ShaderManager::GetTransitionValue(float Day, float Night, float Interior) 
 
 
 ShaderCollection* ShaderManager::GetShaderCollection(const char* Name) {
+	return MatchShaderCollection(Shaders, Name);
+}
 
-	if (!memcmp(Name, "WATER", 5)) return Shaders.Water;
-	if (!memcmp(Name, "GRASS", 5)) return Shaders.Grass;
-	if (!memcmp(Name, "ISHDR", 5) || !memcmp(Name, "HDR", 3)) return Shaders.Tonemapping; // tonemapping shaders have different names between New vegas and Oblivion
-	if (!memcmp(Name, "PAR", 3)) return Shaders.POM;
-	//if (!memcmp(Name, "SKIN", 4)) return Shaders.Skin; // temporarily disabled, the shaders are half broken
-	if (!memcmp(Name, "SKY", 3)) return Shaders.Sky;
-	if (strstr(BloodShaders, Name)) return Shaders.Blood;
+// The rule that picks a game shader's collection, on any set of collections (CompileSplash runs it on its own
+// temporary set while effects load, before the real ones exist).
+ShaderCollection* ShaderManager::MatchShaderCollection(const ShadersStruct& s, const char* Name) {
 
-	if (Shaders.PBR->GetTemplate(Name).Name != NULL) return Shaders.PBR;
-	if (Shaders.Terrain->GetTemplate(Name).Name != NULL) return Shaders.Terrain;
+	if (!memcmp(Name, "WATER", 5)) return s.Water;
+	if (!memcmp(Name, "GRASS", 5)) return s.Grass;
+	if (!memcmp(Name, "ISHDR", 5) || !memcmp(Name, "HDR", 3)) return s.Tonemapping; // tonemapping shaders have different names between New vegas and Oblivion
+	if (!memcmp(Name, "PAR", 3)) return s.POM;
+	//if (!memcmp(Name, "SKIN", 4)) return s.Skin; // temporarily disabled, the shaders are half broken
+	if (!memcmp(Name, "SKY", 3)) return s.Sky;
+	if (strstr(BloodShaders, Name)) return s.Blood;
+
+	if (s.PBR && s.PBR->GetTemplate(Name).Name != NULL) return s.PBR;	// null before the collections are registered
+	if (s.Terrain && s.Terrain->GetTemplate(Name).Name != NULL) return s.Terrain;
 
 	return NULL;
 }
@@ -916,7 +989,7 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	{
 		EffectRecord* const order[] = {
 			Effects.TAA, Effects.Rain, Effects.Snow, Effects.BloomLegacy, Effects.HeatHaze, Effects.Coloring, Effects.Lut, Effects.DepthOfField,
-			Effects.MotionBlur, Effects.BloodLens, Effects.WaterLens, Effects.LowHF,
+			Effects.MotionBlur, Effects.BloodLens, Effects.WaterLens, Effects.SnowLens, Effects.LowHF,
 			Effects.SMAA, Effects.Sharpening, Effects.Cinema, Effects.ImageAdjust, Effects.SkyDither, Effects.Debug };
 		EffectRecord* last = nullptr;
 		for (EffectRecord* effect : order)
@@ -945,6 +1018,8 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	// lens effects
 	Effects.BloodLens->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 	Effects.WaterLens->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
+	// snow on the lens (flakes, drops, frost): its cell and frost updates into its own targets, then the composite
+	Effects.SnowLens->RenderLens(Device, RenderTarget, TheTextureManager->RenderedSurface, SourceSurface);
 	Effects.LowHF->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 
 	Effects.SMAA->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);

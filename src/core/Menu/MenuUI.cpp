@@ -77,10 +77,12 @@ namespace {
 	constexpr const char* kSun = "@Sun";	// Sun page: the sun disk and god ray colour (Sky.Main SunDiskForce keys)
 	constexpr const char* kKeybinds = "@Keybinds";
 	constexpr const char* kOur = "@OurFeatures";	// "New features" overview page (the toml page OurFeatures.Main opens it too)
+	constexpr const char* kSkyColors = "@SkyColors";	// Sky colours page (Shaders.SkyColors: presets own the weather colours)
 	constexpr const char* kWeather = "@Weather";	// Weather page; a "Weathers.<id>" selection shows on it too
 
 	std::vector<Category>		gCategories;
 	std::vector<SearchEntry>	gSearchIndex;
+	std::vector<std::string>	gWeatherNames;		// the load order's weathers, read from game data on each open (not from the toml)
 	bool						gBuilt = false;
 	std::string					gSelected;
 	std::string					gWeatherMsg;		// result of the last "Save NVR preset for this weather"
@@ -178,7 +180,7 @@ namespace {
 
 	// The effects of the New features page are forced off by Compat.OriginalBehaviour: their switches show that instead of looking on.
 	bool IsStockForced(const std::string& name) {
-		static const char* const names[] = { "AmbientLight", "VolumetricLight", "HeatHaze", "VolumetricClouds", "Sandstorm", "Lightning", "TAA", "SkyDither" };
+		static const char* const names[] = { "AmbientLight", "VolumetricLight", "HeatHaze", "VolumetricClouds", "Sandstorm", "SnowLens", "Lightning", "TAA", "SkyDither" };
 		if (!gStockNow) return false;
 		for (const char* n : names) if (name == n) return true;
 		return false;
@@ -219,7 +221,7 @@ namespace {
 			if (name == "Status") // the switch in the header replaces Status.Enabled
 				list.erase(std::remove_if(list.begin(), list.end(), [](const ConfigNode& n) { return !strcmp(n.Key, "Enabled"); }), list.end());
 #ifndef NVR_DEV
-			list.erase(std::remove_if(list.begin(), list.end(), [](const ConfigNode& n) { return !strcmp(n.Key, "ForceRainy") || !strcmp(n.Key, "TestScript"); }), list.end());	// dev-build settings
+			list.erase(std::remove_if(list.begin(), list.end(), [](const ConfigNode& n) { return !strcmp(n.Key, "ForceRainy") || !strcmp(n.Key, "ForceSnowy") || !strcmp(n.Key, "TestScript"); }), list.end());	// dev-build settings
 #endif
 			if (list.empty()) continue;
 
@@ -294,6 +296,7 @@ namespace {
 	void BuildSidebar() {
 		gCategories.clear();
 		gSearchIndex.clear();
+		Data().MenuSections(gWeatherNames, "Weathers");
 
 		std::vector<std::string> top;
 		Data().MenuSections(top, nullptr);
@@ -302,8 +305,10 @@ namespace {
 			c.name = cat;
 			std::vector<std::string> items;
 			Data().MenuSections(items, cat.c_str());
-			for (const std::string& i : items)
+			for (const std::string& i : items) {
+				if (cat == "Shaders" && i == "SkyColors") continue;	// no effect behind it (no switch): its page is Sky colours (New features, Look)
 				c.items.push_back({ cat + "." + i, i, cat == "Shaders", cat == "Weathers" });
+			}
 			gCategories.push_back(std::move(c));
 		}
 
@@ -384,9 +389,14 @@ namespace {
 		bool edited;
 		float f = (float)cur;
 		int iv = (int)floor(cur + 0.5);
+		const float step = isInt ? 1.0f : MenuWidgets::FloatSliderStep(lo, hi);
 		ImGui::SetNextItemWidth(std::max(30.0f, width - valW - ImGui::GetStyle().ItemSpacing.x));
-		if (isInt) edited = ImGui::SliderInt("##v", &iv, (int)lo, (int)hi, "");
-		else edited = ImGui::SliderFloat("##v", &f, lo, hi, "");
+		if (isInt) {
+			edited = ImGui::SliderInt("##v", &iv, (int)lo, (int)hi, "");
+			float fi = (float)iv;
+			if (MenuWidgets::ArrowStep(&fi, 1.0f, lo, hi)) { iv = (int)fi; edited = true; }
+		}
+		else edited = MenuWidgets::SliderStepped("##v", &f, lo, hi, "", step);	// drag/arrows in steps; typing stays exact
 
 		const ImGuiID itemId = ImGui::GetItemID();
 		const bool itemActivated = ImGui::IsItemActivated();
@@ -398,7 +408,8 @@ namespace {
 		{
 			const bool typing = gFieldId == id;
 			char shown[64];
-			snprintf(shown, sizeof(shown), "%s", FormatNumber(isInt ? (double)iv : (double)f, isInt).c_str());
+			if (!isInt && MenuWidgets::OnStepGrid(f, step)) snprintf(shown, sizeof(shown), MenuWidgets::StepFormat(f, step, "%g"), f);	// 1.0, 1.1 / 0.25
+			else snprintf(shown, sizeof(shown), "%s", FormatNumber(isInt ? (double)iv : (double)f, isInt).c_str());
 			ImGui::SetNextItemWidth(valW);
 			const bool enter = ImGui::InputText("##num", typing ? gFieldBuf : shown, typing ? sizeof(gFieldBuf) : sizeof(shown),
 				ImGuiInputTextFlags_CharsScientific | ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue);
@@ -754,6 +765,7 @@ namespace {
 		const bool slots = Data().TimeSlotsEnabled() && lst.TimeSlotsOn;
 		if (!slots && !slotPick.empty()) { slotPick.clear(); Data().SetSlotPreview(""); }
 		if (!slotPick.empty() && lst.Preview.empty()) slotPick.clear();	// the preview ended when the menu closed
+		else if (slotPick.empty() && !lst.Preview.empty()) slotPick = lst.Preview;	// picked in the Locations window (one shared preview)
 		ImGui::SameLine();
 		if (slots) {
 			ImGui::SetNextItemWidth(160.0f);
@@ -806,20 +818,18 @@ namespace {
 		ImGui::InputTextWithHint("##wfilter", "Filter weathers", gWeatherFilter, sizeof(gWeatherFilter));
 		ImGui::BeginChild("##wlist", ImVec2(0, 0), ImGuiChildFlags_None);
 		const std::string q = Lower(gWeatherFilter);
-		for (const Category& c : gCategories) {
-			if (c.name != "Weathers") continue;
-			for (const Item& i : c.items) {
-				if (!q.empty() && Lower(i.name).find(q) == std::string::npos) continue;
-				const bool isCurrent = !current.empty() && !_stricmp(i.name.c_str(), current.c_str());
-				const bool selected = gSelected == i.path;
-				ImGui::PushID(i.path.c_str());
-				if (isCurrent) ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Accent());
-				if (ImGui::Selectable(i.name.c_str(), selected)) Select(i.path);
-				if (isCurrent) ImGui::PopStyleColor();
-				if (isCurrent) Tip("Current weather");
-				if (selected && gWeatherScrollTo) { ImGui::SetScrollHereY(0.3f); gWeatherScrollTo = false; }
-				ImGui::PopID();
-			}
+		for (const std::string& name : gWeatherNames) {
+			if (!q.empty() && Lower(name).find(q) == std::string::npos) continue;
+			const std::string path = "Weathers." + name;
+			const bool isCurrent = !current.empty() && !_stricmp(name.c_str(), current.c_str());
+			const bool selected = gSelected == path;
+			ImGui::PushID(path.c_str());
+			if (isCurrent) ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Accent());
+			if (ImGui::Selectable(name.c_str(), selected)) Select(path);
+			if (isCurrent) ImGui::PopStyleColor();
+			if (isCurrent) Tip("Current weather");
+			if (selected && gWeatherScrollTo) { ImGui::SetScrollHereY(0.3f); gWeatherScrollTo = false; }
+			ImGui::PopID();
 		}
 		ImGui::EndChild();
 	}
@@ -856,6 +866,34 @@ namespace {
 			gWeatherMsgFor = kWeather;
 		}
 		Tip("Write every weather of the load order to Data\\KEYWORDS\\NVR_Weathers.ini, grouped by the plugin that created it (WeatherID=Weather_WeatherID). Edit the right side to point many weathers at one NVR preset (keyword = preset name). A re-dump keeps every line and only adds new weathers.");
+		ImGui::SameLine();
+		if (ImGui::Button("Force rain")) {
+			std::string msg;
+			gWeatherMsgError = !Data().ForceRain(true, msg);
+			gWeatherMsg = msg;
+			gWeatherMsgFor = kWeather;
+		}
+		Tip("Hold a rainy weather (one of this climate's, else any rainy one) to test rain and WetWorld.");
+		ImGui::SameLine();
+		if (ImGui::Button("Force snow")) {
+			std::string msg;
+			gWeatherMsgError = !Data().ForceSnow(true, msg);
+			gWeatherMsg = msg;
+			gWeatherMsgFor = kWeather;
+		}
+		Tip("Hold a snow weather (typed Snow, or with a snow particle model) to test the snow effects and the snow lens. Vanilla New Vegas has almost none: it needs a weather mod with snow.");
+		ImGui::SameLine();
+		if (ImGui::Button("Release")) {
+			std::string msg;
+			gWeatherMsgError = !Data().ForceRain(false, msg);
+			gWeatherMsg = msg;
+			gWeatherMsgFor = kWeather;
+		}
+		Tip("Release a forced weather back to the climate's own.");
+		ImGui::SameLine();
+		bool forceStorm = Data().SettingF("Shaders.Sandstorm.Main", "ForceStorm") != 0.0f;
+		if (ImGui::Checkbox("Force sandstorm", &forceStorm)) { Data().SetBool("Shaders.Sandstorm.Main", "ForceStorm", forceStorm); gNeedLoad = true; }
+		Tip("Show the full sandstorm outdoors in any weather (the Sandstorm effect must be on). Same as Sandstorm > ForceStorm. Turn it off again before saving if you only wanted a look.");
 		// Shortcuts to the effect pages people usually change per weather.
 		static const char* const kWeatherEffects[][2] = { { "LUT", "Shaders.Lut" }, { "Fog", "Shaders.VolumetricFog" }, { "Sky", "Shaders.Sky" }, { "Sun", "@Sun" }, { "Clouds", "Shaders.VolumetricClouds" }, { "Tonemapping", "Shaders.Tonemapping" } };
 		for (const auto& e : kWeatherEffects) {
@@ -1019,7 +1057,7 @@ namespace {
 			Tip("Background opacity in see-through edit mode (" + Data().KeyName((int)Data().SettingF("Main.Menu.Keys", "KeySeeThrough")) + " while the menu is open): low values show the picture behind the menu as you edit.");
 			ImGui::SameLine(labelW);
 			ImGui::SetNextItemWidth(-1);
-			if (ImGui::SliderFloat("##EditOpacity", &opacity, 0.0f, 1.0f, "%.2f")) {
+			if (MenuWidgets::SliderStepped("##EditOpacity", &opacity, 0.0f, 1.0f, "%.1f", MenuWidgets::FloatSliderStep(0.0f, 1.0f))) {
 				char v[16];
 				snprintf(v, sizeof(v), "%.2f", opacity);
 				CommitStyleString("EditOpacity", v);
@@ -1134,6 +1172,138 @@ namespace {
 		if (ImGui::Checkbox("Tint disk with weather colour", &mojave)) SetSunBool("SunDiskWeatherColor", mojave);
 		Tip("Draw the disk tinted with the weather's sun colour at all times instead of NVR's sunset colour boost. Turned on by Set manually too.");
 		ImGui::TextDisabled("Save and Revert are in the bar at the top.");
+		ImGui::EndChild();
+	}
+
+	// ---- Sky colours page (Shaders.SkyColors): presets own the outdoor colours the weather normally sets.
+	// Keys and order match SkyColors.cpp (TESWeather colour order; tables in the record's ColorTime order).
+	const char* const kSkyMain = "Shaders.SkyColors.Main";
+	const char* const kSkyTypeKeys[10] = { "SkyUpper", "Fog", "CloudsLower", "Ambient", "Sunlight", "Sun", "Stars", "SkyLower", "Horizon", "CloudsUpper" };
+	const char* const kSkyTypeNames[10] = { "Sky (upper)", "Fog", "Clouds lower", "Ambient light", "Sunlight", "Sun disk", "Stars", "Sky (lower)", "Horizon", "Clouds upper" };
+	const char* const kSkyTypeTips[10] = {
+		"Top of the sky dome.",
+		"Distant fog and the background colour. Underwater the game still uses the water's fog.",
+		"The weather's 'clouds lower' colour (NVR's sky shader reads it).",
+		"Ambient light: the shaded sides of everything outdoors.",
+		"Sunlight: the colour of the sun's light on everything outdoors (and of the moon light at night).",
+		"The sun disk.",
+		"Stars.",
+		"Lower part of the sky dome.",
+		"Horizon band.",
+		"The weather's 'clouds upper' colour (NVR's sky shader reads it)." };
+	const char* const kSkyTimeSections[5] = { "Shaders.SkyColors.Sunrise", "Shaders.SkyColors.Day", "Shaders.SkyColors.Sunset", "Shaders.SkyColors.Night", "Shaders.SkyColors.HighNoon" };
+	const char* const kSkyTimeNames[5] = { "Sunrise", "Day", "High noon", "Sunset", "Night" };	// tabs, in day order
+	const int kSkyTimeOrder[5] = { 0, 1, 4, 2, 3 };	// tab -> table index
+	int gSkyTab = 1;				// Day
+	std::string gSkyMsg;
+	bool gSkyMsgError = false;
+
+	void SetSkyValue(const char* section, const char* key, const std::string& value) {
+		ConfigNode n;
+		if (!Data().FillNode(n, section, key)) return;
+		strncpy(n.Value, value.c_str(), sizeof(n.Value) - 1);
+		n.Value[sizeof(n.Value) - 1] = 0;
+		Data().SetSetting(n);
+		gNeedLoad = true;
+	}
+
+	// One colour row: the three 0-255 keys <prefix>R/G/B of a section.
+	void SkyColorRow(const char* section, const std::string& prefix, const char* label, const char* tip, float labelW) {
+		const std::string r = prefix + "R", g = prefix + "G", b = prefix + "B";
+		float col[3] = { Data().SettingF(section, r.c_str()) / 255.0f, Data().SettingF(section, g.c_str()) / 255.0f, Data().SettingF(section, b.c_str()) / 255.0f };
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted(label);
+		Tip(tip);
+		ImGui::SameLine(labelW);
+		ImGui::SetNextItemWidth(-1);
+		ImGui::PushID(prefix.c_str());
+		if (ImGui::ColorEdit3("##c", col, ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB | ImGuiColorEditFlags_Uint8)) {
+			SetSkyValue(section, r.c_str(), std::to_string((int)(col[0] * 255.0f + 0.5f)));
+			SetSkyValue(section, g.c_str(), std::to_string((int)(col[1] * 255.0f + 0.5f)));
+			SetSkyValue(section, b.c_str(), std::to_string((int)(col[2] * 255.0f + 0.5f)));
+		}
+		ImGui::PopID();
+	}
+
+	void DrawSkyColors() {
+		DrawPageTitle("Sky colours");
+		ImGui::Spacing();
+		ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
+		ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Muted());
+		ImGui::TextWrapped("The outdoor colours the weather normally sets: sky, fog, ambient light, sunlight, sun, stars, horizon and the vanilla cloud layers. "
+			"With 'Use the weather's colours' off, the tables below set them instead, and everything follows: lighting, fog, sky, NVR's shaders. "
+			"Exteriors only. The tables blend through location, weather and time presets like any other NVR value. "
+			"Per-weather colours (stormy skies for storms): force the weather on the Weather page, copy or edit here, then save that weather's NVR preset there.");
+		ImGui::PopStyleColor();
+		ImGui::Spacing();
+
+		bool useWeather = Data().SettingF(kSkyMain, "UseWeatherColours") != 0.0f;
+		if (ToggleSwitch("##useweather", &useWeather)) { Data().SetBool(kSkyMain, "UseWeatherColours", useWeather); gNeedLoad = true; }
+		Tip("On (default): colours come from the weather, stock picture, nothing is changed. Off: from the tables below. Empty tables are filled from the current weather the first time they are used, so turning this off looks the same until you edit a colour.");
+		ImGui::SameLine();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted("Use the weather's colours");
+		MenuNode stockNode;
+		const bool stockOn = Data().FillNode(stockNode, "Main.Main.Compat", "OriginalBehaviour") && atoi(stockNode.Value) != 0;
+		if (!useWeather && stockOn) ImGui::TextColored(MenuTheme::Warning(), "Stock NVR (Compat.OriginalBehaviour) is on: the tables are not used.");
+
+		const float labelW = 190.0f * MenuBackend::Scale();
+		ImGui::BeginDisabled(useWeather);
+		{
+			float strength = Data().SettingF(kSkyMain, "Strength");
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("Strength");
+			ImGui::SameLine(labelW);
+			ImGui::SetNextItemWidth(-1);
+			if (ImGui::SliderFloat("##strength", &strength, 0.0f, 1.0f, "%.2f")) {
+				char v[32];
+				snprintf(v, sizeof(v), "%.3f", strength);
+				SetSkyValue(kSkyMain, "Strength", v);
+			}
+			Tip("0 = the weather's colours, 1 = the tables. 0.2 is a nudge toward the tables.");
+			bool flash = Data().SettingF(kSkyMain, "KeepLightningFlash") != 0.0f;
+			if (ImGui::Checkbox("Keep the lightning flash", &flash)) { Data().SetBool(kSkyMain, "KeepLightningFlash", flash); gNeedLoad = true; }
+			Tip("Add the weather's lightning flash on top of the table's sunlight, ambient and lowest cloud layer.");
+		}
+		ImGui::EndDisabled();
+		ImGui::Spacing();
+
+		if (ImGui::Button("Copy from current weather")) {
+			gSkyMsgError = !Data().SkyColorsCopyWeather(gSkyMsg);
+			gNeedLoad = true;
+		}
+		Tip("Fill all five tables with the current weather's own colours (from its record). Save to keep them.");
+		ImGui::SameLine();
+		if (ImGui::Button("Copy current colours into this time")) {
+			gSkyMsgError = !Data().SkyColorsCopyCurrent(kSkyTimeOrder[gSkyTab], gSkyMsg);
+			gNeedLoad = true;
+		}
+		Tip("Copy the colours on screen right now (weather, time of day and Strength blended) into the time table below.");
+		if (!gSkyMsg.empty()) {
+			if (gSkyMsgError) ImGui::TextColored(MenuTheme::Warning(), "%s", gSkyMsg.c_str());
+			else ImGui::TextDisabled("%s", gSkyMsg.c_str());
+		}
+		ImGui::Spacing();
+
+		if (ImGui::BeginTabBar("##skytimes")) {
+			for (int i = 0; i < 5; i++) {
+				if (!ImGui::BeginTabItem(kSkyTimeNames[i])) continue;
+				gSkyTab = i;
+				const char* section = kSkyTimeSections[kSkyTimeOrder[i]];
+				ImGui::PushID(i);
+				for (int c = 0; c < 10; c++) SkyColorRow(section, kSkyTypeKeys[c], kSkyTypeNames[c], kSkyTypeTips[c], labelW);
+				ImGui::Spacing();
+				for (int l = 0; l < 4; l++) {
+					const std::string prefix = "Cloud" + std::to_string(l);
+					const std::string label = "Cloud layer " + std::to_string(l);
+					SkyColorRow(section, prefix, label.c_str(), "A vanilla cloud layer (the weather's cloud texture colour). Layer 0 is the lowest.", labelW);
+				}
+				ImGui::PopID();
+				ImGui::EndTabItem();
+			}
+			ImGui::EndTabBar();
+		}
+		ImGui::TextDisabled("The game blends Sunrise -> Day -> High noon -> Day -> Sunset -> Night with the climate's times. Save and Revert are in the bar at the top.");
 		ImGui::EndChild();
 	}
 
@@ -1638,7 +1808,7 @@ namespace {
 
 		ImGui::AlignTextToFramePadding();
 		ImGui::PushFont(MenuBackend::FontSemiBold());
-		ImGui::TextColored(MenuTheme::Accent(), "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)");	// the name, in the menu colour
+		ImGui::TextColored(MenuTheme::Accent(), "NVGX: New Vegas Graphics Extender");	// the name, in the menu colour
 		ImGui::PopFont();
 
 		const float total = ImGui::GetContentRegionMax().x;
@@ -1707,7 +1877,7 @@ void MenuUI::Draw() {
 	ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.70f, io.DisplaySize.y * 0.80f), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(900.0f * s, io.DisplaySize.x), std::min(560.0f * s, io.DisplaySize.y)), ImVec2(io.DisplaySize.x, io.DisplaySize.y));
 
-	ImGui::Begin("Jyggs NVR Unofficial Vibecode Slop (Optimization Edition) - Settings", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	ImGui::Begin("NVGX: New Vegas Graphics Extender - Settings", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
 	DrawHeaderBar(Data().HasUnsaved());
 
@@ -1730,6 +1900,7 @@ void MenuUI::Draw() {
 	else if (gSelected == kKeybinds) DrawKeybinds();
 	else if (gSelected == kStyle) DrawStyle();
 	else if (gSelected == kSun) DrawSun();
+	else if (gSelected == kSkyColors) DrawSkyColors();
 	else if (gSelected == kWeather || IsWeatherPath(gSelected)) DrawWeatherPage();
 	else if (!gSelected.empty()) DrawItem();
 	ImGui::EndChild();
@@ -1775,7 +1946,7 @@ namespace {
 	bool RtSkip(const ConfigNode& n) {
 		const std::string s = n.Section, k = n.Key;
 		if (s.find("Develop") != std::string::npos || s.find("Compat") != std::string::npos || s.compare(0, 9, "Main.Menu") == 0) return true;
-		return k == "TestScript" || k == "ForceRainy" || k == "Quality" || k == "PerformancePreset" || k == "OriginalBehaviour";
+		return k == "TestScript" || k == "ForceRainy" || k == "ForceSnowy" || k == "Quality" || k == "PerformancePreset" || k == "OriginalBehaviour";
 	}
 
 	// A new value for a cell, or false to skip it: bool flips; int/float only when the description gives an explicit [a-b] range.
