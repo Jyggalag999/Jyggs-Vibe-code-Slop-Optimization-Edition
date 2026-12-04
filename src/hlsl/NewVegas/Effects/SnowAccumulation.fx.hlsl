@@ -32,7 +32,7 @@ float4 TESR_SnowNightParams;	// x brightness of the snow at night (1 = as lit by
 float4 TESR_SunAmount;		// x daytime 0..1
 float4 TESR_SnowGroundParams;	// x 1 = textured snow (the ground textures are loaded), y crack fill, z grain strength, w sparkle
 float4 TESR_SandPileParams;	// x 1 = sand is drawn instead of snow, y wall coat strength, z wall height, w share on walls facing away
-float4 TESR_SandPileNoise;	// x how patchy the wall coat is
+float4 TESR_SandPileNoise;	// x how patchy the wall coat is, y share of open ground covered at full storm, z dune length (units), w 1 = debug: show the sand cover
 
 float4 TESR_ShadowLightPosition[12];
 float4 TESR_LightPosition[12];
@@ -61,6 +61,9 @@ static const float BloodRes = 1024.0f;	// must equal BloodStainsEffect::MapRes
 sampler2D TESR_SandGroundSampler : register(s13) < string ResourceName = "Effects\SandGround\sand_ground.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_SandGroundNormSampler : register(s14) < string ResourceName = "Effects\SandGround\sand_ground_n.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 static const float groundTile = 175.0f;	// world units one texture covers (the set is 2.5 m x 2.5 m, about 70 units per metre)
+static const float sandTile = 140.0f;	// the sand set is a 2 m x 2 m photo
+static const float2x2 sandTurn = float2x2(0.7986f, 0.6018f, -0.6018f, 0.7986f);	// 37 degrees: the wide sand sample, so the photo does not repeat in a grid
+static const float3 sandMean = float3(0.27f, 0.155f, 0.09f);	// the photo's mean albedo (linear), for sand without textures
 
 static const int KernelSize = 24;
 static const float diffusePower = 0.56f * TESR_SnowAccumulationParams.z;
@@ -576,12 +579,14 @@ float4 Snow( VSOUT IN ) : COLOR0
 
 	// ground snow textures: grain (albedo, normal, height), a second larger sample against visible tiling, cracks filled in
 	const bool textured = TESR_SnowGroundParams.x > 0.5f;
-	float2 guv = texPos / groundTile;
+	float2 guv = texPos / (sand ? sandTile : groundTile);
 	if (TESR_SnowDepthParams.w > 0.5f) guv += eyeDirection.xy * (mapDepth * TESR_SnowDepthParams.z * 0.05f);
+	float2 guvWide = guv * 0.23f + 0.37f;
+	if (sand) guvWide = mul(sandTurn, guv * 0.23f) + 0.37f;
 	float4 ground = sand ? tex2D(TESR_SandGroundSampler, guv) : tex2D(TESR_SnowGroundSampler, guv);
-	float4 groundWide = sand ? tex2D(TESR_SandGroundSampler, guv * 0.23f + 0.37f) : tex2D(TESR_SnowGroundSampler, guv * 0.23f + 0.37f);
+	float4 groundWide = sand ? tex2D(TESR_SandGroundSampler, guvWide) : tex2D(TESR_SnowGroundSampler, guvWide);
 	float4 groundN = sand ? tex2D(TESR_SandGroundNormSampler, guv) : tex2D(TESR_SnowGroundNormSampler, guv);
-	float4 groundNWide = sand ? tex2D(TESR_SandGroundNormSampler, guv * 0.23f + 0.37f) : tex2D(TESR_SnowGroundNormSampler, guv * 0.23f + 0.37f);
+	float4 groundNWide = sand ? tex2D(TESR_SandGroundNormSampler, guvWide) : tex2D(TESR_SnowGroundNormSampler, guvWide);
 	float3 baseNormal = norm;
 	float shadowAround = 0.0f;
 	float crevice = 0.0f;
@@ -590,15 +595,26 @@ float4 Snow( VSOUT IN ) : COLOR0
 		if (bank > crevice) { baseNormal = bankNormal; shadowAround = bankShadow; crevice = bank; }
 		float3 flatNormal = normalize(lerp(norm, baseNormal, TESR_SnowGroundParams.y * crevice));
 		// OpenGL-style normal map on a world XY projection: +x = world +x, +y = image up = world -y
-		float2 bump = float2(groundN.a * 2.0f - 1.0f, -(groundN.g * 2.0f - 1.0f)) + 0.6f * float2(groundNWide.a * 2.0f - 1.0f, -(groundNWide.g * 2.0f - 1.0f));
+		float2 bumpWide = float2(groundNWide.a * 2.0f - 1.0f, -(groundNWide.g * 2.0f - 1.0f));
+		if (sand) bumpWide = mul(bumpWide, sandTurn);	// turned back from the turned sample
+		float2 bump = float2(groundN.a * 2.0f - 1.0f, -(groundN.g * 2.0f - 1.0f)) + 0.6f * bumpWide;
 		surfaceNormal = normalize(flatNormal + float3(bump, 0.0f) * (1.8f * TESR_SnowGroundParams.z));
 	}
-	if (TESR_SnowDepthParams.w > 0.5f && TESR_SnowDepthParams.z > 0.0f) {
+	float leeFace = 0.0f;	// sand: the face of a heap that slopes down away from the wind
+	if (TESR_SnowDepthParams.w > 0.5f && (TESR_SnowDepthParams.z > 0.0f || sand)) {
 		// drifts take their shape from the depth: bump from the depth gradient (a drift catches the light on one side, shades the other)
 		const float gstep = 1.0f / (TESR_SnowDepthParams.x * DepthRes) * 1.5f;
 		float gx = SnowDepthAt(worldPos.xy + float2(gstep, 0.0f)) - SnowDepthAt(worldPos.xy - float2(gstep, 0.0f));
 		float gy = SnowDepthAt(worldPos.xy + float2(0.0f, gstep)) - SnowDepthAt(worldPos.xy - float2(0.0f, gstep));
-		surfaceNormal = normalize(surfaceNormal + float3(-gx, -gy, 0.0f) * (TESR_SnowDepthParams.z * 1.6f));
+		float strength = TESR_SnowDepthParams.z * 1.6f;
+		[branch] if (sand) {	// heaps look like heaps whatever Parallax says
+			float heap = smoothstep(1.15f, 1.5f, mapDepth) * (wall > 0.0f ? 0.0f : 1.0f);
+			strength = lerp(strength, 1.6f, heap);
+			gx = clamp(gx, -0.6f, 0.6f);
+			gy = clamp(gy, -0.6f, 0.6f);
+			leeFace = heap * saturate(dot(float2(-gx, -gy), TESR_SnowDepthWind.xy) * 2.5f);
+		}
+		surfaceNormal = normalize(surfaceNormal + float3(-gx, -gy, 0.0f) * strength);
 	}
 	// footprints: a dent in the surface
 	float print = 0.0f;
@@ -639,8 +655,12 @@ float4 Snow( VSOUT IN ) : COLOR0
 	if (wall > 0.0f) surfaceNormal = norm;	// a thin coat: the wall's own shape
 	float4 normal =  float4(surfaceNormal, 1);
 
-	float3 snow_tex = TESR_SnowAccumulationColor.rgb;
-	if (textured) {
+	float3 snow_tex = TESR_SnowAccumulationColor.rgb;	// sand: only a tint, the colour is the photo's
+	[branch] if (sand) {
+		float3 photo = textured ? pows(lerp(ground.rgb, groundWide.rgb, 0.35f), 2.2f) : sandMean;
+		snow_tex *= photo * (1.0f + 0.16f * (noise(float3(worldPos.xy / 900.0f, 3.7f)) - 0.5f)) * (1.0f - 0.18f * leeFace);
+	}
+	else if (textured) {
 		float3 grain = ground.rgb * groundWide.rgb / 0.64f;	// both centred on 0.8
 		snow_tex *= max(0.0f, lerp(1.0f, pows(grain, 3.5f), TESR_SnowGroundParams.z)) * max(0.0f, lerp(1.0f, lerp(0.6f, 1.15f, height), TESR_SnowGroundParams.z));
 	}
@@ -701,14 +721,31 @@ float4 Snow( VSOUT IN ) : COLOR0
 		snowColor.rgb += GetPointLightContribution(worldPos, TESR_LightPosition[i], normal) * linearize(float4(TESR_LightColor[12 + i].rgb * TESR_LightColor[12 + i].a, 1)) * pointLightsPower * shadow.g;
 	}
 
-	// create a noisy pattern of accumulation over time
-	float coverage = saturate(pows(noise(worldPos.xyz / (noiseSize * 0.5)) * noise(worldPos.xyz / (noiseSize * 3)) * noise(worldPos.xyz / noiseSize), 2 - 2 * amount));
-	if (textured) coverage += (0.5f - height) * 0.12f;	// height blend: the hollows of the snow texture fill first, patch edges follow the grain
-	coverage = saturate(smoothstep(0.2, 0.4, coverage));
+	float coverage, solid = 1.0f;	// solid (sand): 0 a thin film that only stains the ground, 1 sand that hides it
+	[branch] if (sand) {
+		// where sand lies: the depth map's drifts (0..3: heaps and tails high, scoured spots near 0), low dunes across the
+		// wind and the photo's own relief. The level it has to reach rises with the storm's sand, so at first only heaps and
+		// tails show and at the full amount open ground is patchy (Coverage).
+		float all = saturate(TESR_SnowAccumulationParams.w);
+		float2 wind = TESR_SnowDepthWind.xy;
+		float2 q = float2(dot(worldPos.xy, wind) / (TESR_SandPileNoise.z * 0.25f), dot(worldPos.xy, float2(-wind.y, wind.x)) / TESR_SandPileNoise.z);
+		q.x += noise(float3(q.y * 1.7f, q.x * 0.3f, 7.3f)) * 0.9f;	// bent ridges
+		float dunes = smoothstep(0.3f, 0.7f, noise(float3(q, 0.5f)));
+		float deep = (TESR_SnowDepthParams.w > 0.5f ? mapDepth : all) + 0.35f * dunes + 0.25f * (height - 0.5f);
+		float level = lerp(0.45f, 1.175f + (0.5f - TESR_SandPileNoise.y) * 0.5f, all);
+		coverage = smoothstep(level - 0.12f, level + 0.08f, deep) * saturate(all * 8.0f + deep);
+		solid = smoothstep(level, level + 0.35f, deep);
+	}
+	else {
+		// create a noisy pattern of accumulation over time
+		coverage = saturate(pows(noise(worldPos.xyz / (noiseSize * 0.5)) * noise(worldPos.xyz / (noiseSize * 3)) * noise(worldPos.xyz / noiseSize), 2 - 2 * amount));
+		if (textured) coverage += (0.5f - height) * 0.12f;	// height blend: the hollows of the snow texture fill first, patch edges follow the grain
+		coverage = saturate(smoothstep(0.2, 0.4, coverage));
+	}
 	float vertical = smoothstep(0.5, 0.8, shade(float3(0, 0, 1), norm));
 	if (textured) vertical = max(vertical, TESR_SnowGroundParams.y * smoothstep(0.2f, 0.7f, crevice) * smoothstep(0.3f, 0.7f, amount));	// cracks fill as the cover thickens
 
-	if (TESR_SnowDepthParams.w > 0.5f && TESR_SnowDepthParams.z > 0.0f && wall <= 0.0f) {
+	if (!sand && TESR_SnowDepthParams.w > 0.5f && TESR_SnowDepthParams.z > 0.0f && wall <= 0.0f) {
 		// thickness cues: deep snow reads brighter and softer; the thin edge of a patch is shaded (its side), a rim where the cover ends
 		float edge = 4.0f * coverage * (1.0f - coverage);
 		snowColor.rgb *= 1.0f - TESR_SnowDepthParams.z * (0.3f * edge);
@@ -719,10 +756,16 @@ float4 Snow( VSOUT IN ) : COLOR0
 	coverage *= 1.0f - 0.65f * print * saturate(1.5f - mapDepth);	// in a thin cover a step goes through to the ground
 
 	float alpha = coverage * max(max(min(vertical, ortho), objectMask), bank * smoothstep(0.3f, 0.7f, amount));
-	[branch] if (wall > 0.0f) {	// patchy streaks, denser at the foot; the texture's hollows fill first
-		float n = noise(worldPos.xyz * float3(0.018f, 0.018f, 0.045f)) * 0.65f + noise(worldPos.xyz * 0.065f) * 0.35f;
-		float coat = smoothstep(0.0f, 0.4f, wall - (n - 0.3f) * 0.9f * TESR_SandPileNoise.x + (0.5f - height) * 0.2f) * saturate(wall * 4.0f) * 0.92f;
-		alpha = max(alpha, coat);
+	[branch] if (wall > 0.0f) {	// patchy, denser at the foot: the photo's hollows fill first
+		float n = textured ? lerp(ground.a, groundWide.a, 0.4f) : 0.5f;
+		float coat = smoothstep(0.0f, 0.4f, wall - (n - 0.3f) * 0.9f * TESR_SandPileNoise.x) * saturate(wall * 4.0f) * 0.92f;
+		if (coat > alpha) { alpha = coat; solid = 0.75f; }
+	}
+	[branch] if (sand) {
+		if (TESR_SandPileNoise.w > 0.5f) return float4(alpha, alpha * solid, alpha * solid, 1.0f);	// debug: red thin sand, white solid
+		// thin sand multiplies the ground's own picture (the road shows through), deep sand replaces it
+		float3 tone = snow_tex / max(dot(snow_tex, float3(0.2126f, 0.7152f, 0.0722f)), 0.005f);
+		snowColor.rgb = lerp(lerp(color.rgb * tone, snowColor.rgb, 0.4f), snowColor.rgb, solid);
 	}
 	color = lerp(color, snowColor, alpha);
 	color.a = 1;
@@ -784,7 +827,8 @@ float4 DepthUpdate(VSOUT IN) : COLOR0
 
 	float G = TESR_SnowAccumulationParams.w;
 	float2 prev = tex2Dlod(TESR_SnowDepthMap, float4(IN.UVCoord, 0.0f, 0.0f)).rg;
-	float d = (TESR_SnowDepthFlags.x > 0.5f || prev.g != tile) ? G : prev.r;
+	const bool fresh = TESR_SnowDepthFlags.x > 0.5f || prev.g != tile;
+	float d = fresh ? G : prev.r;
 
 	float2 rel = w - TESR_CameraPosition.xy;
 	float zScale = TESR_SnowDepthFlags.w;
@@ -808,13 +852,22 @@ float4 DepthUpdate(VSOUT IN) : COLOR0
 		float lee = saturate((h0 - hu) * zScale / 160.0f);
 		float windward = saturate((h0 - hd) * zScale / 160.0f);
 		float exposed = saturate(((hu + hd) * 0.5f - h0) * zScale / 120.0f);
-		float against = -0.6f * windward;
-		[branch] if (TESR_SandPileParams.x > 0.5f) {	// sand: a small heap at the foot of a wall the wind blows into
-			float vh;
-			float heap = OrthoTop(rel + wind * 55.0f, vh);
-			against = vh > 0.5f ? 0.5f * saturate((h0 - heap) * zScale / 100.0f) : 0.0f;
+		[branch] if (TESR_SandPileParams.x > 0.5f) {
+			// sand: a heap sloping 1 to 1.5 m up to the foot of a wall the wind blows into, long tails behind big obstacles,
+			// and exposed spots swept nearly bare. 0 .. 3
+			static const float3 Reach = float3(30.0f, 60.0f, 100.0f), Share = float3(1.0f, 0.75f, 0.45f);
+			float heap = 0.0f;
+			[unroll] for (int k = 0; k < 3; k++) {
+				float vh;
+				float top = OrthoTop(rel + wind * Reach[k], vh);
+				if (vh > 0.5f) heap = max(heap, Share[k] * saturate((h0 - top) * zScale / 100.0f));
+			}
+			float vf;
+			float far = OrthoTop(rel - wind * 350.0f, vf);
+			if (vf > 0.5f) lee = max(lee, 0.7f * saturate((h0 - far) * zScale / 160.0f));
+			f = clamp(1.0f + TESR_SnowDepthRate.w * windPower * (1.5f * lee + 2.0f * heap - 1.0f * exposed), 0.0f, 3.0f);
 		}
-		f = clamp(1.0f + TESR_SnowDepthRate.w * windPower * (1.0f * lee + against - 0.5f * exposed), 0.3f, 2.0f);	// the ortho depth is coarse (1 unit = about 15000 world units): only walls and the like count
+		else f = clamp(1.0f + TESR_SnowDepthRate.w * windPower * (1.0f * lee - 0.6f * windward - 0.5f * exposed), 0.3f, 2.0f);	// the ortho depth is coarse (1 unit = about 15000 world units): only walls and the like count
 
 		// sun shade: something toward the sun taller than the sun's slope allows blocks it
 		float hs = OrthoTop(rel + sunDir * 70.0f, vs);
@@ -839,7 +892,15 @@ float4 DepthUpdate(VSOUT IN) : COLOR0
 	}
 	heat = saturate(heat);
 
-	d += TESR_SnowDepthRate.x * f;
+	[branch] if (TESR_SandPileParams.x > 0.5f) {
+		// sand settles toward the place's own share: a fresh texel gets it at once (a load, a wait, a forced amount), and
+		// piling stops there instead of filling the open ground to the brim
+		if (fresh) d = G * f;
+		float before = d;
+		d += TESR_SnowDepthRate.x * f;
+		if (snowing) d = min(d, max(f, before));
+	}
+	else d += TESR_SnowDepthRate.x * f;
 	if (!snowing) d -= TESR_SnowDepthRate.y * (1.0f + 2.0f * TESR_SnowDepthFlags.y * sun * (1.0f - shaded));
 	d -= TESR_SnowDepthRate.y * 40.0f * TESR_SnowDepthFlags.z * heat;
 	d = clamp(d, 0.0f, TESR_SnowDepthRate.z);

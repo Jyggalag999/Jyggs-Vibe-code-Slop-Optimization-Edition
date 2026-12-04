@@ -8,44 +8,46 @@
 class SandstormEffect : public EffectRecord
 {
 public:
+	static constexpr UINT	FieldRes = 256;			// must match the shader
+	static constexpr float	FieldSize = 12000.0f;	// units the field map covers; must match the shader
+	static constexpr float	NearTile = 600.0f;		// must match the shader
+	static constexpr float	GroundDust = 1.5f;		// extra density of the dust hugging the ground
+	static constexpr float	CreepTile = 140.0f;		// must match the shader: the sand photo's size on the ground
+	static constexpr float	CreepSpeed = 0.3f;		// creeping sand's speed as a share of the dust's
 	SandstormEffect() : EffectRecord("Sandstorm") {};
 
 	struct SandstormSettingsStruct {
 		char	Keyword[128] = "sandstorm,duststorm";
-		float	Visibility = 900.0f;
+		float	Visibility = 1300.0f;
 		float	HeightFalloff = 2500.0f;
-		float	Billowing = 0.7f;
-		float	NoiseScale = 900.0f;
+		float	Plumes = 0.7f;				// contrast of the dust field: 0 an even haze, 1 thick plumes with clear gaps
+		float	PlumeScale = 2500.0f;		// width of the plumes across the wind, units
+		float	Warmth = 0.25f;				// how far the dust's albedo leans from white toward DustColor (0.25 = DustColor)
+		float	FogTint = 0.3f;				// share of the weather's fog colour in the dust's ambient light
+		float	MaxSaturation = 0.45f;		// most colour the dust may add, as a share of its brightness
 		float	WindSpeed = 2000.0f;
 		float	MinWindSpeed = 700.0f;
-		float	SheetStrength = 1.0f;		// sheets of sand racing across the view (HalfRes)
-		float	SheetScale = 700.0f;		// their size, units
 		float	Stretch = 3.0f;				// how much the dust clouds are drawn out along the wind
 		float	Churn = 0.6f;				// billows rolling up and over as they travel
-		float	RibbonStrength = 1.0f;		// thin streamers snaking over the ground
-		float	LowColor[3] = { 0.6f, 0.32f, 0.16f };	// the dense dust low down
 		float	WallDensity = 1.0f;			// how solid the storm front's wall is
-		float	DustColor[3] = { 0.86f, 0.6f, 0.36f };
+		float	DustColor[3] = { 0.97f, 0.89f, 0.83f };	// a grain's single scattering albedo
 		float	SunScattering = 1.5f;
 		float	Brightness = 1.0f;
+		float	GradeInStorm = 0.5f;		// share of the colour grade left in the full storm
 		float	FadeSpeed = 0.25f;
 		float	LightScattering = 1.0f;
 		float	EmissiveThreshold = 3.0f;
 		float	EmissiveDistance = 400.0f;
 		float	Steps = 12.0f;
-		float	Octaves = 3.0f;
 		bool	SoftEdges = true;
-		bool	FineShelter = true;
 		bool	ForceStorm = false;
 		float	FixedTime = -1.0f;
 		// half resolution path
 		bool	HalfRes = false;	// off until see-through smoke and terrain edges are checked
-		float	HalfResSteps = 20.0f;
+		float	HalfResSteps = 12.0f;		// taps of the dust field along each ray
 		float	Temporal = 0.9f;
-		float	ShadowColor[3] = { 0.42f, 0.24f, 0.13f };
 		float	SunDim = 0.85f;
 		float	GroundSand = 1.0f;
-		float	UpperHaze = 1.0f;
 		int		Debug = 0;			// dev builds only: shows an inner value of the half resolution composite
 		// movement and lighting
 		float	GustStrength = 0.5f;		// how much gusts swing density, speed and sheets
@@ -69,16 +71,15 @@ public:
 		D3DXVECTOR4	Emissive = {};
 		D3DXVECTOR4	Water = {};
 		D3DXVECTOR4	Quality = {};
-		D3DXVECTOR4	Shadow = {};	// xyz: dust colour in shadow, w: sun dimming
-		D3DXVECTOR4	Layers = {};	// x: ground sand, y: upper haze, z: march steps, w: history weight
-		D3DXVECTOR4	Half = {};		// xy: half resolution texel, z: frame number, w: distance travelled by the sand
-		D3DXVECTOR4	Drift = {};		// xyz: dust pattern phase (wind frame, noise tiles), w: churn phase
-		D3DXVECTOR4	Sheet = {};		// xyz: sheet pattern phase, w: sheet strength
-		D3DXVECTOR4	Ribbon = {};	// xy: ground ribbon phase, z: ribbon strength, w: stretch
-		D3DXVECTOR4	Low = {};		// xyz: dust colour low down, w: churn
+		D3DXVECTOR4	Tone = {};		// x fog tint, y max saturation, w sun dimming
+		D3DXVECTOR4	Layers = {};	// x ground sand, y dust hugging the ground, z march taps, w history weight
+		D3DXVECTOR4	Half = {};		// xy: half resolution texel, z: frame number
+		D3DXVECTOR4	Drift = {};		// xy: dust pattern phase (wind frame, noise tiles), z: churn phase, w: churn
+		D3DXVECTOR4	Field = {};		// xy: field map centre minus camera, z: ground at the camera, w: height map depth scale
+		D3DXVECTOR4	Near = {};		// xyz: phase of the dust blowing past
 		D3DXVECTOR4	Move = {};		// xyz: camera move minus dust move since the last frame
 		D3DXMATRIX	PrevViewProj = {};
-		D3DXVECTOR4	Gust = {};		// x: gust distance, y: sheet factor, z: unused, w: gust 0..1
+		D3DXVECTOR4	Gust = {};		// x: gust distance, w: gust 0..1
 		D3DXVECTOR4	Front = {};		// x: distance upwind, y: edge width, z: 1 arriving, -1 leaving, 0 none, w: storm share at the camera
 		D3DXVECTOR4	Front2 = {};	// x: wall height, y: wall opacity, z: lamp beams, w: wall density
 		D3DXVECTOR4	Flash = {};		// xyz: strike point (camera relative), w: strength
@@ -87,6 +88,8 @@ public:
 	SandstormStruct	Constants;
 
 	struct TexturesStruct {
+		IDirect3DTexture9* FieldTexture = nullptr;	// the dust field map, FieldRes square
+		IDirect3DSurface9* FieldSurface = nullptr;
 		IDirect3DTexture9* CurrentTexture = nullptr;
 		IDirect3DSurface9* CurrentSurface = nullptr;
 		IDirect3DTexture9* HistoryTexture[2] = {};
@@ -121,11 +124,9 @@ public:
 	unsigned	Frame = 0;
 	double	LastRenderTime = -1.0;
 	D3DXVECTOR3	LastCamera = D3DXVECTOR3(0, 0, 0);
-	double	Travel = 0.0;			// distance the sand has travelled (units, wrapped)
+	double	NearPhase[3] = {};
+	double	CreepPhase[2] = {};
 	double	DustPhase[3] = {};		// pattern phases in noise tiles, wrapped: they follow the camera and the wind, so a
-	double	SheetPhase[3] = {};		// change of wind direction never jumps the pattern
-	double	RibbonPhase[2] = {};
-	double	RollPhase = 0.0;
 	D3DXVECTOR3	PhaseCamera = D3DXVECTOR3(0, 0, 0);
 	D3DXVECTOR3	DriftStep = D3DXVECTOR3(0, 0, 0);	// its move since the last drawn frame
 	D3DXMATRIX	LastViewProj = {};
@@ -139,5 +140,6 @@ public:
 	void	UpdateSettings();
 	bool	ShouldRender();
 	bool	IsSandstorm(TESWeather* Weather);
+	float	GradeKeep();			// what Lut and ImageAdjust scale their grade by (1 outside a storm)
 	float	StormAmount();			// 0..1 from the weather alone (and ForceStorm), also with this effect off; -1 indoors
 };

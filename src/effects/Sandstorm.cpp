@@ -16,13 +16,12 @@ void SandstormEffect::RegisterConstants() {
 	TheShaderManager->RegisterConstant("TESR_SandstormEmissive", &Constants.Emissive);
 	TheShaderManager->RegisterConstant("TESR_SandstormWater", &Constants.Water);
 	TheShaderManager->RegisterConstant("TESR_SandstormQuality", &Constants.Quality);
-	TheShaderManager->RegisterConstant("TESR_SandstormShadow", &Constants.Shadow);
+	TheShaderManager->RegisterConstant("TESR_SandstormTone", &Constants.Tone);
 	TheShaderManager->RegisterConstant("TESR_SandstormLayers", &Constants.Layers);
 	TheShaderManager->RegisterConstant("TESR_SandstormHalf", &Constants.Half);
 	TheShaderManager->RegisterConstant("TESR_SandstormDrift", &Constants.Drift);
-	TheShaderManager->RegisterConstant("TESR_SandstormSheet", &Constants.Sheet);
-	TheShaderManager->RegisterConstant("TESR_SandstormRibbon", &Constants.Ribbon);
-	TheShaderManager->RegisterConstant("TESR_SandstormLow", &Constants.Low);
+	TheShaderManager->RegisterConstant("TESR_SandstormField", &Constants.Field);
+	TheShaderManager->RegisterConstant("TESR_SandstormNear", &Constants.Near);
 	TheShaderManager->RegisterConstant("TESR_SandstormMove", &Constants.Move);
 	TheShaderManager->RegisterConstant("TESR_SandstormPrevViewProj", (D3DXVECTOR4*)&Constants.PrevViewProj);
 	TheShaderManager->RegisterConstant("TESR_SandstormGust", &Constants.Gust);
@@ -41,6 +40,7 @@ void SandstormEffect::RegisterTextures() {
 	// The targets are made on the first storm (EnsureTargets); the samplers follow these pointers.
 	TheTextureManager->RegisterTexture("TESR_SandCurrent", (IDirect3DBaseTexture9**)&Textures.CurrentTexture);
 	TheTextureManager->RegisterTexture("TESR_SandHistory", (IDirect3DBaseTexture9**)&Textures.HistoryRead);
+	TheTextureManager->RegisterTexture("TESR_SandField", (IDirect3DBaseTexture9**)&Textures.FieldTexture);
 }
 
 bool SandstormEffect::EnsureTargets() {
@@ -48,12 +48,12 @@ bool SandstormEffect::EnsureTargets() {
 	if (TargetsFailed) return false;
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	const UINT width = (TheRenderManager->width + 1) / 2, height = (TheRenderManager->height + 1) / 2;
-	auto make = [&](IDirect3DTexture9** texture, IDirect3DSurface9** surface) {
-		return SUCCEEDED(Device->CreateTexture(width, height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, texture, nullptr))
+	auto make = [&](UINT w, UINT h, IDirect3DTexture9** texture, IDirect3DSurface9** surface) {
+		return SUCCEEDED(Device->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, texture, nullptr))
 			&& SUCCEEDED((*texture)->GetSurfaceLevel(0, surface));
 	};
-	if (!make(&Textures.CurrentTexture, &Textures.CurrentSurface) || !make(&Textures.HistoryTexture[0], &Textures.HistorySurface[0])
-		|| !make(&Textures.HistoryTexture[1], &Textures.HistorySurface[1])) {
+	if (!make(FieldRes, FieldRes, &Textures.FieldTexture, &Textures.FieldSurface) || !make(width, height, &Textures.CurrentTexture, &Textures.CurrentSurface)
+		|| !make(width, height, &Textures.HistoryTexture[0], &Textures.HistorySurface[0]) || !make(width, height, &Textures.HistoryTexture[1], &Textures.HistorySurface[1])) {
 		Logger::Log("[ERROR] Sandstorm: could not make the %ux%u targets, the full resolution pass is used", width, height);
 		TargetsFailed = true;
 		return false;
@@ -86,6 +86,10 @@ void SandstormEffect::RenderStorm(IDirect3DDevice9* Device, IDirect3DSurface9* R
 	Constants.Half.z = (float)(Frame % 64);
 
 	Textures.HistoryRead = Textures.HistoryTexture[HistoryIndex];
+	{
+		GpuScope gpu(Device, "Sandstorm.Field");	// the dust column map around the camera (technique 4)
+		TheShaderManager->RenderEffectToRT(Textures.FieldSurface, this, false, 4);
+	}
 	{
 		GpuScope gpu(Device, "Sandstorm.March");
 		TheShaderManager->RenderEffectToRT(Textures.CurrentSurface, this, false, 1);
@@ -142,32 +146,28 @@ void SandstormEffect::UpdateSettings() {
 
 	Settings.Visibility = std::clamp(TheSettingManager->GetSettingF(main, "Visibility"), 200.0f, 30000.0f);
 	Settings.HeightFalloff = std::clamp(TheSettingManager->GetSettingF(main, "HeightFalloff"), 200.0f, 50000.0f);
-	Settings.Billowing = std::clamp(TheSettingManager->GetSettingF(main, "Billowing"), 0.0f, 1.0f);
-	Settings.NoiseScale = std::clamp(TheSettingManager->GetSettingF(main, "NoiseScale"), 100.0f, 10000.0f);
+	Settings.Plumes = std::clamp(TheSettingManager->GetSettingF(main, "Plumes"), 0.0f, 1.0f);
+	Settings.PlumeScale = std::clamp(TheSettingManager->GetSettingF(main, "PlumeScale"), 500.0f, 8000.0f);
 	Settings.WindSpeed = std::clamp(TheSettingManager->GetSettingF(main, "WindSpeed"), 0.0f, 5000.0f);
 	Settings.MinWindSpeed = std::clamp(TheSettingManager->GetSettingF(main, "MinWindSpeed"), 0.0f, 5000.0f);
-	Settings.SheetStrength = std::clamp(TheSettingManager->GetSettingF(main, "SheetStrength"), 0.0f, 4.0f);
-	Settings.SheetScale = std::clamp(TheSettingManager->GetSettingF(main, "SheetScale"), 100.0f, 4000.0f);
 	Settings.Stretch = std::clamp(TheSettingManager->GetSettingF(main, "Stretch"), 1.0f, 8.0f);
 	Settings.Churn = std::clamp(TheSettingManager->GetSettingF(main, "Churn"), 0.0f, 2.0f);
-	Settings.RibbonStrength = std::clamp(TheSettingManager->GetSettingF(main, "RibbonStrength"), 0.0f, 4.0f);
-	Settings.LowColor[0] = std::clamp(TheSettingManager->GetSettingF(main, "LowColorR"), 0.0f, 1.0f);
-	Settings.LowColor[1] = std::clamp(TheSettingManager->GetSettingF(main, "LowColorG"), 0.0f, 1.0f);
-	Settings.LowColor[2] = std::clamp(TheSettingManager->GetSettingF(main, "LowColorB"), 0.0f, 1.0f);
+	Settings.Warmth = std::clamp(TheSettingManager->GetSettingF(main, "Warmth"), 0.0f, 1.0f);
+	Settings.FogTint = std::clamp(TheSettingManager->GetSettingF(main, "FogTint"), 0.0f, 1.0f);
+	Settings.MaxSaturation = std::clamp(TheSettingManager->GetSettingF(main, "MaxSaturation"), 0.0f, 2.0f);
 	Settings.WallDensity = std::clamp(TheSettingManager->GetSettingF(main, "WallDensity"), 0.1f, 4.0f);
 	Settings.DustColor[0] = std::clamp(TheSettingManager->GetSettingF(main, "DustColorR"), 0.0f, 1.0f);
 	Settings.DustColor[1] = std::clamp(TheSettingManager->GetSettingF(main, "DustColorG"), 0.0f, 1.0f);
 	Settings.DustColor[2] = std::clamp(TheSettingManager->GetSettingF(main, "DustColorB"), 0.0f, 1.0f);
 	Settings.SunScattering = std::clamp(TheSettingManager->GetSettingF(main, "SunScattering"), 0.0f, 10.0f);
 	Settings.Brightness = std::clamp(TheSettingManager->GetSettingF(main, "Brightness"), 0.0f, 10.0f);
+	Settings.GradeInStorm = std::clamp(TheSettingManager->GetSettingF(main, "GradeInStorm"), 0.0f, 1.0f);
 	Settings.FadeSpeed = std::clamp(TheSettingManager->GetSettingF(main, "FadeSpeed"), 0.01f, 10.0f);
 	Settings.LightScattering = std::clamp(TheSettingManager->GetSettingF(main, "LightScattering"), 0.0f, 20.0f);
 	Settings.EmissiveThreshold = std::clamp(TheSettingManager->GetSettingF(main, "EmissiveThreshold"), 0.0f, 50.0f);
 	Settings.EmissiveDistance = std::clamp(TheSettingManager->GetSettingF(main, "EmissiveDistance"), 0.0f, 5000.0f);
 	Settings.Steps = (float)std::clamp(TheSettingManager->GetSettingI(main, "Steps"), 4, 12);
-	Settings.Octaves = (float)std::clamp(TheSettingManager->GetSettingI(main, "Octaves"), 1, 3);
 	Settings.SoftEdges = TheSettingManager->GetSettingI(main, "SoftEdges") != 0;
-	Settings.FineShelter = TheSettingManager->GetSettingI(main, "FineShelter") != 0;
 	Settings.ForceStorm = TheSettingManager->GetSettingI(main, "ForceStorm") != 0;
 	Settings.FixedTime = TheSettingManager->GetSettingF(main, "FixedTime");
 	Settings.HalfRes = TheSettingManager->GetSettingI(main, "HalfRes") != 0;
@@ -180,12 +180,8 @@ void SandstormEffect::UpdateSettings() {
 	}
 	Settings.HalfResSteps = (float)std::clamp(TheSettingManager->GetSettingI(main, "HalfResSteps"), 8, 24);
 	Settings.Temporal = std::clamp(TheSettingManager->GetSettingF(main, "Temporal"), 0.0f, 0.95f);
-	Settings.ShadowColor[0] = std::clamp(TheSettingManager->GetSettingF(main, "ShadowColorR"), 0.0f, 1.0f);
-	Settings.ShadowColor[1] = std::clamp(TheSettingManager->GetSettingF(main, "ShadowColorG"), 0.0f, 1.0f);
-	Settings.ShadowColor[2] = std::clamp(TheSettingManager->GetSettingF(main, "ShadowColorB"), 0.0f, 1.0f);
 	Settings.SunDim = std::clamp(TheSettingManager->GetSettingF(main, "SunDim"), 0.0f, 1.0f);
 	Settings.GroundSand = std::clamp(TheSettingManager->GetSettingF(main, "GroundSand"), 0.0f, 4.0f);
-	Settings.UpperHaze = std::clamp(TheSettingManager->GetSettingF(main, "UpperHaze"), 0.0f, 4.0f);
 	Settings.GustStrength = std::clamp(TheSettingManager->GetSettingF(main, "GustStrength"), 0.0f, 1.0f);
 	Settings.GustPeriod = std::clamp(TheSettingManager->GetSettingF(main, "GustPeriod"), 2.0f, 60.0f);
 	Settings.Front = TheSettingManager->GetSettingI(main, "Front") != 0;
@@ -218,6 +214,12 @@ bool SandstormEffect::IsSandstorm(TESWeather* Weather) {
 		at = comma + 1;
 	}
 	return false;
+}
+
+// A warm grade turns the dust amber, so the grade is partly taken back as the storm closes in.
+float SandstormEffect::GradeKeep() {
+	if (!Enabled || !Effect || !ShouldRender()) return 1.0f;
+	return 1.0f + (Settings.GradeInStorm - 1.0f) * std::clamp(Intensity * Share, 0.0f, 1.0f);
 }
 
 // For the sand that piles up (SnowAccumulation): the weather's sandstorm share, whether or not this effect is on.
@@ -350,7 +352,7 @@ void SandstormEffect::UpdateConstants() {
 	Constants.Wind.w = (float)Time;
 	const double gustSpeed = Constants.Wind.z * 0.6 * swing;
 	if (!fixed) GustTravel = fmod(GustTravel + gustSpeed * elapsed, 1.0e6);
-	Constants.Gust = D3DXVECTOR4((float)GustTravel, (std::max)(1.0f + swing, 0.0f), 0.0f, Gust);
+	Constants.Gust = D3DXVECTOR4((float)GustTravel, (float)CreepPhase[0], (float)CreepPhase[1], Gust);
 
 	// the front's place. Arriving: it starts FrontDistance upwind and passes the camera at about 3/4 of the way.
 	// Leaving: the storm's trailing edge starts just upwind, passes the camera and goes off downwind.
@@ -366,59 +368,65 @@ void SandstormEffect::UpdateConstants() {
 	Constants.Front = D3DXVECTOR4(distance, edge, side, Share);
 	Constants.Front2 = D3DXVECTOR4(Settings.FrontHeight, 0.97f * shown, Settings.LampBeams, Settings.WallDensity);
 
-	// half resolution path: the patterns are held in the wind's frame around the camera. Each phase adds up the camera's
-	// own movement and the wind's, in noise tiles, wrapped at 96 tiles, where every sampling scale the shader uses repeats.
+	// half resolution path: the dust pattern is held in the wind's frame around the camera. The phase adds up the camera's own
+	// movement and the wind's, in noise tiles, wrapped where every sampling scale the shader uses repeats.
+	const D3DXVECTOR3 camera(TheRenderManager->CameraPosition.x, TheRenderManager->CameraPosition.y, TheRenderManager->CameraPosition.z);
 	{
-		const D3DXVECTOR3 camera(TheRenderManager->CameraPosition.x, TheRenderManager->CameraPosition.y, TheRenderManager->CameraPosition.z);
 		D3DXVECTOR3 step = camera - PhaseCamera;
 		if (D3DXVec3Length(&step) > 4000.0f) step = D3DXVECTOR3(0, 0, 0);	// a load or a teleport
 		PhaseCamera = camera;
 		const double wx = Constants.Wind.x, wy = Constants.Wind.y;
 		const double along = step.x * wx + step.y * wy, across = -step.x * wy + step.y * wx;
 		const double speed = fixed ? 0.0 : Constants.Wind.z + gustSpeed;
-		const double tile = (std::max)(Settings.NoiseScale, 100.0f) * 4.0;
-		const double sheet = Settings.SheetScale;
+		const double tile = Settings.PlumeScale * 4.0;	// the noise volume's red channel has 4 cells per tile
 		auto wrap = [](double& v, double add, double range) { v = fmod(v + add, range); };
-		wrap(DustPhase[0], (along - speed * elapsed) / (tile * Settings.Stretch), 96.0);
-		wrap(DustPhase[1], across / tile, 96.0);
-		wrap(DustPhase[2], (step.z + speed * 0.05 * elapsed) / (tile * 0.6), 96.0);
-		wrap(RollPhase, speed * 0.3 * Settings.Churn * elapsed / tile, 1.0);
-		wrap(SheetPhase[0], (along - speed * 1.6 * elapsed) / (sheet * 8.0), 96.0);
-		wrap(SheetPhase[1], across / sheet, 96.0);
-		wrap(SheetPhase[2], (step.z + speed * 0.03 * elapsed) / (sheet * 0.5), 96.0);
-		wrap(RibbonPhase[0], (along - speed * (1.0 + 0.5 * Gust) * elapsed) / 2400.0, 96.0);
-		wrap(RibbonPhase[1], across / 300.0, 96.0);
-		Travel = fmod(Travel + speed * elapsed, 96.0 * tile);
+		wrap(DustPhase[0], (along - speed * elapsed) / (tile * Settings.Stretch), 8.0);
+		wrap(DustPhase[1], across / tile, 8.0);
+		wrap(DustPhase[2], speed * 0.1 * Settings.Churn * elapsed / tile, 1.0);
+		// the soft patches blowing past close by: a little faster than the dust
+		wrap(NearPhase[0], (step.x - wx * speed * 1.3 * elapsed) / NearTile, 1.0);
+		wrap(NearPhase[1], (step.y - wy * speed * 1.3 * elapsed) / NearTile, 1.0);
+		wrap(NearPhase[2], step.z / NearTile, 1.0);
+		// the sand creeping on the ground, in world space: much slower than the dust in the air
+		wrap(CreepPhase[0], wx * speed * CreepSpeed * elapsed / CreepTile, 1.0);
+		wrap(CreepPhase[1], wy * speed * CreepSpeed * elapsed / CreepTile, 1.0);
+		Constants.Gust.y = (float)CreepPhase[0];
+		Constants.Gust.z = (float)CreepPhase[1];
 		if (!fixed) {
 			DriftStep.x += (float)(wx * speed * elapsed);
 			DriftStep.y += (float)(wy * speed * elapsed);
-			DriftStep.z += (float)(-speed * 0.05 * elapsed);
 		}
-		Constants.Drift = D3DXVECTOR4((float)DustPhase[0], (float)DustPhase[1], (float)DustPhase[2], (float)RollPhase);
-		Constants.Sheet = D3DXVECTOR4((float)SheetPhase[0], (float)SheetPhase[1], (float)SheetPhase[2], Settings.SheetStrength);
-		Constants.Ribbon = D3DXVECTOR4((float)RibbonPhase[0], (float)RibbonPhase[1], Settings.RibbonStrength, Settings.Stretch);
-		Constants.Low = D3DXVECTOR4(Settings.LowColor[0], Settings.LowColor[1], Settings.LowColor[2], Settings.Churn);
-		Constants.Half.w = (float)Travel;
+		Constants.Drift = D3DXVECTOR4((float)DustPhase[0], (float)DustPhase[1], (float)DustPhase[2], Settings.Churn);
+		Constants.Near = D3DXVECTOR4((float)NearPhase[0], (float)NearPhase[1], (float)NearPhase[2], 0.0f);
 	}
-	Constants.Shadow = D3DXVECTOR4(Settings.ShadowColor[0], Settings.ShadowColor[1], Settings.ShadowColor[2], Settings.SunDim);
+	// the dust grain's single scattering albedo: DustColor at the default Warmth, nearer white below it, warmer above
+	float albedo[3];
+	for (int i = 0; i < 3; i++) albedo[i] = std::clamp(1.0f - (1.0f - Settings.DustColor[i]) * Settings.Warmth * 4.0f, 0.05f, 0.97f);
+	Constants.Color = D3DXVECTOR4(albedo[0], albedo[1], albedo[2], Settings.Brightness);
+	Constants.Tone = D3DXVECTOR4(Settings.FogTint, Settings.MaxSaturation, 0.0f, Settings.SunDim);
 	Constants.Layers.x = Settings.GroundSand;
-	Constants.Layers.y = Settings.UpperHaze;
+	Constants.Layers.y = GroundDust;
 	Constants.Layers.z = Settings.HalfResSteps;
-	Constants.Shape = D3DXVECTOR4(Settings.Billowing, Settings.NoiseScale, Settings.SheetScale, Settings.SunScattering);
-	Constants.Color = D3DXVECTOR4(Settings.DustColor[0], Settings.DustColor[1], Settings.DustColor[2], Settings.Brightness);
+	Constants.Shape = D3DXVECTOR4(Settings.Plumes, Settings.PlumeScale, Settings.Stretch, Settings.SunScattering);
 	// x light scattering, y sun light scale, z ambient scale (the PBR scales when PBR is on, else 1)
 	PBRShaders* pbr = TheShaderManager->Shaders.PBR;
 	const bool pbrOn = pbr && pbr->Enabled;
 	Constants.Lights = D3DXVECTOR4(Settings.LightScattering, pbrOn ? pbr->Constants.Data.z : 1.0f, pbrOn ? pbr->Constants.Data.w : 1.0f, (float)Settings.Debug);
 	Constants.Emissive = D3DXVECTOR4(Settings.EmissiveThreshold, Settings.EmissiveDistance, 0.0f, 0.0f);
-	Constants.Quality = D3DXVECTOR4(Settings.Steps, Settings.Octaves, Settings.SoftEdges ? 1.0f : 0.0f, Settings.FineShelter ? 1.0f : 0.0f);
+	Constants.Quality = D3DXVECTOR4(Settings.Steps, 3.0f, Settings.SoftEdges ? 1.0f : 0.0f, 0.0f);
 	Constants.Water = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
 
-	// shelter from the ortho map (walls and rocks stop the sheets and ribbons)
+	// the top-down height map: the ground under the dust, and shelter (walls and rocks)
 	ShadowsExteriorEffect* shadows = TheShaderManager->Effects.ShadowsExteriors;
-	const bool cover = shadows && shadows->Enabled && Intensity > 0.0f && (Settings.SheetStrength > 0.0f || Settings.RibbonStrength > 0.0f);
+	const bool cover = shadows && shadows->Enabled && Intensity > 0.0f;
 	if (cover) TheShaderManager->orthoRequired = true;
 	Constants.Cover = D3DXVECTOR4(cover ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+	// the dust field map: centred on the camera, snapped to its texels; depth 0..1 of the height map spans 2 x its radius
+	const float radius = shadows ? shadows->ShadowMaps[ShadowsExteriorEffect::MapOrtho].ShadowMapCascadeCenterRadius.w : 0.0f;
+	const float texel = FieldSize / FieldRes;
+	const float foot = Player ? std::clamp(Player->pos.z - camera.z, -400.0f, 0.0f) : -120.0f;
+	Constants.Field = D3DXVECTOR4(floorf(camera.x / texel + 0.5f) * texel - camera.x, floorf(camera.y / texel + 0.5f) * texel - camera.y,
+		foot, radius > 1.0f ? radius * 2.0f : 6000.0f);
 }
 
 bool SandstormEffect::ShouldRender() {

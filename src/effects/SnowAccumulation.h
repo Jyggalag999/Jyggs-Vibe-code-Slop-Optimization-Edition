@@ -110,8 +110,10 @@ public:
 		float	Increase = 0.5f;	// game hours of full sandstorm until the ground is covered
 		float	Decrease = 24.0f;	// game hours until the cover is gone again
 		float	RainWash = 4.0f;	// goes this many times faster in rain
-		float	Color[3] = { 0.5f, 0.3f, 0.15f };	// linear albedo, worked out in UpdateSettings
+		float	Color[3] = { 1.0f, 1.0f, 1.0f };	// tint over the sand textures' colour (linear), Darken applied
 		float	Drift = 0.8f;
+		float	Coverage = 0.5f;	// share of open ground with sand at the full amount
+		float	DuneScale = 600.0f;	// length of the low dunes across the wind, units
 		float	Walls = 1.0f;
 		float	WallHeight = 120.0f;
 		float	WallLee = 0.0f;
@@ -130,7 +132,7 @@ public:
 	D3DXVECTOR4	CoverColor = {};
 	D3DXVECTOR4	CoverGround = {};
 	D3DXVECTOR4	SandPileParams = {};	// x 1 = sand, y wall coat strength, z wall height, w share on walls facing away
-	D3DXVECTOR4	SandPileNoise = {};		// x how patchy the wall coat is
+	D3DXVECTOR4	SandPileNoise = {};		// x how patchy the wall coat is, y coverage, z dune length, w 1 = debug view of the cover
 
 	bool	PrintsActive();
 	void	UpdatePrints(float dHours, bool snowing, double frameTime);

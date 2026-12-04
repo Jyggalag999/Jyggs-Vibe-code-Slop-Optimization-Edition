@@ -211,8 +211,9 @@ void SnowAccumulationEffect::UpdateConstants() {
 		const float inc = sandMode ? Sand.Increase : (std::max)(increaseRate, 0.01f);
 		const float dec = sandMode ? Sand.Decrease / (rain ? (std::max)(Sand.RainWash, 0.01f) : 1.0f) : (std::max)(decreaseRate, 0.01f);
 		const float drift = sandMode ? Sand.Drift : Depth.Drift;
-		const float maxFactor = 1.0f + drift * 1.0f;	// the most a texel can gain per hour (upper bound for cpuMax)
-		if (piling) cpuMax = (std::min)(Depth.MaxDepth, cpuMax + dHours / inc * Depth.Rate * maxFactor);
+		const float maxFactor = sandMode ? 3.0f : 1.0f + drift * 1.0f;	// the most a texel can gain per hour (upper bound for cpuMax)
+		const float maxDepth = sandMode ? 3.0f : Depth.MaxDepth;	// sand heaps: three times the open ground's share
+		if (piling) cpuMax = (std::min)(maxDepth, cpuMax + dHours / inc * Depth.Rate * maxFactor);
 		else if (!sandMode || storm >= 0.0f) cpuMax = (std::max)(0.0f, cpuMax - dHours / dec);
 		cpuMax = (std::max)(cpuMax, cover);	// never below the global cover
 
@@ -221,7 +222,7 @@ void SnowAccumulationEffect::UpdateConstants() {
 		// hours are kept until the map update uses them, or the map would never build up or melt.
 		const bool refill = refillNext || TheFrameRateManager->Time - lastMapTime > 0.5;
 		pendingHours = refill ? 0.0f : (std::min)(pendingHours + dHours, 1.0f);	// a refill starts from the global amount, which already has them
-		DepthConst.Rate = D3DXVECTOR4(piling ? pendingHours / inc * Depth.Rate : 0.0f, pendingHours / dec, Depth.MaxDepth, drift);
+		DepthConst.Rate = D3DXVECTOR4(piling ? pendingHours / inc * Depth.Rate : 0.0f, pendingHours / dec, maxDepth, drift);
 		DepthConst.Flags = D3DXVECTOR4(refill ? 1.0f : 0.0f, sandMode ? 0.0f : Depth.SunMelt, sandMode ? 0.0f : Depth.LightMelt, zScale);	// sand does not melt
 		static double lastLog = 0.0;
 		if (Depth.Debug > 0 && frameTime - lastLog > 5.0) { lastLog = frameTime; Logger::Log("SnowDepth: snow %d G %.3f sand %.3f cpuMax %.3f dH %.5f rate.x %.5f rate.y %.6f refill %.0f ortho2R %.0f", snow ? 1 : 0, Constants.Data.w, sandAmount, cpuMax, dHours, DepthConst.Rate.x, DepthConst.Rate.y, DepthConst.Flags.x, DepthConst.Flags.w); }
@@ -240,7 +241,7 @@ void SnowAccumulationEffect::UpdateConstants() {
 	CoverGround = GroundParams;
 	if (sandMode) CoverGround = D3DXVECTOR4(Sand.Textures ? 1.0f : 0.0f, GroundParams.y, 1.0f, 0.0f);	// no sparkle
 	SandPileParams = D3DXVECTOR4(sandMode ? 1.0f : 0.0f, sandMode ? Sand.Walls * std::clamp(cover * 1.4f, 0.0f, 1.0f) : 0.0f, Sand.WallHeight, Sand.WallLee);
-	SandPileNoise = D3DXVECTOR4(Sand.WallNoise, 0.0f, 0.0f, 0.0f);
+	SandPileNoise = D3DXVECTOR4(Sand.WallNoise, Sand.Coverage, Sand.DuneScale, sandstorm && sandstorm->Settings.Debug == 4 ? 1.0f : 0.0f);
 	TrailParams = D3DXVECTOR4(sandMode ? 0.0f : Depth.TrailDepth, Depth.TrailDistance, (float)Depth.TrailSteps, Depth.TrailRim);
 	TrailDebugParams = D3DXVECTOR4(Depth.TrailDebug ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 
@@ -325,17 +326,14 @@ void SnowAccumulationEffect::UpdateSettings(){
 	Sand.Increase = std::clamp(TheSettingManager->GetSettingF(sand, "Increase"), 0.01f, 240.0f);
 	Sand.Decrease = std::clamp(TheSettingManager->GetSettingF(sand, "Decrease"), 0.01f, 2400.0f);
 	Sand.RainWash = std::clamp(TheSettingManager->GetSettingF(sand, "RainWash"), 0.0f, 100.0f);
-	// the albedo (linear): the sandstorm's dust colour made a little darker and browner, or the section's own colour
+	// a tint over the sand textures' own colour
 	{
-		const bool fromDust = TheSettingManager->GetSettingI(sand, "ColorFromDust") != 0;
-		static const char* const dust[3] = { "DustColorR", "DustColorG", "DustColorB" };
-		static const char* const own[3] = { "ColorR", "ColorG", "ColorB" };
+		static const char* const tint[3] = { "ColorR", "ColorG", "ColorB" };
 		const float darken = std::clamp(TheSettingManager->GetSettingF(sand, "Darken"), 0.0f, 1.0f);
-		float c[3];
-		for (int i = 0; i < 3; i++) c[i] = powf(std::clamp(fromDust ? TheSettingManager->GetSettingF("Shaders.Sandstorm.Main", dust[i]) : TheSettingManager->GetSettingF(sand, own[i]), 0.0f, 1.0f), 1.8f);
-		const float lum = c[0] * 0.3f + c[1] * 0.59f + c[2] * 0.11f;
-		for (int i = 0; i < 3; i++) Sand.Color[i] = (fromDust ? c[i] + (lum - c[i]) * 0.15f : c[i]) * (1.0f - darken);
+		for (int i = 0; i < 3; i++) Sand.Color[i] = std::clamp(TheSettingManager->GetSettingF(sand, tint[i]), 0.0f, 2.0f) * (1.0f - darken);
 	}
+	Sand.Coverage = std::clamp(TheSettingManager->GetSettingF(sand, "Coverage"), 0.0f, 1.0f);
+	Sand.DuneScale = std::clamp(TheSettingManager->GetSettingF(sand, "DuneScale"), 100.0f, 2000.0f);
 	Sand.Drift = std::clamp(TheSettingManager->GetSettingF(sand, "Drift"), 0.0f, 2.0f);
 	Sand.Walls = std::clamp(TheSettingManager->GetSettingF(sand, "Walls"), 0.0f, 2.0f);
 	Sand.WallHeight = std::clamp(TheSettingManager->GetSettingF(sand, "WallHeight"), 10.0f, 1000.0f);

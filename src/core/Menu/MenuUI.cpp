@@ -260,11 +260,10 @@ namespace {
 		struct Group { const char* title; std::vector<const char*> keys; };
 		static const Group groups[] = {
 			{ "Wall (storm front)", { "Front", "FrontDistance", "FrontHeight", "WallDensity", "ForceFront" } },
-			{ "Inside the storm", { "Visibility", "HeightFalloff", "Billowing", "NoiseScale", "Stretch", "Churn", "WindSpeed", "MinWindSpeed", "GustStrength", "GustPeriod",
-				"DustColorR", "DustColorG", "DustColorB", "ShadowColorR", "ShadowColorG", "ShadowColorB", "LowColorR", "LowColorG", "LowColorB",
-				"SunDim", "SunScattering", "Brightness", "UpperHaze", "LightScattering", "LampBeams", "DryLightning", "FadeSpeed" } },
-			{ "Wind sheets", { "SheetStrength", "SheetScale" } },
-			{ "Ground", { "RibbonStrength", "GroundSand" } },
+			{ "Inside the storm", { "Visibility", "HeightFalloff", "Plumes", "PlumeScale", "Stretch", "Churn", "WindSpeed", "MinWindSpeed", "GustStrength", "GustPeriod",
+				"DustColorR", "DustColorG", "DustColorB", "Warmth", "FogTint", "MaxSaturation",
+				"SunDim", "SunScattering", "Brightness", "GradeInStorm", "LightScattering", "LampBeams", "DryLightning", "FadeSpeed" } },
+			{ "Ground", { "GroundSand" } },
 		};
 		if (m.tables.size() != 1 || m.tables[0].cols.size() != 1) return;
 		const Table main = m.tables[0];
@@ -1283,16 +1282,16 @@ namespace {
 		ImGui::PopID();
 	}
 
-	// Sandstorm page: ready dust colours (they fill DustColor and ShadowColor below).
+	// Sandstorm page: ready dust colours (they fill DustColor, each grain's single scattering albedo).
 	void DrawSandstormColours() {
 		static const char* const section = "Shaders.Sandstorm.Main";
-		struct Dust { const char* name; float lit[3]; float shade[3]; float low[3]; };
+		struct Dust { const char* name; float colour[3]; };
 		static const Dust dusts[] = {
-			{ "Mojave ochre", { 0.86f, 0.60f, 0.36f }, { 0.42f, 0.24f, 0.13f }, { 0.60f, 0.32f, 0.16f } },
-			{ "Red dust",     { 0.82f, 0.45f, 0.30f }, { 0.42f, 0.18f, 0.12f }, { 0.55f, 0.22f, 0.12f } },
-			{ "Grey ash",     { 0.62f, 0.60f, 0.58f }, { 0.28f, 0.27f, 0.27f }, { 0.40f, 0.37f, 0.35f } },
-			{ "Pale gypsum",  { 0.93f, 0.88f, 0.78f }, { 0.62f, 0.57f, 0.50f }, { 0.75f, 0.65f, 0.50f } },
-			{ "Night dust",   { 0.45f, 0.47f, 0.58f }, { 0.16f, 0.17f, 0.25f }, { 0.26f, 0.26f, 0.34f } },
+			{ "Mojave sand",  { 0.97f, 0.89f, 0.83f } },	// from the sand photos
+			{ "Red dust",     { 0.96f, 0.80f, 0.72f } },
+			{ "Grey ash",     { 0.78f, 0.77f, 0.76f } },
+			{ "Pale gypsum",  { 0.97f, 0.95f, 0.91f } },
+			{ "Night dust",   { 0.74f, 0.77f, 0.86f } },
 		};
 		char number[32];
 		auto set = [&](const char* key, float value) { snprintf(number, sizeof(number), "%g", value); SetSkyValue(section, key, number); };
@@ -1301,12 +1300,10 @@ namespace {
 		for (int p = 0; p < IM_ARRAYSIZE(dusts); p++) {
 			if (p) ImGui::SameLine();
 			if (!MenuWidgets::Button(dusts[p].name)) continue;
-			set("DustColorR", dusts[p].lit[0]); set("DustColorG", dusts[p].lit[1]); set("DustColorB", dusts[p].lit[2]);
-			set("ShadowColorR", dusts[p].shade[0]); set("ShadowColorG", dusts[p].shade[1]); set("ShadowColorB", dusts[p].shade[2]);
-			set("LowColorR", dusts[p].low[0]); set("LowColorG", dusts[p].low[1]); set("LowColorB", dusts[p].low[2]);
+			set("DustColorR", dusts[p].colour[0]); set("DustColorG", dusts[p].colour[1]); set("DustColorB", dusts[p].colour[2]);
 		}
 		ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Muted());
-		ImGui::TextWrapped("A button fills the dust's lit colour, its shadow colour and its low colour near the ground. Per weather: force the weather on the Weather page, pick a colour here, then save that weather's NVR preset there.");
+		ImGui::TextWrapped("A button fills the dust's colour. Warmth and MaxSaturation set how strongly it shows. Per weather: force the weather on the Weather page, pick a colour here, then save that weather's NVR preset there.");
 		ImGui::PopStyleColor();
 	}
 

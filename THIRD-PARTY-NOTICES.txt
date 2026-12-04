@@ -214,6 +214,7 @@ Textures - thanks to Sneeze
 Thanks to Sneeze for the textures he has provided for NVGX.
 
 The ground snow textures (Data/Textures/Effects/SnowGround/) are converted from a Textures.com snow set.
+The sand ground textures (Data/Textures/Effects/SandGround/) are converted from a Textures.com sand set.
 
 ================================================================================
 Snow footstep and storm wind sounds (Data\Sound\fx\NVR\Snow\ and \Wind\) - CC0 1.0

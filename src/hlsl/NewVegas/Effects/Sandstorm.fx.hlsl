@@ -1,4 +1,4 @@
-// Sandstorm: weather-driven dust storm (dust clouds, distance haze, streaks, sun scattering, lamps seen through dust). Ported from NVR Unofficial
+// Sandstorm: weather-driven dust storm (dust plumes, distance haze, sun scattering, lamps seen through dust). Ported from NVR Unofficial
 // Optimized (p84), GPL, which in turn ports Physically-Based-Reloaded. Native D3D9 single full-screen pass only (no dust grid / fast path).
 
 float4 TESR_ReciprocalResolution;
@@ -20,23 +20,23 @@ float4 TESR_LightPosition[12];
 float4 TESR_ShadowLightPosition[12];
 float4 TESR_LightColor[24];
 float4 TESR_ShadowFade;
+float4 TESR_WaterSettings;      // x: water height
 
 sampler2D TESR_RenderedBuffer : register(s0) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_DepthBuffer : register(s1) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_OrthoMapBuffer : register(s2) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_ShadowAtlas : register(s3) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
-// ---- The half-resolution path (techniques March, Temporal, Composite) ----
-float4 TESR_SandstormShadow;   // xyz: the dust's colour in its own shadow, w: SunDim
-float4 TESR_SandstormLayers;   // x: ground sand, y: upper haze, z: march steps, w: history weight (0 = start over)
-float4 TESR_SandstormHalf;     // xy: one half-resolution texel (UV), z: frame number (jitter), w: distance the sand has travelled (units)
-float4 TESR_SandstormDrift;    // xyz: dust pattern phase in the wind's frame around the camera (noise tiles, wrapped), w: churn phase
-float4 TESR_SandstormSheet;    // xyz: wind sheet phase, w: sheet strength
-float4 TESR_SandstormRibbon;   // xy: ground ribbon phase, z: ribbon strength, w: stretch of the dust along the wind
-float4 TESR_SandstormLow;      // xyz: the dense dust's colour low down, w: churn
+// ---- The half-resolution path (techniques Field, March, Temporal, Composite) ----
+float4 TESR_SandstormTone;     // x: share of the weather's fog colour in the dust's ambient light, y: most colour the dust may add (MaxSaturation), w: SunDim
+float4 TESR_SandstormLayers;   // x: sand moving on the ground, y: extra dust hugging the ground, z: march taps, w: history weight (0 = start over)
+float4 TESR_SandstormHalf;     // xy: one half-resolution texel (UV), z: frame number (jitter)
+float4 TESR_SandstormDrift;    // xy: where the camera is in the dust pattern (wind's frame, noise tiles, wrapped), z: churn phase, w: churn
+float4 TESR_SandstormField;    // xy: dust field map centre minus camera, z: the ground at the camera (camera relative), w: world units per ortho depth unit
+float4 TESR_SandstormNear;     // xyz: phase of the dust blowing past the camera (noise tiles of NearTile units, wrapped)
 float4 TESR_SandstormMove;     // xyz: add to a camera-relative point of this frame to get where its dust was last frame
 float4x4 TESR_SandstormPrevViewProj;
 // ---- movement and lighting (both paths) ----
-float4 TESR_SandstormGust;      // x: extra distance the gusts have pushed the dust (units), y: sheet strength factor, w: gust 0..1
+float4 TESR_SandstormGust;      // x: extra distance the gusts have pushed the dust (units), w: gust 0..1
 float4 TESR_SandstormFront;     // x: storm front, distance upwind of the camera (units), y: its edge width, z: 1 arriving (storm upwind of it), -1 leaving (storm downwind of it), 0 none, w: storm share at the camera
 float4 TESR_SandstormFront2;    // x: wall height (units), y: wall opacity, z: lamp beams, w: wall density
 float4 TESR_SandstormFlash;     // xyz: nearest point of the lightning strike (camera relative), w: strength (0 = none)
@@ -46,11 +46,17 @@ sampler3D TESR_SandNoise3D : register(s4) < string ResourceName = "Effects\SandN
 sampler2D TESR_BlueNoiseSampler : register(s5) < string ResourceName = "Effects\bluenoise256.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_SandCurrent : register(s6) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_SandHistory : register(s7) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
+// the dust field map (technique SandstormField): r density factor, g dust top height, b sun optical depth / 1000, a gust band
+sampler2D TESR_SandField : register(s8) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 
 texture NoTexture;
 
+sampler2D TESR_NormalsBuffer : register(s9) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+sampler2D TESR_SandGroundSampler : register(s10) < string ResourceName = "Effects\SandGround\sand_ground.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
+
 #include "Includes/Helpers.hlsl"
 #include "Includes/Depth.hlsl"
+#include "Includes/Normals.hlsl"
 #include "Includes/Shadows.hlsl"
 
 float4x4 TESR_ShadowCameraToLightTransformNear;
@@ -177,14 +183,6 @@ float OpenAbove(float3 relative)
 
 static const float LeeReach[8] = { 50.0f, 110.0f, 190.0f, 290.0f, 410.0f, 550.0f, 710.0f, 900.0f };
 
-float InTheWind(float3 relative, float2 wind)
-{
-	float reached = 1.0f;
-	[unroll] for (int k = 0; k < 8; k++)
-		reached *= OpenAbove(relative + float3(-wind * LeeReach[k], LeeReach[k] * 0.2f));
-	return reached;
-}
-
 float InTheWindCoarse(float3 relative, float2 wind)
 {
 	float reached = 1.0f;
@@ -286,7 +284,7 @@ float4 SandstormPS(VSOUT IN) : COLOR0
 	float2 wind = TESR_SandstormWind.xy;
 	float speed = TESR_SandstormWind.z;
 	float billowing = TESR_SandstormShape.x;
-	float noiseScale = TESR_SandstormShape.y;
+	float noiseScale = TESR_SandstormShape.y * 0.36f;	// its clouds are smaller than the field's plumes
 
 	float3 dir = normalize(toWorld(uv));
 
@@ -404,31 +402,91 @@ float4 SandstormPS(VSOUT IN) : COLOR0
 }
 
 // ---- Half-resolution path ----
-// March (half res): rgb the light the dust sends toward the eye, a how much of the scene shows through.
-// Temporal (half res): blends it into the reprojected history. Composite (full res): depth-aware upsample, then the sharp parts
-// (sand running over the ground, streaks, the dimmed sun disk).
+// Field (a small map around the camera): how dense and how tall the dust is column by column, and how much sunlight gets in.
+// March (half res): along the view ray, the exact height fog with the field's density and height put into it at a few taps.
+//   rgb the light the dust sends toward the eye, a how much of the scene shows through.
+// Temporal (half res): blends it into the reprojected history. Composite (full res): depth-aware upsample, then what is near
+// (dust blowing past, sand creeping over the ground) and the dimmed sun disk.
 static const int MaxHalfSteps = 24;
-static const float3 Extinction = float3(0.8f, 1.0f, 1.35f);   // blue is lost first, so the sun reddens through the dust
+static const float3 Extinction = float3(1.0f, 1.0f, 1.05f);	// sand sized grains dim all colours about alike
+static const float3 ToLuma = float3(0.2126f, 0.7152f, 0.0722f);
+static const float FieldSize = 12000.0f, FieldRes = 256.0f;	// must match SandstormEffect
+static const float FieldK = 2.42f;		// makes the contrasted noise average 1 (measured on SandNoise3D)
+static const float NearTile = 600.0f;	// must match SandstormEffect: noise tile of the dust blowing past (cells of 150)
+static const float GroundReach = 40.0f;	// the dust hugging the ground thins out over about this height
 
 float4 SandNoise(float3 uvw)
 {
 	return tex3Dlod(TESR_SandNoise3D, float4(uvw, 0.0f));
 }
 
-float SandTile()
+// ---- the dust field map ----
+VSOUT FieldVS(float4 position : POSITION)
 {
-	return max(TESR_SandstormShape.y, 100.0f) * 4.0f;   // the noise volume's red channel has 4 cells per tile
+	VSOUT o;
+	position.xy = sign(position.xy);
+	o.vertPos = float4(position.xy, 0.0f, 1.0f);
+	o.UVCoord = float2(0.5f * (1.0f + position.x), 0.5f * (1.0f - position.y)) + 0.5f / FieldRes;
+	return o;
 }
 
-float Billow(float n)
+// camera relative xy to the dust pattern: plumes PlumeScale across, drawn out Stretch times along the wind, moving with it
+float2 PatternAt(float2 rel)
 {
-	return lerp(1.0f, saturate(n * 2.8f - 0.85f) * 2.2f, TESR_SandstormShape.x);
+	float2 wind = TESR_SandstormWind.xy;
+	float tile = TESR_SandstormShape.y * 4.0f;	// the noise volume's red channel has 4 cells per tile
+	return float2(dot(rel, wind) / (tile * TESR_SandstormShape.z), dot(rel, float2(-wind.y, wind.x)) / tile) + TESR_SandstormDrift.xy;
 }
 
+// x density factor (mean about 1, gaps near 0.1, plumes to 2.4), y the dust's top above the ground
+float2 DustColumn(float2 q)
+{
+	float2 n = SandNoise(float3(q, TESR_SandstormDrift.z)).rg;
+	float v = n.x * 0.65f + n.y * 0.35f;
+	float density = lerp(1.0f, FieldK * pows(saturate(v * 1.6f - 0.3f), 1.4f), saturate(TESR_SandstormShape.x * 1.3f));
+	float top = TESR_SandstormData.w * lerp(0.12f, 0.6f, saturate(0.3f * density + 0.8f * n.y - 0.15f));
+	return float2(density, top);
+}
+
+float4 FieldPS(VSOUT IN) : COLOR0
+{
+	float2 q = PatternAt((IN.UVCoord - 0.5f) * FieldSize + TESR_SandstormField.xy);
+	// bent by a larger pattern, so the plumes curl instead of lying in blobs or stripes (the same bend all along the sun taps)
+	float2 warp = SandNoise(float3(q * 0.5f, TESR_SandstormDrift.z + 0.31f)).gr - 0.5f;
+	q += warp * 0.17f;
+	float2 here = DustColumn(q);
+
+	float3 sun = normalize(TESR_SunPosition.xyz);
+	float flatSun = max(length(sun.xy), 0.001f);
+	float up = max(sun.z, 0.08f);
+	float2 toward = sun.xy / flatSun;
+	float length0 = min(here.y / up, 3000.0f / max(flatSun, 0.1f));	// the way toward the sun inside the dust
+	float2 wind = TESR_SandstormWind.xy;
+	float tile = TESR_SandstormShape.y * 4.0f;
+	float2 perUnit = float2(dot(toward, wind) / (tile * TESR_SandstormShape.z), dot(toward, float2(-wind.y, wind.x)) / tile) * flatSun;
+	float depth = 0.0f;
+	[unroll] for (int i = 0; i < 8; i++) {
+		float along = length0 * (i + 0.5f) / 8.0f;
+		float2 there = DustColumn(q + perUnit * along);
+		depth += there.x * exp(-along * up / there.y);
+	}
+
+	// gust bands lying across the wind
+	float gust = saturate((SandNoise(float3(q.x * 2.0f, q.y * 0.5f, 0.77f)).r - 0.45f) * 3.0f);
+	return float4(here.x, here.y, depth * length0 / 8000.0f, gust);
+}
+
+float4 FieldAt(float2 rel)
+{
+	return tex2Dlod(TESR_SandField, float4((rel - TESR_SandstormField.xy) / FieldSize + 0.5f, 0.0f, 0.0f));
+}
+
+// ---- light ----
 struct SandLight
 {
 	float3 ambient;
-	float3 sun;      // the sun's light with the phase toward the eye, before shadows and the dust's own dimming
+	float3 sun;		// the sun's light before the phase, shadows and the dust's own dimming
+	float3 phase;	// toward the eye, for light scattered once, twice, three times
 	float3 sunDir;
 };
 
@@ -437,41 +495,85 @@ SandLight GetSandLight(float3 dir)
 	SandLight L;
 	float daytime = smoothstep(0.1f, 0.6f, TESR_SunAmount.x);
 	L.sunDir = normalize(TESR_SunPosition.xyz);
-	L.ambient = (linearize(TESR_FogColor.rgb) * 0.6f + linearize(TESR_SunAmbient.rgb) * 0.4f) * TESR_SandstormLights.z * TESR_SandstormColor.w;
-	float sunPhase = phase(dot(dir, L.sunDir), 0.55f) * 4.0f * 3.14159265f;
-	L.sun = linearize(TESR_SunColor.rgb) * TESR_SandstormLights.y * daytime * TESR_SandstormColor.w
-		* lerp(0.35f, sunPhase, saturate(TESR_SandstormShape.w * 0.5f)) * max(TESR_SandstormShape.w, 0.25f);
+	L.ambient = lerp(linearize(TESR_SunAmbient.rgb), linearize(TESR_FogColor.rgb), TESR_SandstormTone.x) * TESR_SandstormLights.z * TESR_SandstormColor.w;
+	L.sun = linearize(TESR_SunColor.rgb) * TESR_SandstormLights.y * daytime * TESR_SandstormColor.w;
+	float cosine = dot(dir, L.sunDir);
+	float amount = saturate(TESR_SandstormShape.w * 0.5f);
+	L.phase = lerp(0.35f, 4.0f * 3.14159265f * float3(phase(cosine, 0.6f), phase(cosine, 0.3f), phase(cosine, 0.15f)), amount) * max(TESR_SandstormShape.w, 0.25f);
 	return L;
 }
 
-// How much sunlight (per colour) gets through the storm: the column overhead (longer for a low sun; set by the storm's strength, not
-// by Visibility, so thin-haze looks dim the sun too) plus the dust right around the point (height 0..1, thickness toward the sun).
-float3 SunThrough(float height, float nearThickness, float3 sunDir)
+// optical depth toward the sun: the storm's column overhead (longer for a low sun) plus the plumes between (field) above the point
+float SunTau(float fieldDepth, float shareAbove, float3 sunDir)
 {
 	float column = 0.5f / max(sunDir.z, 0.25f);
-	float tau = TESR_SandstormData.x * TESR_SandstormFront.w * (column + TESR_SandstormData.y * height * nearThickness);
-	// the second term stands for light scattered more than once: a thick storm stays orange instead of going black
-	float3 depth = tau * TESR_SandstormShadow.w * Extinction;
-	return exp(-depth) * 0.65f + exp(-depth * 0.25f) * 0.35f;
+	return TESR_SandstormTone.w * TESR_SandstormData.x * TESR_SandstormFront.w * (0.4f * column + TESR_SandstormData.y * fieldDepth * 1000.0f * shareAbove);
 }
 
-// high 0 .. 1: the dense dust low down is red-brown (LowColor), higher up it is the lighter DustColor
-float3 DustAlbedo(float lit, float high)
+// The light a bit of dust sends toward the eye. TESR_SandstormColor is the grain's single scattering albedo: near white, a
+// little warm. Light scattered again and again (three octaves, each dimmed less, aimed less and tinted once more) keeps thick
+// dust bright and turns it slowly warmer, so thickness reads as density, not as a colour.
+float3 InScatter(SandLight L, float tau, float shadow, float openness)
 {
-	return lerp(TESR_SandstormShadow.rgb, lerp(TESR_SandstormLow.rgb, TESR_SandstormColor.rgb, saturate(high)), saturate(lit));
+	float3 albedo = TESR_SandstormColor.rgb;
+	float3 ambient = L.ambient * (0.5f + 0.5f * openness);
+	float3 tint = albedo;
+	float3 sum = 0.0f;
+	float k = 1.0f;
+	[unroll] for (int i = 0; i < 3; i++) {
+		sum += tint * k * (ambient + L.sun * L.phase[i] * lerp(1.0f, shadow, k) * exp(-tau * Extinction * k));
+		tint *= albedo;
+		k *= 0.5f;
+	}
+	return sum / 1.75f;
 }
 
-float HighAt(float above)
+// how much sunlight reaches a point of the storm that has no field (the sun's disk, the near dust)
+float3 SunThrough(float3 sunDir)
 {
-	return saturate((above - 100.0f) / (TESR_SandstormData.w * 0.5f));
+	return exp(-SunTau(0.7f, 0.7f, sunDir) * Extinction);
 }
 
-// a camera relative point in the dust's pattern: stretched along the wind, anchored to the world by the phase
-float3 DustCoord(float3 relative, float tile)
+// the dust adds only so much colour (MaxSaturation x its brightness), whatever colour the weather's lights are
+float3 Guard(float3 c)
 {
-	float2 wind = TESR_SandstormWind.xy;
-	return float3(dot(relative.xy, wind) / (tile * TESR_SandstormRibbon.w), dot(relative.xy, float2(-wind.y, wind.x)) / tile,
-		relative.z / (tile * 0.6f)) + TESR_SandstormDrift.xyz;
+	float luma = dot(c, ToLuma);
+	float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+	float limit = TESR_SandstormTone.y * luma;
+	return chroma > limit ? luma + (c - luma) * (limit / max(chroma, 1e-5f)) : c;
+}
+
+// the ground under a camera relative point, camera relative: the top-down height map where it reaches, never far above or
+// below the ground at the camera (roofs must not lift the dust layer)
+float GroundAt(float3 relative)
+{
+	float foot = TESR_SandstormField.z;
+	[branch] if (TESR_SandstormCover.x < 0.5f) return foot;
+	float4 ortho = mul(float4(relative, 1.0f), TESR_ShadowCameraToLightTransformOrtho);
+	ortho.xyz /= ortho.w;
+	if (abs(ortho.x) > 1.0f || abs(ortho.y) > 1.0f) return foot;
+	float top = tex2Dlod(TESR_OrthoMapBuffer, float4(ortho.x * 0.5f + 0.5f, ortho.y * -0.5f + 0.5f, 0.0f, 0.0f)).r;
+	return clamp(relative.z - (top - ortho.z) * TESR_SandstormField.w, foot - 600.0f, foot + 250.0f);
+}
+
+// the exact integral of exp(-height / H) over a stretch of the ray whose height above the ground goes from h0 to h1
+float ExpColumn(float h0, float h1, float H, float span)
+{
+	float a = max(h0, 0.0f) / H, b = max(h1, 0.0f) / H;
+	float x = b - a;
+	float first = exp(-a);
+	return span * (abs(x) > 0.002f ? (first - exp(-b)) / x : first);
+}
+
+// dust along a stretch of ray: the column plus the thicker layer hugging the ground, in units of the base density
+float DustAlong(float h0, float h1, float H, float span)
+{
+	return ExpColumn(h0, h1, H, span) + TESR_SandstormLayers.y * ExpColumn(h0, h1, H * GroundReach / (H + GroundReach), span);
+}
+
+float MeanTop()
+{
+	return TESR_SandstormData.w * 0.38f;	// the field's average dust top
 }
 
 // ---- The storm front's wall, marched with long steps: a towering cauliflower face, dense and dark at its foot, its heads lit
@@ -483,7 +585,7 @@ float WallDensityAt(float3 relative, float height, out float top, bool fine)
 	float2 wind = TESR_SandstormWind.xy;
 	float v = side * (-dot(relative.xy, wind) - TESR_SandstormFront.x);
 	float c = dot(TESR_CameraPosition.xy + relative.xy, float2(-wind.y, wind.x));
-	float roll = TESR_SandstormWind.w * 0.01f * TESR_SandstormLow.w;
+	float roll = TESR_SandstormWind.w * 0.01f * TESR_SandstormDrift.w;
 	float3 coord = float3(c / (H * 1.7f), height / (H * 1.2f) - roll, v / (H * 1.7f) + roll * 0.4f);
 	float big = SandNoise(coord).r;
 	float small = fine ? SandNoise(coord * 3.0f + big * 0.35f).g : 0.5f;
@@ -520,7 +622,7 @@ float4 MarchWall(float3 dir, float distance, float jitter, SandLight L)
 			float share = saturate(height / max(top, 1.0f));
 			float blocked = WallDensityAt(p + toSun, height + toSun.z, unused, false);
 			float lit = saturate(0.95f - 0.85f * blocked + (share - 0.55f) * 0.5f);
-			float3 albedo = lerp(TESR_SandstormShadow.rgb * 0.8f, lerp(TESR_SandstormLow.rgb, TESR_SandstormColor.rgb, saturate(share * 1.4f)), lit);
+			float3 albedo = TESR_SandstormColor.rgb * lerp(TESR_SandstormColor.rgb, 1.0f, saturate(share * 1.4f)) * lerp(0.8f, 1.0f, lit);	// dense foot: warmer
 			float3 here = albedo * (L.ambient * lerp(0.45f, 1.1f, share) + L.sun * (0.08f + 0.7f * lit));
 			float absorbed = 1.0f - exp(-d * (2.0f - share) * sigma * stepLength);
 			light += through * absorbed * here;
@@ -542,11 +644,6 @@ float4 MarchPS(VSOUT IN, float2 vpos : VPOS) : COLOR0
 	float2 uv = (floor(vpos) * 2.0f + 0.5f) * TESR_ReciprocalResolution.xy;   // the top left pixel of the 2 x 2 block
 	float density = TESR_SandstormData.y * TESR_SandstormData.x;
 	float visibility = TESR_SandstormData.z;
-	float heightFalloff = TESR_SandstormData.w;
-	float hazeFalloff = heightFalloff * 3.0f;
-	float noiseScale = TESR_SandstormShape.y;
-	float tile = SandTile();
-	float upper = TESR_SandstormLayers.y;
 	float steps = TESR_SandstormLayers.z;
 	float2 wind = TESR_SandstormWind.xy;
 
@@ -554,63 +651,42 @@ float4 MarchPS(VSOUT IN, float2 vpos : VPOS) : COLOR0
 	float3 camera = TESR_CameraPosition.xyz;
 	float distance = ViewDistance(uv, visibility);
 	SandLight L = GetSandLight(dir);
-	float churn = TESR_SandstormLow.w;
-	float stretch = TESR_SandstormRibbon.w;
-	// the sun's direction in the pattern's stretched coordinates, for the short march toward it
-	float3 sunStep = float3(dot(L.sunDir.xy, wind) / (tile * stretch), dot(L.sunDir.xy, float2(-wind.y, wind.x)) / tile, L.sunDir.z / (tile * 0.6f)) * noiseScale;
 
 	float jitter = frac(tex2Dlod(TESR_BlueNoiseSampler, float4(vpos / 256.0f, 0.0f, 0.0f)).r + TESR_SandstormHalf.z * 0.61803398875f);
-	float marchEnd = min(distance, visibility * 1.5f);
+	float marchEnd = min(distance, visibility * 4.0f);
 	float transmittance = 1.0f;
 	float3 scattered = 0.0f;
+	float previous = 0.0f;
 	[loop] for (int i = 0; i < MaxHalfSteps; i++) {
 		if (i >= steps || transmittance < 0.01f) break;
-		float a0 = i / steps, a1 = (i + 1) / steps;
-		float t0 = marchEnd * a0 * a0;
-		float t1 = marchEnd * a1 * a1;
-		float t = lerp(t0, t1, jitter);
+		float next = marchEnd * (exp(3.0f * (i + 1) / steps) - 1.0f) / 19.0855f;	// short stretches near, long far
+		float t = lerp(previous, next, jitter);
 		float3 rel = dir * t;
-		float above = max(rel.z + 200.0f, 0.0f);
-		float height = exp(-above / heightFalloff);
-		// billows drawn out along the wind, pushed around by a larger pattern that wells upward, and rolled over as they travel
-		float3 q = DustCoord(rel, tile);
-		float2 warp = SandNoise(q / 3.0f - float3(0.0f, 0.0f, TESR_SandstormDrift.w)).gb - 0.5f;
-		q.yz += warp * 0.35f;
-		float roll = (q.x * 3.0f + warp.x) * 6.2831853f - TESR_SandstormWind.w * 0.9f;
-		q.xz += churn * float2(0.03f * cos(roll), 0.09f * sin(roll));
-		float4 octaves = SandNoise(q);
-		float n = dot(octaves, float4(0.5f, 0.27f, 0.15f, 0.08f));
-		// dark pockets and lighter gaps passing by
-		float pocket = SandNoise(q * 0.25f + 0.37f).r;
-		float gaps = lerp(1.0f, saturate(pocket * 2.6f - 0.8f) * 1.9f, TESR_SandstormShape.x * 0.8f);
-		float body = density * height * Billow(n) * gaps;
-		float haze = density * 0.2f * upper * exp(-above / hazeFalloff);
-		float local = (body + haze) * (t1 - t0);
+		float4 field = FieldAt(rel.xy);
+		float D = lerp(1.0f, field.r, smoothstep(100.0f, 350.0f, t));	// the camera is never inside a solid plume
+		float H = max(field.g, 100.0f);
+		float ground = GroundAt(rel);
+		float local = density * D * DustAlong(dir.z * previous - ground, dir.z * next - ground, H, next - previous);
 		[branch] if (t < 500.0f) local *= lerp(lerp(0.35f, 1.0f, InTheWindCoarse(rel, wind)), 1.0f, smoothstep(350.0f, 500.0f, t));
 		local *= FrontShare(dir, t);
 		float absorbed = 1.0f - exp(-local);
 
-		// a short march toward the sun: two samples of the big shapes
-		float n1 = SandNoise(q + sunStep * 0.3f).r;
-		float n2 = SandNoise(q + sunStep * 1.2f).r;
-		float lit = 0.65f + (n - 0.5f * (n1 + n2)) * 1.8f;   // thinner toward the sun = the lit side of a billow
-		lit -= (pocket - 0.5f) * 0.7f;                       // and the dense pockets are the dark ones
-		float shadow = SunVisibility(rel);
-		float3 sunThrough = SunThrough(height, (Billow(n1) * 0.2f + Billow(n2) * 0.5f) * noiseScale, L.sunDir);
-		float3 light = DustAlbedo(lit * lerp(0.5f, 1.0f, shadow), HighAt(above)) * (L.ambient + L.sun * sunThrough * shadow);
-		scattered += transmittance * absorbed * light;
+		float above = exp(-max(rel.z - ground, 0.0f) / H);	// share of this column's dust above the point
+		float shadow = 1.0f;
+		[branch] if (t < 1500.0f) shadow = SunVisibility(rel);
+		float openness = exp(-0.35f * density * D * H * above);
+		scattered += transmittance * absorbed * InScatter(L, SunTau(field.b, above, L.sunDir), shadow, openness);
 		transmittance *= 1.0f - absorbed;
+		previous = next;
 	}
 
-	// beyond the march: the body thinned by height, and the upper haze. While the front is seen from outside, its wall instead.
-	float endAbove = max(dir.z * marchEnd + 200.0f, 0.0f);
-	float endHeight = exp(-endAbove / heightFalloff);
-	// far off the upper haze keeps a share of the density at any height (half at UpperHaze 1, as the full resolution pass), so the
-	// sky is covered however low HeightFalloff is
+	// beyond the taps: the plain height fog. While the front is seen from outside, its wall instead.
 	float wallShare = WallShare();
-	float tail = (1.0f - exp(-FrontLength(dir, marchEnd, distance) * density * lerp(endHeight, 1.0f, saturate(0.5f * upper)))) * (1.0f - wallShare);
-	float3 farLight = DustAlbedo(0.65f, HighAt(endAbove)) * (L.ambient + L.sun * SunThrough(endHeight, noiseScale * 0.7f, L.sunDir));
-	scattered += transmittance * tail * farLight;
+	float foot = TESR_SandstormField.z;
+	float rest = density * DustAlong(dir.z * marchEnd - foot, dir.z * distance - foot, MeanTop(), FrontLength(dir, marchEnd, distance));
+	float tail = (1.0f - exp(-rest)) * (1.0f - wallShare);
+	float endAbove = exp(-max(dir.z * marchEnd - foot, 0.0f) / MeanTop());
+	scattered += transmittance * tail * InScatter(L, SunTau(0.7f, endAbove, L.sunDir), 1.0f, exp(-0.35f * density * MeanTop() * endAbove));
 	transmittance *= 1.0f - tail;
 	[branch] if (wallShare > 0.0f) {
 		// the sky is behind any front, however far off the front is
@@ -693,15 +769,41 @@ float3 RelativeAt(float2 uv)
 float SheltersFrom(float3 relative, float2 wind)
 {
 	float reached = 1.0f;
-	int first = TESR_SandstormQuality.w > 0.5f ? 0 : 1;
-	int stride = TESR_SandstormQuality.w > 0.5f ? 1 : 2;
-	int count = TESR_SandstormQuality.w > 0.5f ? 8 : 4;
-	[loop] for (int k = 0; k < 8; k++) {
-		if (k >= count) break;
-		float reach = 50.0f + (first + k * stride) * (50.0f + (first + k * stride) * 10.0f);   // LeeReach
-		reached *= OpenAbove(relative + float3(-wind * reach, reach * 0.2f));
-	}
+	[loop] for (int k = 0; k < 8; k++)
+		reached *= OpenAbove(relative + float3(-wind * (50.0f + k * (50.0f + k * 10.0f)), (50.0f + k * (50.0f + k * 10.0f)) * 0.2f));	// LeeReach
 	return reached;
+}
+
+// Sand creeping over open flat ground along the wind: thin wisps cut from the sand photo's own height, in the gust bands
+// only, lit like the ground. xyz: its colour (linear), w: how much of the ground it covers.
+float4 CreepingSand(float3 relative, float distance, float2 uv, SandLight L)
+{
+	float strength = TESR_SandstormLayers.x * TESR_SandstormData.x * TESR_SandstormFront.w;
+	[branch] if (strength <= 0.0f || distance < 60.0f || distance > 1500.0f) return 0.0f;
+	// flat ground at the dust layer's foot only: not roofs, not the weapon in hand, not water
+	float flatness = smoothstep(0.75f, 0.85f, normalize(GetWorldNormalLod(uv)).z);
+	flatness *= saturate(2.0f - abs(relative.z - GroundAt(relative)) / 40.0f);
+	flatness *= step(TESR_WaterSettings.x + 5.0f, TESR_CameraPosition.z + relative.z);
+	[branch] if (flatness <= 0.0f) return 0.0f;
+	flatness *= OpenAbove(relative + float3(0.0f, 0.0f, 25.0f));
+	[branch] if (flatness <= 0.0f) return 0.0f;
+
+	float2 wind = TESR_SandstormWind.xy;
+	float2 at = (TESR_CameraPosition.xy + relative.xy) / 140.0f - TESR_SandstormGust.yz;
+	float lod = clamp(log2(distance / 230.0f), 0.0f, 6.0f);
+	// four taps back along the wind with falling weights: the grain pattern is smeared into wisps
+	float height = 0.0f;
+	[unroll] for (int i = 0; i < 4; i++)
+		height += tex2Dlod(TESR_SandGroundSampler, float4(at - wind * (i * 0.12f), 0.0f, lod)).a * (1.0f - 0.25f * i);
+	height /= 2.5f;
+	float wisp = smoothstep(0.52f, 0.68f, height) * (0.25f + 0.75f * FieldAt(relative.xy).a);
+	float amount = saturate(wisp * strength * 0.35f) * flatness * saturate((1500.0f - distance) / 600.0f);
+	[branch] if (amount <= 0.002f) return 0.0f;
+	amount *= SheltersFrom(relative + float3(0.0f, 0.0f, 25.0f), wind);
+
+	float3 albedo = pows(tex2Dlod(TESR_SandGroundSampler, float4(at, 0.0f, 6.0f)).rgb, 2.2f);
+	float3 light = L.sun * saturate(L.sunDir.z) * SunVisibility(relative) * SunThrough(L.sunDir) + L.ambient;
+	return float4(albedo * light, amount);
 }
 
 float4 CompositePS(VSOUT IN, float2 vpos : VPOS) : COLOR0
@@ -710,139 +812,74 @@ float4 CompositePS(VSOUT IN, float2 vpos : VPOS) : COLOR0
 	float4 color = linearize(tex2Dlod(TESR_RenderedBuffer, float4(uv, 0.0f, 0.0f)));
 
 	float intensity = TESR_SandstormData.x;
-	float density = TESR_SandstormData.y * intensity;
+	float density = TESR_SandstormData.y * intensity * TESR_SandstormFront.w;
 	float visibility = TESR_SandstormData.z;
-	float2 wind = TESR_SandstormWind.xy;
-	float2 across = float2(-wind.y, wind.x);
-	float tile = SandTile();
-	float travel = TESR_SandstormHalf.w;
-	float3 camera = TESR_CameraPosition.xyz;
 	float3 dir = normalize(toWorld(uv));
 	float distance = ViewDistance(uv, visibility);
 	bool skyBehind = readDepthLod(uv) / farZ >= 0.9961f;
 	SandLight L = GetSandLight(dir);
-	float3 sunThrough = SunThrough(0.9f, TESR_SandstormShape.y * 0.7f, L.sunDir);
-	float3 dustLight = DustAlbedo(0.65f, 0.2f) * (L.ambient + L.sun * sunThrough);
-	float nearShadow = SunVisibility(dir * min(distance, 300.0f));   // one lookup for the near sheets and the sand on the ground near by
-	float groundShadow = nearShadow;
-	float farShare = skyBehind ? 0.0f : smoothstep(400.0f, 800.0f, distance);
-	[branch] if (farShare > 0.0f) groundShadow = lerp(nearShadow, SunVisibility(dir * distance), farShare);
 
-	// the ground: an optional thin haze of sand just above it (GroundSand), and the ribbons: thin streamers snaking over it.
-	// Every weight fades smoothly (no hard edge anywhere): how far the surface is below the eye, the distance, the flatness.
-	float sandTau = 0.0f;
-	float ribbons = 0.0f;
-	float sinks = skyBehind ? 0.0f : smoothstep(20.0f, 120.0f, -dir.z * distance);
-	float weight = sinks * smoothstep(150.0f, 600.0f, distance) * (1.0f - smoothstep(2500.0f, 5000.0f, distance));
-	float ribbonWeight = skyBehind ? 0.0f : smoothstep(8.0f, 60.0f, -dir.z * distance) * smoothstep(80.0f, 220.0f, distance)
-		* (1.0f - smoothstep(2000.0f, 4500.0f, distance)) * step(0.001f, TESR_SandstormRibbon.z);
-	[branch] if ((TESR_SandstormLayers.x > 0.0f && weight > 0.0f) || ribbonWeight > 0.0f) {
-		float3 here = RelativeAt(uv);
-		float3 right = RelativeAt(uv + float2(TESR_ReciprocalResolution.x, 0.0f)) - here;
-		float3 down = RelativeAt(uv + float2(0.0f, TESR_ReciprocalResolution.y)) - here;
-		float3 normal = normalize(cross(right, down));
-		float flatness = smoothstep(0.55f, 0.85f, abs(normal.z)) * FrontShare(dir, distance);   // keeps them off walls
-		weight *= flatness;
-		ribbonWeight *= flatness;
-		[branch] if (TESR_SandstormLayers.x > 0.0f && weight > 0.0f) {
-			float path = min(105.0f / max(-dir.z, 0.08f), distance);   // length of the ray inside 1.5 m above the ground
-			float fineShare = 0.5f * (1.0f - smoothstep(4000.0f, 12000.0f, distance / max(-dir.z, 0.05f)));   // no fine grain a pixel cannot hold
-			float n = 0.0f;
-			[unroll] for (int k = 0; k < 2; k++) {
-				float2 at = camera.xy + here.xy - dir.xy * (path * 0.5f * k);   // at the ground, and halfway along the path
-				float2 along = float2(dot(at, wind), dot(at, across));
-				float coarse = SandNoise(float3((along.x - travel * 2.0f) / tile, along.y / (tile * 0.25f), 0.37f + 0.19f * k)).g;
-				float fine = SandNoise(float3((along.x - travel * 3.0f) / (tile * 0.4f), along.y / (tile * 0.1f), 0.71f + 0.23f * k)).b;
-				n += 0.5f * (0.35f + 0.65f * lerp(coarse, fine, fineShare));
-			}
-			sandTau = density * TESR_SandstormLayers.x * 0.6f * path * n * weight;
+	// dev builds only (the DLL passes 0 otherwise): 1 how much shows through the dust, 2 the field's density on the ground,
+	// 3 the sunlight reaching the ground through the dust, 4 the piled sand's cover (drawn by SnowAccumulation: left as it is).
+	// Bottom strip = 0..1 ramp.
+	[branch] if (TESR_SandstormLights.w > 0.5f) {
+		float mode = TESR_SandstormLights.w;
+		if (mode > 3.5f) return delinearize(color);
+		float v = UpsampleDust(vpos, distance, visibility).a;
+		[branch] if (mode > 1.5f) {
+			float4 field = FieldAt(RelativeAt(uv).xy);
+			v = skyBehind ? 0.0f : mode < 2.5f ? field.r / FieldK : exp(-SunTau(field.b, 1.0f, L.sunDir));
 		}
-		[branch] if (ribbonWeight > 0.0f) {
-			// where the ray runs about 25 units above the ground: the streamers lie there, not painted on the surface
-			float3 at = here - dir * min(25.0f / max(-dir.z, 0.12f), 200.0f);
-			float a = dot(at.xy, wind) / 2400.0f + TESR_SandstormRibbon.x;
-			float c = dot(at.xy, across) / 300.0f + TESR_SandstormRibbon.y;
-			c += (SandNoise(float3(a * 2.0f, c * 0.25f, 0.31f)).r - 0.5f) * 1.3f;   // snaking
-			float n = SandNoise(float3(a, c, 0.13f)).g;
-			float thread = 1.0f - smoothstep(0.0f, 0.2f, abs(n - 0.62f));
-			thread *= thread;
-			float broken = smoothstep(0.38f, 0.68f, SandNoise(float3(a * 3.0f, c * 0.5f, 0.57f)).r);
-			// broken up into grains and gusts, so a thread never reads as a painted line
-			float grain = SandNoise(float3(a * 11.0f, c * 3.0f, 0.79f)).b;
-			ribbons = thread * broken * smoothstep(0.25f, 0.85f, grain) * ribbonWeight;
-			[branch] if (ribbons > 0.0f) ribbons *= SheltersFrom(here + float3(0.0f, 0.0f, 25.0f), wind);
-		}
+		if (uv.y > 0.97f) v = floor(uv.x * 11.0f) * 0.1f;
+		return float4(v, v, v, 1.0f);
 	}
-	float3 groundLight = DustAlbedo(0.65f, 0.2f) * (L.ambient + L.sun * sunThrough * groundShadow);
-	color.rgb = lerp(color.rgb, groundLight, min(1.0f - exp(-sandTau), 0.5f));
+
+	// under the dust in the air: the sand moving on the ground
+	[branch] if (!skyBehind && distance < 1500.0f) {
+		float4 creep = CreepingSand(RelativeAt(uv), distance, uv, L);
+		color.rgb = lerp(color.rgb, creep.rgb, creep.a);
+	}
 
 	float4 dust = UpsampleDust(vpos, distance, visibility);
-
+	dust.rgb = Guard(dust.rgb);
 	float3 result = color.rgb * dust.a + dust.rgb;
+	float3 dustLight = Guard(InScatter(L, SunTau(0.7f, 0.7f, L.sunDir), 1.0f, 0.6f));
+
+	// the dust blowing past: soft thicker and thinner patches within a few metres, moving with the wind (two depths, so they
+	// slide over each other)
+	float near = density * min(distance, 250.0f);
+	[branch] if (near > 0.0f) {
+		float n = SandNoise(dir * (min(distance, 90.0f) / NearTile) + TESR_SandstormNear.xyz).r
+			+ SandNoise(dir * (min(distance, 220.0f) / NearTile) + TESR_SandstormNear.xyz + 0.43f).r - 1.0f;
+		float3 nearLight = lerp(dustLight, dust.rgb / max(1.0f - dust.a, 1e-3f), 0.5f);
+		result = nearLight + (result - nearLight) * exp(-near * clamp(n * 0.9f, -0.3f, 0.3f));
+	}
+
 	// the sun shrinks to a small dim disc where the storm hides the sky around it
-	[branch] if (skyBehind && TESR_SandstormShadow.w > 0.0f) {
+	[branch] if (skyBehind && TESR_SandstormTone.w > 0.0f) {
 		float toSun = dot(dir, L.sunDir);
 		float disk = smoothstep(0.99988f, 0.99995f, toSun);
 		float halo = pow(saturate(toSun), 800.0f) * 0.2f;
 		float shown = saturate((1.0f - dust.a) * 1.2f) * intensity * TESR_SandstormFront.w * (1.0f - WallShare()) * smoothstep(0.1f, 0.6f, TESR_SunAmount.x);
-		float3 face = linearize(TESR_SunColor.rgb) * SunThrough(0.0f, 0.0f, L.sunDir) * 1.4f + dust.rgb * 0.5f;
-		result = lerp(result, face, disk * shown * TESR_SandstormShadow.w);
-		result += face * halo * shown * TESR_SandstormShadow.w * (1.0f - disk);
+		float3 face = linearize(TESR_SunColor.rgb) * TESR_SandstormColor.rgb * SunThrough(L.sunDir) * 1.4f + dust.rgb * 0.5f;
+		result = lerp(result, face, disk * shown * TESR_SandstormTone.w);
+		result += face * halo * shown * TESR_SandstormTone.w * (1.0f - disk);
 	}
 
-	float emissive = 0.0f, nearT = 1.0f;
 	[branch] if (TESR_SandstormEmissive.x > 0.0f) {
-		// against the lit, undimmed dust (as the full resolution pass has it); the sky is never see-through
-		float dustLuma = max(dot(TESR_SandstormColor.rgb * (L.ambient + L.sun), float3(0.2126f, 0.7152f, 0.0722f)), 1e-4f) * TESR_SandstormEmissive.x;
-		emissive = skyBehind ? 0.0f : saturate((dot(color.rgb, float3(0.2126f, 0.7152f, 0.0722f)) - dustLuma) / dustLuma);
-		// the dust just in front: the march's height factor at camera height, lit half like the dust around it (lamps included), so a
-		// see-through glow or smoke does not turn into a dark cut-out at night
-		nearT = exp(-density * TESR_SandstormFront.w * exp(-200.0f / TESR_SandstormData.w) * min(distance, TESR_SandstormEmissive.y));
+		// glowing effects drawn without depth show through, against the lit dust; the sky is never see-through
+		float lumaNeeded = max(dot(TESR_SandstormColor.rgb * (L.ambient + L.sun), ToLuma), 1e-4f) * TESR_SandstormEmissive.x;
+		float emissive = skyBehind ? 0.0f : saturate((dot(color.rgb, ToLuma) - lumaNeeded) / lumaNeeded);
+		float thick = density * exp(-120.0f / MeanTop());
+		// only what is near glows through: past EmissiveDistance the see-through itself drowns in the dust
+		emissive *= exp(-thick * max(distance - TESR_SandstormEmissive.y, 0.0f));
+		// the dust just in front, lit half like the dust around it (lamps included), so a see-through glow or smoke does not turn
+		// into a dark cut-out at night
+		float nearT = exp(-thick * min(distance, TESR_SandstormEmissive.y));
 		float3 nearLight = lerp(dustLight, dust.rgb / max(1.0f - dust.a, 1e-3f), 0.5f);
 		result = lerp(result, color.rgb * nearT + nearLight * (1.0f - nearT), emissive);
 	}
 
-	// ribbons of sand over the ground, thinning out into the brownout with distance
-	[branch] if (ribbons > 0.0f) {
-		float3 ribbonLight = TESR_SandstormColor.rgb * (L.ambient + L.sun * sunThrough * groundShadow);
-		float cover = saturate(ribbons * TESR_SandstormRibbon.z * (0.3f + 0.2f * TESR_SandstormGust.w) * intensity) * exp(-distance / (visibility * 3.0f));
-		result = lerp(result, ribbonLight, cover);
-	}
-
-	// wind sheets: three slabs of air at growing distances, each with torn wisps of sand drawn out along the wind and racing
-	// with it. Far to near, so the near ones pass in front. They show the wind's direction and give parallax. Kept faint and
-	// broken up: a solid, bright sheet reads as a flat cartoon blob, above all against the sky.
-	float sheetPower = TESR_SandstormSheet.w * TESR_SandstormGust.y * intensity * (skyBehind ? 0.4f : 1.0f);
-	[branch] if (sheetPower > 0.0f) {
-		float3 sheetLight = lerp(TESR_SandstormLow.rgb, TESR_SandstormColor.rgb, 0.7f) * (L.ambient + L.sun * sunThrough * nearShadow);
-		float scale = TESR_SandstormShape.z;
-		[loop] for (int s = 2; s >= 0; s--) {
-			float t = s == 2 ? 2500.0f : s == 1 ? 900.0f : 300.0f;
-			[branch] if (t < distance) {
-				float k = s == 2 ? 2.0f : 1.0f;   // whole numbers: the wrapped phases repeat at every slab
-				float3 rel = dir * t;
-				float3 q = (float3(dot(rel.xy, wind) / (scale * 8.0f), dot(rel.xy, across) / scale, rel.z / (scale * 0.5f)) + TESR_SandstormSheet.xyz) / k
-					+ s * float3(0.13f, 0.41f, 0.27f);
-				q.z += (SandNoise(q * float3(1.0f, 0.5f, 0.5f)).r - 0.5f) * 0.35f;   // wavy sheets
-				float sheet = smoothstep(0.45f, 0.95f, SandNoise(q).g) * smoothstep(0.36f, 0.66f, SandNoise(q * float3(0.5f, 0.25f, 0.25f) + 0.6f).r);
-				float4 tear = SandNoise(q * float3(2.0f, 4.0f, 4.0f) + 0.27f);   // torn into fine streaks
-				sheet *= smoothstep(0.3f, 0.8f, tear.g * 0.65f + tear.b * 0.35f);
-				sheet *= smoothstep(700.0f * k, 50.0f, rel.z + 130.0f);   // low over the ground
-				sheet *= saturate((distance - t) / (t * 0.15f + 40.0f)) * exp(-t / (visibility * 3.0f)) * FrontShare(dir, t);
-				[branch] if (sheet > 0.005f) {
-					if (s < 2) sheet *= SheltersFrom(rel, wind);
-					result = lerp(result, sheetLight, saturate(sheet * sheetPower * 0.45f));
-				}
-			}
-		}
-	}
-	// dev builds only (the DLL passes 0 otherwise): 1 dust.a, 2 see-through weight, 3 nearT, 4 ground sand tau; bottom strip = 0..1 ramp
-	[branch] if (TESR_SandstormLights.w > 0.5f) {
-		float mode = TESR_SandstormLights.w;
-		float v = mode < 1.5f ? dust.a : mode < 2.5f ? emissive : mode < 3.5f ? nearT : sandTau;
-		if (uv.y > 0.97f) v = floor(uv.x * 11.0f) * 0.1f;
-		return float4(v, v, v, 1.0f);
-	}
 	return delinearize(float4(result, color.a));
 }
 
@@ -879,5 +916,14 @@ technique SandstormComposite
 	{
 		VertexShader = compile vs_3_0 FrameVS();
 		PixelShader = compile ps_3_0 CompositePS();
+	}
+}
+
+technique SandstormField
+{
+	pass
+	{
+		VertexShader = compile vs_3_0 FieldVS();
+		PixelShader = compile ps_3_0 FieldPS();
 	}
 }

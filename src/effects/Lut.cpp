@@ -334,7 +334,7 @@ void LutEffect::UpdateConstants() {
 		Mix = FadeSeconds > 0.001f ? Mix + dt / FadeSeconds : 1.0f;
 		if (Mix > 1.0f) Mix = 1.0f;
 	}
-	Constants.Data.x = Strength;
+	Constants.Data.x = Strength * TheShaderManager->Effects.Sandstorm->GradeKeep();	// Strength also scales the baked-in grade
 	Constants.Data.y = Mix;
 	Constants.Data.z = SizeB;
 	Constants.Data.w = SizeA;

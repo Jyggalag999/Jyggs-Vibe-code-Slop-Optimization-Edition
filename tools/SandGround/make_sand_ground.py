@@ -1,10 +1,10 @@
-"""Builds resource/Textures/Effects/SandGround/sand_ground.dds and sand_ground_n.dds, the ground textures of the piled sand
-(Effects/SnowAccumulation.fx.hlsl). Our own procedural maps, laid out like the SnowGround pair:
+"""The earlier procedural pair of sand ground textures. The shipped sand_ground.dds / sand_ground_n.dds now come from a photo
+set (convert_sand_photo.py, which also reuses write() below); this script is kept for reference. Layout (as the SnowGround pair):
   sand_ground.dds    rgb albedo (grain around 0.8), a height (around 0.7)
   sand_ground_n.dds  r roughness, g normal y (OpenGL), a normal x
 512 x 512 A8R8G8B8 with a full mip chain, tiling; one tile is about 2.5 m: wind ripples some 16 cm apart plus grain.
 
-Usage: py -3 make_sand_ground.py [output folder]   (needs numpy)
+Usage: py -3 make_sand_ground.py <output folder>   (needs numpy)
 """
 import struct
 import sys
@@ -26,6 +26,7 @@ def noise(seed, low, high):
 
 
 def write(path, rgba):
+    size = rgba.shape[0]
     bgra = rgba[..., [2, 1, 0, 3]]
     levels = []
     level = bgra
@@ -38,7 +39,7 @@ def write(path, rgba):
     DDSD = 0x1 | 0x2 | 0x4 | 0x8 | 0x1000 | 0x20000  # caps, height, width, pitch, pixelformat, mipcount
     header = struct.pack(
         "<4s7I44x8I4I4x",
-        b"DDS ", 124, DDSD, SIZE, SIZE, SIZE * 4, 0, len(levels),
+        b"DDS ", 124, DDSD, size, size, size * 4, 0, len(levels),
         32, 0x41, 0, 32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000,
         0x401008, 0, 0, 0)
     path.write_bytes(header + b"".join(l.tobytes() for l in levels))
@@ -46,8 +47,9 @@ def write(path, rgba):
 
 
 def main():
-    root = Path(__file__).resolve().parents[2]
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "resource" / "Textures" / "Effects" / "SandGround"
+    if len(sys.argv) < 2:
+        sys.exit("usage: make_sand_ground.py <output folder>  (not the shipped folder: that holds the photo textures)")
+    out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     y, x = np.mgrid[0:SIZE, 0:SIZE] / SIZE
     # ripples running mostly across x, bent and broken by slow noise (whole numbers of cycles keep the tile seamless)

@@ -5,6 +5,8 @@ void ImageAdjustEffect::UpdateConstants() {
 	Constants.Data.y = TheShaderManager->GetTransitionValue(Settings.Main.Contrast, Settings.Night.Contrast, Settings.Interiors.Contrast);
 	Constants.Data.z = TheShaderManager->GetTransitionValue(Settings.Main.Saturation, Settings.Night.Saturation, Settings.Interiors.Saturation);
 	Constants.Data.w = TheShaderManager->GetTransitionValue(Settings.Main.Strength, Settings.Night.Strength, Settings.Interiors.Strength);
+	const float keep = TheShaderManager->Effects.Sandstorm->GradeKeep();
+	if (keep != 1.0f) Constants.Data.z = 1.0f + (Constants.Data.z - 1.0f) * keep;	// a sandstorm takes back part of the saturation grade
 	
 	Constants.DarkColor.x = TheShaderManager->GetTransitionValue(Settings.Main.DarkColorR, Settings.Night.DarkColorR, Settings.Interiors.DarkColorR);
 	Constants.DarkColor.y = TheShaderManager->GetTransitionValue(Settings.Main.DarkColorG, Settings.Night.DarkColorG, Settings.Interiors.DarkColorG);

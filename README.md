@@ -37,6 +37,9 @@ Compatibility mattered just as much. Having to remake your whole preset is one o
 NVR preset should work in NVGX without breaking. Every addition was built to stay compatible and configurable, with a full
 set of options for preset makers and for anyone who just wants to change how their game looks.
 
+To bring an old preset up to date there is a drag-and-drop converter in `tools\PresetConvert`. It keeps your values,
+renames what NVGX renamed, lists what NVGX does not use, and keeps your original files, marked `.original` when it converts a folder in place.
+
 <a id="whats-changed"></a>
 ![What's changed](docs/images/headers/whats-changed.png)
 
@@ -57,6 +60,8 @@ cloud options, mist and deep snow trails. The new looks are off by default, and 
 One speed-up (`SkipRedundantConstants`) is now on by default.
 The menu and the shader compile screen also have a new western look you can recolour, and Save now writes preset-controlled
 settings into the preset `.ini` that applies where you are. Neither has been confirmed in game.
+
+3.1.1 slows the volumetric clouds down to a gentle drift. They used to cross the sky at 30 to 120 m/s.
 
 <a id="how-to-use-it"></a>
 ![How to use it](docs/images/headers/how-to-use-it.png)

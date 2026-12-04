@@ -3,6 +3,11 @@
 
 NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 
+<a id="311-2026-12-04"></a>
+## 3.1.1 (2026-12-04)
+
+- Clouds: the volumetric clouds drift slowly now. `WindSpeed` under Volumetric clouds defaults to 0.3 instead of 2.0, so they move at about 5 to 18 m/s with the weather's wind, down from 30 to 120 m/s. Presets that set their own `WindSpeed` keep it.
+
 <a id="31-2026-12-04"></a>
 ![3.1 (2026-12-04)](docs/images/headers/changelog-31-2026-12-04.png)
 
@@ -53,6 +58,8 @@ NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 **Skip redundant shader constants is on by default.** NVGX no longer sends the GPU shader values it already has, with no intended change to the picture. Measured at +3 FPS at the Mojave Outpost, +8 on the Strip and +6 in the Tops (native D3D9). The switch is `SkipRedundantConstants` on the Performance page.
 
 **Documentation.** Every section of the documentation has a header image in the western style.
+
+**Preset converter.** A small Windows program turns an old New Vegas Reloaded preset into an NVGX one: drag a preset file, folder, .zip or .7z onto it. It keeps your values, renames what NVGX renamed, turns settings NVGX does not have into comments with the reason, and always keeps your originals: a folder or file is converted where it is, with each old file kept beside it as `.original`, and an archive is left alone with the converted files in a new folder. It has a built-in help screen. After converting, it lists NVGX features your preset does not use yet, without adding them. Source and build script are in `tools\PresetConvert`.
 
 **User guide.** It now has a section for each new feature and marks the ones that have not been confirmed in game.
 
