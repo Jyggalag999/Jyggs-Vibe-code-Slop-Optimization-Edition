@@ -64,30 +64,30 @@ AnisotropicFilter = 0                # [0-16] Forces this anisotropic filtering 
 OriginalBehaviour = false  # true = stock NVR behaviour: every feature we added (the New features switches and the performance items) is forced off, whatever its own setting says. Restart to be safe.
 
 [_Main.Main.Performance]
-FrameChain = true           # Same picture, faster: effects hand the image to the next effect without copying the whole frame after every pass. false = the original copies.
-ChainUsesGameTexture = true # Same picture: the game's own HDR image is one of the two buffers the effects alternate between (saves a full-frame copy). false = two separate buffers.
-SlimDepthBuffer = true      # Same picture up to rounding: the effects' depth buffer keeps one 32-bit value per pixel instead of two (the second is recomputed), halving depth reads. Needs a restart.
-DedicatedAO = true          # Same picture up to rounding: ambient occlusion at full resolution as before, but in its own small buffers, with its two sampling passes done in one; the image is not copied around it.
-CompositeFog = true         # Same picture up to rounding: when nothing renders in between, the sun-shadow blend and the AO blend are done inside the fog pass instead of two extra full-screen passes (needs FrameChain and DedicatedAO).
-MergedPointShadows = true   # Same picture up to rounding: the shadows of all twelve lamps are worked out in one full-screen pass instead of two.
-CubeMapFaceCulling = true   # Same picture: when drawing a lamp's shadow map, objects that cannot reach a side of it are skipped for that side.
-SkipUnusedCubeMap = true    # Same picture: the 12th lamp's shadow map is never used by the shaders, so it is not drawn.
-CubeMapCameraCulling = true # Same picture: a side of a lamp's shadow map that no pixel on screen can read this frame (it faces away from the view) is not drawn.
+FrameChain = true           # Effects hand the image to the next effect without copying the whole frame after every pass. false = the original copies.
+ChainUsesGameTexture = true # The game's own HDR image is one of the two buffers the effects alternate between (saves a full-frame copy). false = two separate buffers.
+SlimDepthBuffer = true      # The effects' depth buffer keeps one 32-bit value per pixel instead of two (the second is recomputed), halving depth reads. Needs a restart.
+DedicatedAO = true          # Ambient occlusion at full resolution as before, but in its own small buffers, with its two sampling passes done in one; the image is not copied around it.
+CompositeFog = true         # When nothing renders in between, the sun-shadow blend and the AO blend are done inside the fog pass instead of two extra full-screen passes (needs FrameChain and DedicatedAO).
+MergedPointShadows = true   # The shadows of all twelve lamps are worked out in one full-screen pass instead of two.
+CubeMapFaceCulling = true   # When drawing a lamp's shadow map, objects that cannot reach a side of it are skipped for that side.
+SkipUnusedCubeMap = true    # The 12th lamp's shadow map is never used by the shaders, so it is not drawn.
+CubeMapCameraCulling = true # A side of a lamp's shadow map that no pixel on screen can read this frame (it faces away from the view) is not drawn.
 StaggeredSunShadows = false # CHANGES THE PICTURE (default off, live). Middle sun-shadow cascade redrawn 1 frame in 4, far cascade 1 in 8 (needs MSAA shadow atlas; LOD cascade unchanged). Distant shadows can lag or pop, moving characters in the middle cascade can flicker.
-SkipRedundantConstants = true # Same picture (default on, live). Shader-constant uploads that set exactly what the graphics device already holds are skipped (the game sends many repeats). Saves CPU in busy interiors, nothing where the GPU is the limit. A CONSTANT FILTER line in the log (with the profiler on) shows how many were skipped. Turn off if anything ever renders wrong.
-PartialShadowAtlasUpdate = true # Same picture: on frames where the far (LOD) sun shadow cascade is not redrawn (LimitFrequency), only the other three cascades are resolved and blurred; the LOD one already holds its blurred result from the last update.
-BatchScriptSettings = true  # Same picture: scripts that set many NVR values on a cell change (Cartographer.esp) cost one settings rebuild per frame instead of one per value. false = the original behavior (rebuild on every call).
-SharedShadowWalk = true     # Same picture: the sun shadow cascades share one pass over the cells' objects (their scene-graph nodes and form checks) instead of each redoing it. false = the original path.
+SkipRedundantConstants = true # Default on, live. Shader-constant uploads that set exactly what the graphics device already holds are skipped (the game sends many repeats). Saves CPU in busy interiors, nothing where the GPU is the limit. A CONSTANT FILTER line in the log (with the profiler on) shows how many were skipped. Turn off if anything ever renders wrong.
+PartialShadowAtlasUpdate = true # On frames where the far (LOD) sun shadow cascade is not redrawn (LimitFrequency), only the other three cascades are resolved and blurred; the LOD one already holds its blurred result from the last update.
+BatchScriptSettings = true  # Scripts that set many NVR values on a cell change (Cartographer.esp) cost one settings rebuild per frame instead of one per value. false = the original behavior (rebuild on every call).
+SharedShadowWalk = true     # The sun shadow cascades share one pass over the cells' objects (their scene-graph nodes and form checks) instead of each redoing it. false = the original path.
 PerformancePreset = true    # ON (default) = trades small picture losses for FPS (smaller/shorter sun and lamp shadows, see [_Preset.Performance.*] below). Your own values are not touched: turn it off for the full stock picture and they are back. Overridden rows are greyed out in the menu.
-SkipEmptyLayers = true      # Same picture (identical up to rounding): terrain layers whose blend weight is exactly 0 skip their texture lookups.
+SkipEmptyLayers = true      # Terrain layers whose blend weight is exactly 0 skip their texture lookups.
 IsoHeightTaps = true        # Picture: parallax height lookups on terrain use one isotropic footprint instead of the real gradients (fewer taps; a little more flicker below the frame). On by default.
 ParallaxLite = true         # Picture: cheaper parallax on terrain and objects (fewer steps, a secant step instead of the contact refinement, two shadow taps instead of four, a smoother fade-out). On by default.
-BatchBoneUploads = true     # Same picture: skinned meshes (NPCs, creatures, arms) upload their bone matrices to the GPU in one call per mesh part instead of one per bone. Fewer device calls in crowds. Needs a restart to switch on; after that the setting can be flipped live for A/B tests.
+BatchBoneUploads = true     # Skinned meshes (NPCs, creatures, arms) upload their bone matrices to the GPU in one call per mesh part instead of one per bone. Fewer device calls in crowds. Needs a restart to switch on; after that the setting can be flipped live for A/B tests.
 PortalLightPriority = false # Picture: in interiors with a room/portal graph, shadow-casting lamp slots go to lamps in the rooms you can see (or at a doorway into them), not to lamps behind walls. Fewer lamp shadow cubemaps where hidden lamps used to take slots. Which lamps cast shadows changes, so it is off until you have looked at it. Cells without rooms are unchanged.
 PortalCullUnshadowed = false # Only with PortalLightPriority: lamps behind walls also stay out of the unshadowed tracked lights.
 HiddenObjectCulling = true  # Picture: the extra lamp-only passes of objects that drew 0 pixels a few frames ago are skipped (they can show up a few frames late when turning a corner). Fewer draw calls in lamp-lit interiors; adds little when [_Main.Main.Occlusion] is on. Needs a restart to switch on.
 HiddenObjectCullingMaxAge = 4 # Oldest occlusion answer, in frames (1-7), that may still count for HiddenObjectCulling.
-DedicatedGodRays = true     # Same picture: god rays work in their own half-resolution buffers (the resolution they always used) instead of a corner of full-size ones, without the copies. false = the original path.
+DedicatedGodRays = true     # God rays work in their own half-resolution buffers (the resolution they always used) instead of a corner of full-size ones, without the copies. false = the original path.
 
 [_Main.Main.Occlusion]
 Enabled = true              # Built-in occlusion culling. Big objects, land, grass, trees, NPCs and doors that the graphics card proves are fully covered by what is already drawn are not drawn in the main view: fewer draw calls. Shadows, reflections and the HUD maps are never touched. Needs a restart. Skipped (and logged) when the standalone OcclusionCulling.dll is loaded.
@@ -1677,7 +1677,7 @@ ModernSkyExclusion = 1.0             # Fog: 1 = the sky dome gets no fog, 0 = fo
 ModernNightDensityScale = 1.0        # Fog: multiplier on the density at night.
 ModernNightAmountScale = 1.0         # Fog: multiplier on the fog Amount at night.
 ModernNightAmbientStrength = 1.0     # Fog: how much the night ambient light keeps the fog from going black after dark.
-MistStrength = 0.0                   # Mist: patchy ground mist in low places (exteriors), thickest at dawn and after rain. 0 = off, same picture as before. Uses the ortho map, so it ends at that map's distance.
+MistStrength = 0.0                   # Mist: patchy ground mist in low places (exteriors), thickest at dawn and after rain. 0 = off. Uses the ortho map, so it ends at that map's distance.
 MistDepth = 250.0                    # Mist: how high the mist reaches above the ground, game units.
 MistHours = 0.8                      # Mist: [0.0-1.0] 0 = the same all day, 1 = only around dawn, dusk and the night.
 MistNearWater = 0.5                  # Mist: [0.0-1.0] also gathers on ground close to the water height, not only in hollows.

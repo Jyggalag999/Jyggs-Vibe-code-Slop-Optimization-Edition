@@ -1,6 +1,6 @@
 ![NVGX: New Vegas Graphics Extender](docs/images/headers/title.png)
 
-NVGX is my own fork of the New Vegas Reloaded graphics extender for Fallout: New Vegas, built on NVR 4.4.1. By default it
+NVGX is my own fork of the New Vegas Reloaded graphics extender for Fallout: New Vegas. By default it
 puts performance first: it cuts overhead, and you may see a slight drop in visual quality in exchange. That trade is
 configurable. It also adds new looks and tools. Most of them stay off until you switch them on; the snow
 effects are on by default and only show while it snows. Up to 2.1 it was
@@ -11,14 +11,13 @@ called "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)".
 > don't ask for help with it in the official NVR channels (Discord, Nexus, wiki or the upstream issue trackers). Open an
 > issue here instead.
 
-I love how 4.4.1 looks, I just didn't love how it ran on my modlist. Every door into a lamp-lit interior froze the game for
+I love how NVR looks, I just didn't love how it ran on my modlist. Every door into a lamp-lit interior froze the game for
 over a second, and outside I was stuck in the 50s on a card that should do a lot better. So NVGX goes after the cost: the
 stalls and the per-frame overhead. It also has a settings menu you can actually use with a mouse.
 
 **The defaults trade a little visual quality for performance.** `PerformancePreset` is on and trims the sun and lamp
 shadows (shorter range, a bit softer, fewer tiny objects casting them) for roughly 2 ms back per frame. Since 1.2 two small
-terrain shortcuts (`IsoHeightTaps`, `ParallaxLite`) are on too and change the picture slightly. If you'd rather have the
-full 4.4.1 picture, switch them off on the menu's Performance page. Your own settings are never touched.
+terrain shortcuts (`IsoHeightTaps`, `ParallaxLite`) are on too and change the picture slightly. If you'd rather have full quality, switch them off on the menu's Performance page. Your own settings are never touched.
 
 <a id="why-nvgx-exists"></a>
 ![Why NVGX exists](docs/images/headers/why-nvgx-exists.png)
@@ -59,7 +58,7 @@ storm sounds, blood in snow and on your weapon, a skin shader, rain wetness on p
 cloud options, mist and deep snow trails. The new looks are off by default, and several haven't been confirmed in game.
 One speed-up (`SkipRedundantConstants`) is now on by default.
 The menu and the shader compile screen also have a new western look you can recolour, and Save now writes preset-controlled
-settings into the preset `.ini` that applies where you are. Neither has been confirmed in game.
+settings into the preset `.ini` that applies where you are.
 
 3.1.1 slows the volumetric clouds down to a gentle drift. They used to cross the sky at 30 to 120 m/s.
 
@@ -107,7 +106,7 @@ native D3D9, A Blue Moon 2.0 and clear weather. Average FPS:
 the shadow maps (1.9 ms of GPU time against 5.0 ms in the other two). In the casinos, 4.4.1 spent 14 to 17 ms of CPU time
 in NVR and 3.1 under 2 ms. It still doesn't hold 60 FPS everywhere on this PC: Primm sits around 42 FPS.
 
-**This is not a same-picture comparison.** 3.1 ran with `PerformancePreset` (smaller, shorter sun and lamp shadows) and
+In this test 3.1 ran with `PerformancePreset` (smaller, shorter sun and lamp shadows) and
 `ParallaxLite` on, and it also ran effects the other two don't have, such as TAA, volumetric clouds and AmbientLight. I
 didn't compare picture quality or measure how much of the lead each setting gives.
 
@@ -180,8 +179,7 @@ on top of. They measured it on a GTX 1070 at 1440p with 4.4.1's default settings
 
 What each of their changes does is in [docs/UNOFFICIAL-4.4.1-BOUTIQUE.md](docs/UNOFFICIAL-4.4.1-BOUTIQUE.md).
 
-On top of that I added a few sun shadow tricks. `PartialShadowAtlasUpdate` and `SharedShadowWalk` keep the same picture
-and are always on. `SpreadLod` spreads the far shadow update out so you don't get a spike every 4th frame, and it comes
+On top of that I added a few sun shadow tricks. `PartialShadowAtlasUpdate` and `SharedShadowWalk` are always on. `SpreadLod` spreads the far shadow update out so you don't get a spike every 4th frame, and it comes
 with the preset. I haven't measured them one by one yet, so I'm not putting numbers on them.
 
 And the preset: on my RX 7900 XTX it took NVR's own GPU time from about **6.2 to 4.0 ms** per frame in the Wasteland. That's

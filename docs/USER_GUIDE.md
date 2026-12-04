@@ -1,7 +1,7 @@
 <a id="user-guide"></a>
 ![User guide](images/headers/guide-user-guide.png)
 
-This is the plain-language guide to what NVGX (New Vegas Graphics Extender) adds on top of New Vegas Reloaded 4.4.1: what each feature
+This is the plain-language guide to NVGX (New Vegas Graphics Extender): what each feature
 does, where it lives in the menu, whether it's on out of the box, and how to use it when you're making your own
 presets. You don't need to read code for any of it.
 
@@ -26,7 +26,7 @@ looks are off until you switch them on.
    - [Style page](#style-page)
 3. [Performance](#3-performance)
    - [Performance preset](#performance-preset)
-   - [Same-picture speed-ups](#same-picture-speed-ups)
+   - [Speed-ups](#speed-ups)
    - [Speed-ups that change the picture a little](#speed-ups-that-change-the-picture-a-little)
    - [Occlusion culling](#occlusion-culling)
    - [Profiler and logs](#profiler-and-logs)
@@ -148,7 +148,6 @@ default automatically, and nothing you set gets overwritten.
 
 **Where Save writes.** When location presets apply where you are, a change to a shader setting is saved into a
 preset `.ini`, and the top bar shows which one before you press Save (for example `Save -> Default.ini`).
-*Not yet confirmed in game.*
 
 - A setting a preset already sets goes into the preset its value comes from. If a weather preset and a location
   preset both set it, the weather preset gets it.
@@ -166,15 +165,14 @@ when something looks wrong. Restart the game after flipping it to be safe.
 
 ### What's on and off by default
 
-**On by default** (same picture, just faster): all the same-picture speed-ups, occlusion culling, batched script
+**On by default, for speed**: all the speed-ups, occlusion culling, batched script
 settings.
 
 **On by default, only while it rains or snows**: wet surfaces and puddles, snow detection, falling snow, snow on
 the ground with drifts and footprints, and snow on the lens (see [section 8](#8-rain-snow-and-ice)).
 
 **On by default, changes the picture slightly**: the Performance preset (shorter, softer sun and lamp shadows),
-IsoHeightTaps, ParallaxLite, HiddenObjectCulling. Switch them off on the Performance page if you want the exact
-4.4.1 picture. Smooth sun shadows are on too.
+IsoHeightTaps, ParallaxLite, HiddenObjectCulling. Switch them off on the Performance page if you want full quality. Smooth sun shadows are on too.
 
 **On by default**: Locations (built-in Cartographer), which only changes anything where preset files apply.
 
@@ -210,7 +208,7 @@ share a key.
 
 ### Style page
 
-**Where:** sidebar, Style. *The western look is not yet confirmed in game.*
+**Where:** sidebar, Style.
 
 The menu, the Locations window, the main menu load line and the shader compile screen use a western look: the Rye
 font, gold-edged buttons, star check marks and matching scroll bars.
@@ -239,11 +237,11 @@ Rows the preset controls show a **PRESET** badge. You can still edit them: your 
 `_Preset.Performance` in your toml, and Reset takes the row back to the preset's value. Turn the preset off and
 you're back to your own values.
 
-### Same-picture speed-ups
+### Speed-ups
 
 **Where:** Performance page (also New features > Performance). **Default: all on.**
 
-These make NVR do the same work with less waste. The picture stays the same (or the same up to rounding). You
+These cut wasted work out of rendering. You
 normally never need to touch them; they're switchable only so you can rule them out if something looks off.
 
 | Setting | What it does |
@@ -438,7 +436,7 @@ as on the weather page.
 
 - **Force rain** and **Force snow** switch to a rain or snow weather from your load order, so you can build presets
   without waiting for a storm.
-- **Release** hands the weather back to the game. (These three buttons are not yet confirmed in game.)
+- **Release** hands the weather back to the game. (Force rain and Force snow are not yet confirmed in game.)
 - **Force sandstorm** is a checkbox that shows the [Sandstorm](#sandstorm) effect outdoors in any weather. The effect has to
   be switched on.
 
@@ -451,8 +449,6 @@ game).
 ### Sky colours
 
 **Where:** New features > Look > Sky colours. **Default: off** (the weather's colours are used).
-
-*Not yet confirmed in game.*
 
 Normally the weather decides the outdoor colours: sky, fog, ambient light, sunlight, sun disk, stars, horizon and
 the vanilla cloud layers. Turn off **Use the weather's colours** and five time tables (Sunrise, Day, High noon,
@@ -571,8 +567,6 @@ ground and buildings, and thunder after the right sound delay. Storm cloud looks
 
 **Where:** Shaders > Lightning > Colour. **Default:** `Mode` 0, cold blue-white.
 
-*Not yet confirmed in game.*
-
 - `Mode` 0 keeps the white bolts, 1 takes the weather's own lightning colour, 2 picks one of four colours for each
   strike.
 - `Colour1` to `Colour4` and `Weight1` to `Weight4`: the four colours and how often each comes up. A weight of 0
@@ -639,8 +633,6 @@ clouds and things on screen, and rings spread where you or nearby characters ste
 
 **Where:** New features > Effects. **Default: on.**
 
-*Not yet confirmed in game.*
-
 Many weather mods mark their snow weathers as cloudy or rainy. With this on, a weather that drops snow counts as
 snow, so the snow effects, puddles, heat haze and clouds follow it.
 
@@ -683,8 +675,6 @@ Flakes land on the screen, melt into drops, and frost grows in from the edges. I
 ### Icy water
 
 **Where:** Shaders > Water > Ice. **Default: off.** Needs the Water shader on.
-
-*Not yet confirmed in game.*
 
 Outdoor water freezes over `FreezeHours` game hours of snow and thaws over `ThawHours` after it stops, with shallow
 edges freezing first. It only changes the look: you still swim and wade through it. `Strength` sets how far full ice
