@@ -26,8 +26,14 @@ RENAMES = [
     ("_Shaders.LUT.Status.Enabled", "_Shaders.Lut.Status.Enabled", "p84 section [LUT] is [Lut] here"),
 ]
 
+# Sandstorm keys the reworked storm no longer reads (they are in older NVGX, stock or p84 presets).
+STORM_REMOVED = ["Billowing", "NoiseScale", "SheetStrength", "SheetScale", "RibbonStrength", "LowColorR", "LowColorG",
+                 "LowColorB", "ShadowColorR", "ShadowColorG", "ShadowColorB", "Octaves", "FineShelter", "UpperHaze"]
+
 # Keys that are gone, with the reason. A trailing * matches a prefix. First match wins.
 DROPS = [
+    *[("_Shaders.Sandstorm.Main." + k, "the reworked NVGX sandstorm no longer uses it") for k in STORM_REMOVED],
+    ("_Shaders.SandAccumulation.Main.ColorFromDust", "piled sand now takes the sand photo's colour and ColorR/G/B only tint it: an old sand colour there darkens it, 1.0 is the default"),
     ("_Shaders.Sandstorm.Main.StreakStrength", "not used by the NVGX sandstorm; the old number is not copied"),
     ("_Shaders.Sandstorm.Main.FastPath", "p84's dust fast path is not in NVGX"),
     ("_Shaders.Sandstorm.Main.GrassWind", "p84's storm wind on grass is not in NVGX"),
@@ -57,10 +63,11 @@ CHANGED = [
     ("_Main.Menu.Keys.KeyEnable", "Menu key: yours is kept (NVGX's default is 207 = End, NVR's was 24 = O)"),
 ]
 
-# New-renderer sandstorm keys: a preset that sets the look keys but none of these was tuned for the old storm.
-STORM_OLD_LOOK = ["Visibility", "Billowing", "DustColorR", "DustColorG", "DustColorB"]
-STORM_NEW_MARKERS = ["HalfRes", "SheetStrength", "RibbonStrength", "ShadowColorR", "SunDim", "UpperHaze"]
-STORM_DEAD = ["StreakStrength", "FastPath", "GrassWind", "TreeWind", "ThroughBlended", "CharactersKeepDepth"]
+# Old sandstorm values: a preset that uses a removed key, or sets the look keys but none of the reworked storm's own keys,
+# was tuned for an earlier storm.
+STORM_OLD_LOOK = ["Visibility", "DustColorR", "DustColorG", "DustColorB", "GroundSand"]
+STORM_NEW_MARKERS = ["Plumes", "PlumeScale", "Warmth", "FogTint", "MaxSaturation"]
+STORM_DEAD = ["StreakStrength", "FastPath", "GrassWind", "TreeWind", "ThroughBlended", "CharactersKeepDepth", *STORM_REMOVED]
 
 
 def flat(d, prefix=""):
@@ -133,6 +140,10 @@ def main():
         rows.append(("p84copy", old, new, note))
     for old, why in DROPS:
         rows.append(("drop", old, "", why))
+    for k in STORM_OLD_LOOK + STORM_NEW_MARKERS:
+        assert "_Shaders.Sandstorm.Main." + k in cur, k
+    for k in STORM_REMOVED:
+        assert "_Shaders.Sandstorm.Main." + k not in cur, k
     for key, note in CHANGED:
         assert key in cur, key
         rows.append(("changed", key, "", note))

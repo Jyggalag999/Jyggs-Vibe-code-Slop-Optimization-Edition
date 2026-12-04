@@ -45,6 +45,21 @@ p84copy	_Shaders.VolumetricFog.Main.Extinction	_Shaders.VolumetricFog.Main.Moder
 p84copy	_Shaders.VolumetricFog.Interiors.Extinction	_Shaders.VolumetricFog.Interiors.ModernExtinction	p84 name of this fog setting
 p84copy	_Shaders.VolumetricFog.Main.Inscattering	_Shaders.VolumetricFog.Main.ModernInscattering	p84 name of this fog setting
 p84copy	_Shaders.VolumetricFog.Interiors.Inscattering	_Shaders.VolumetricFog.Interiors.ModernInscattering	p84 name of this fog setting
+drop	_Shaders.Sandstorm.Main.Billowing		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.NoiseScale		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.SheetStrength		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.SheetScale		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.RibbonStrength		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.LowColorR		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.LowColorG		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.LowColorB		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.ShadowColorR		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.ShadowColorG		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.ShadowColorB		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.Octaves		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.FineShelter		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.Sandstorm.Main.UpperHaze		the reworked NVGX sandstorm no longer uses it
+drop	_Shaders.SandAccumulation.Main.ColorFromDust		piled sand now takes the sand photo's colour and ColorR/G/B only tint it: an old sand colour there darkens it, 1.0 is the default
 drop	_Shaders.Sandstorm.Main.StreakStrength		not used by the NVGX sandstorm; the old number is not copied
 drop	_Shaders.Sandstorm.Main.FastPath		p84's dust fast path is not in NVGX
 drop	_Shaders.Sandstorm.Main.GrassWind		p84's storm wind on grass is not in NVGX
@@ -81,7 +96,6 @@ clamp	_Shaders.PBR.Metal.Reflections	0.0	4.0
 clamp	_Shaders.PBR.Metal.Roughness	0.05	1.0
 clamp	_Shaders.PBR.Metal.World	0.0	1.0
 clamp	_Shaders.SMAA.Main.EdgeDetection	0	3
-clamp	_Shaders.ShadowsExteriors.Main.Quality	0	4
 clamp	_Shaders.ShadowsExteriors.Ortho.Resolution	0	4
 clamp	_Shaders.ShadowsExteriors.ShadowMaps.Anisotropy	0	2
 clamp	_Shaders.ShadowsExteriors.ShadowMaps.CascadeLambda	0.0	1.0
@@ -1526,9 +1540,13 @@ p84key	_Shaders.SMAA.Main.PredicationScale
 p84key	_Shaders.SMAA.Main.PredicationStrength		
 p84key	_Shaders.SMAA.Main.SubpixelShift		
 p84key	_Shaders.SMAA.Main.Threshold		
+p84key	_Shaders.Sandstorm.Main.Billowing		
 p84key	_Shaders.Sandstorm.Main.CharactersKeepDepth		
 p84key	_Shaders.Sandstorm.Main.FastPath		
+p84key	_Shaders.Sandstorm.Main.FineShelter		
 p84key	_Shaders.Sandstorm.Main.GrassWind		
+p84key	_Shaders.Sandstorm.Main.NoiseScale		
+p84key	_Shaders.Sandstorm.Main.Octaves		
 p84key	_Shaders.Sandstorm.Main.StreakStrength		
 p84key	_Shaders.Sandstorm.Main.ThroughBlended		
 p84key	_Shaders.Sandstorm.Main.TreeWind		
@@ -1867,19 +1885,32 @@ stockdefault	_Shaders.WetWorld.Main.Amount	0.0	0.4
 stockdefault	_Shaders.WetWorld.Main.Decrease	0.0	3.0
 stockdefault	_Shaders.WetWorld.Main.Increase	0.0	1.0
 stormlook	Visibility		
-stormlook	Billowing		
 stormlook	DustColorR		
 stormlook	DustColorG		
 stormlook	DustColorB		
-stormnew	HalfRes		
-stormnew	SheetStrength		
-stormnew	RibbonStrength		
-stormnew	ShadowColorR		
-stormnew	SunDim		
-stormnew	UpperHaze		
+stormlook	GroundSand		
+stormnew	Plumes		
+stormnew	PlumeScale		
+stormnew	Warmth		
+stormnew	FogTint		
+stormnew	MaxSaturation		
 stormdead	StreakStrength		
 stormdead	FastPath		
 stormdead	GrassWind		
 stormdead	TreeWind		
 stormdead	ThroughBlended		
 stormdead	CharactersKeepDepth		
+stormdead	Billowing		
+stormdead	NoiseScale		
+stormdead	SheetStrength		
+stormdead	SheetScale		
+stormdead	RibbonStrength		
+stormdead	LowColorR		
+stormdead	LowColorG		
+stormdead	LowColorB		
+stormdead	ShadowColorR		
+stormdead	ShadowColorG		
+stormdead	ShadowColorB		
+stormdead	Octaves		
+stormdead	FineShelter		
+stormdead	UpperHaze		
