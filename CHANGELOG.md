@@ -6,6 +6,16 @@ NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 <a id="31-2026-12-04"></a>
 ![3.1 (2026-12-04)](docs/images/headers/changelog-31-2026-12-04.png)
 
+**Experimental in 3.1.** These are new and not fully checked in game. All of them are off by default.
+
+- Skin shader and rain wetness on people: they load and run, but their look has not been judged.
+- Blood on your weapon and hands: the blood draws in its debug view; blood from real hits has not been confirmed.
+- Sunlight through grass: it loads, but has not been seen on grass yet.
+- Deep snow trails: they draw, and the effect is subtle when seen from behind.
+- Icy water: water freezes over, but it looks fairly flat, thawing is untested, and one flicker report is still open.
+
+**Known issue.** If ground snow turns grey and patchy as you tilt the camera, check `Range` under Ambient Occlusion, Exteriors in your preset. Very large values (some older presets use 99999) cause it; the default is 30.
+
 **Benchmarked against 4.4.1 and Boutique.** Across 12 tests a 3.1 development build averaged 61.5 FPS, Boutique 47.2 and 4.4.1 43.0. It ran with the lower-detail shadow preset and extra effects on, so the picture is not the same. The table and its limits are in the readme.
 
 **Western menu.** The settings menu, the Locations window, the main menu load line and the shader compile screen have a new western look: the Rye font, gold-edged buttons, star check marks and themed scroll bars. The five menu colours still recolour all of it. On the Style page, Plain body font swaps body text back to a plain font, Reset to western restores the new colours and Black & blue brings back the old ones. If your settings file holds the old black and blue defaults, you now see western; colours you changed yourself are kept.
