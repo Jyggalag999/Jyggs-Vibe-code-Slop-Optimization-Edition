@@ -1,0 +1,159 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Boutique build notes - NVGX</title><link rel="stylesheet" href="assets/style.css"></head><body><header><div class="in"><a class="brand" href="index.html">NVGX</a><nav><a href="index.html">Home</a><a href="guide.html">User guide</a><a href="performance.html">Performance</a><a href="requirements.html">Requirements</a><a href="changelog.html">Changelog</a><a href="https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition">GitHub</a></nav></div></header><main class="wrap doc"><aside class="toc"><details open><summary>On this page</summary><a class="l2" href="#settings">Settings</a><a class="l2" href="#locations-built-in-cartographer">Locations (built-in Cartographer)</a><a class="l2" href="#not-ported-would-change-the-441-picture-or-resolution">Not ported (would change the 4.4.1 picture or resolution)</a><a class="l2" href="#measured">Measured</a></details></aside><article><p><a id="nvr-441-unofficial-boutique---technical-notes"></a></p>
+<h1><img src="assets/docs-images-headers-boutique-notes-nvr-441-unofficial-boutique--technical-notes.png" alt="NVR 4.4.1 UNOFFICIAL Boutique - technical notes" /></h1>
+<p>Base: the official New Vegas Reloaded 4.4.1 source (pr0bability/TESReloaded10 <code>86ce118a</code>, checked against the 4.4.1
+release archive: same version, same shaders, same settings file). The optimizations come from NVR UNOFFICIAL Optimized
+(adeesababa/NVR-Unofficial-Optimized); only the ones that keep the 4.4.1 picture were ported, and several were adapted
+where 4.4.1 differs from the code they were written for.</p>
+<p>Rules for this build: same picture as stock 4.4.1, full resolution, no new shader features, no frame-skipping.
+&quot;Same up to rounding&quot; below means: the stock maths in the stock order, without the 16-bit float storage of the image
+between two passes - far below what an 8-bit screen shows.</p>
+<p><a id="settings"></a></p>
+<h2><img src="assets/docs-images-headers-boutique-notes-settings.png" alt="Settings" /></h2>
+<p>All in <code>[_Main.Main.Performance]</code> of <code>NewVegasReloaded.dll.defaults.toml</code>, shown by 4.4.1's menu under
+Main &gt; Main &gt; Performance, on by default, <code>false</code> = the original 4.4.1 path. All switch live except SlimDepthBuffer.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What it does</th>
+<th>Same picture?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FrameChain</td>
+<td>Effects alternate between two buffers (the game's HDR target is one of them) instead of copying the whole frame after every pass. Passes that clip, discard, blend or use stencil get their destination pre-filled first. The last post-tonemap effect writes the back buffer directly.</td>
+<td>Yes (same formats, passes and order)</td>
+</tr>
+<tr>
+<td>ChainUsesGameTexture</td>
+<td>The game's own HDR image is one of the two chain buffers (saves a copy at the start).</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>SlimDepthBuffer</td>
+<td>The effects' depth buffer keeps one 32-bit value per pixel; the second value (post-projection depth) is recomputed where it is read. Restart.</td>
+<td>Up to float rounding</td>
+</tr>
+<tr>
+<td>DedicatedAO</td>
+<td>Ambient occlusion at full resolution as in 4.4.1, but its term lives in two small G16R16F targets, the x and y SSAO kernels run in one pass (they share origin, normal and kernel basis), the blurs ping-pong, and only the combine touches the HDR frame. Pixels beyond the AO range pass through, which is what the stock in-place <code>clip()</code> left.</td>
+<td>Up to rounding</td>
+</tr>
+<tr>
+<td>CompositeFog</td>
+<td>When no effect renders between them (snow accumulation, wet world, flashlight, specular, underwater - off by default, or only in rain / under water), the exterior sun-shadow blend and the AO blend are applied inside the fog pass: two full-resolution HDR passes fewer. The fog is 4.4.1's own; its maths in the combined pass is the stock text. If anything fails, the original three passes run.</td>
+<td>Up to rounding</td>
+</tr>
+<tr>
+<td>DedicatedGodRays</td>
+<td>God rays run the same half-resolution passes as 4.4.1, but in their own half-resolution targets instead of a corner of full-size ones: no copies, no clears. The ray falloff is still computed per full-resolution pixel. The sky-mask pass returns black straight away for non-sky pixels (bit-identical).</td>
+<td>Yes, except the texels at the right and bottom screen edge of the ray buffer, where the stock pass read outside its own corner</td>
+</tr>
+<tr>
+<td>MergedPointShadows</td>
+<td>The shadow term of all twelve lamps in one pass instead of two (when LightPoints &gt; 6).</td>
+<td>Up to rounding</td>
+</tr>
+<tr>
+<td>CubeMapFaceCulling</td>
+<td>A lamp's shadow cubemap face skips objects whose bounding sphere cannot touch it (skinned and SpeedTree objects are always drawn).</td>
+<td>Yes (those objects were clipped)</td>
+</tr>
+<tr>
+<td>SkipUnusedCubeMap</td>
+<td>The twelfth lamp is lit without a shadow lookup in 4.4.1, so its cubemap is no longer drawn.</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>CubeMapCameraCulling</td>
+<td>A lamp cubemap face is not drawn when no on-screen pixel can read it this frame: the face's 90-degree pyramid, cut at the lamp radius and widened 5% for cube filtering across face edges, lies wholly outside one side plane of the camera view. The lamp shadow pass is the only reader and only reads within the lamp radius along the camera's pixel rays. If the camera changes between the shadow maps and the lamp shadow pass, the switch turns itself off until restart and logs a warning.</td>
+<td>Yes (skipped faces are never read)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Always on (no switch):</p>
+<ul>
+<li>Effects that never read <code>TESR_SourceBuffer</code> no longer copy the frame into it (and there is no copy at the start).</li>
+<li>Interior lamp shadows: the shadow-term blurs run on two G16R16 targets and only the last pass touches the HDR
+frame (with FrameChain); blur taps that are all equal skip the depth reads.</li>
+<li>Lamp shadow pass: a lamp's cubemap is not read where the pixel is beyond the lamp's radius (the stock result is
+multiplied by exactly 0 there); empty lamp slots are skipped.</li>
+<li>Normals: the first pass reuses its nine depth reads for the positions (stock read five of them twice). The two
+stock normal blurs are kept.</li>
+<li>Exterior shadow blend: the underwater water-plane test only runs when the camera is under water.</li>
+<li>Cinema: no per-pixel depth read when no letterbox is active. ImageAdjust: skipped at its identity settings.</li>
+<li>Shadow bone matrices are uploaded in runs instead of one call per bone.</li>
+<li>Log: graphics adapter, depth-resolve path and D3D9 runtime; a reference leak in the depth resolve fixed.</li>
+<li>Settings: reads are cached (a full refresh at each cell change cost ~1.4 ms of CPU on the TOML path, now ~0.05 ms);
+reading a setting no longer writes it back into the user config (saving from the menu now only writes changed and
+missing keys).</li>
+<li>Lamp shadow cube maps: per-object checks that don't depend on the face run once per lamp instead of six times.</li>
+<li>Missing texture/constant errors are logged once instead of every draw.</li>
+</ul>
+<p><a id="locations-built-in-cartographer"></a></p>
+<h2><img src="assets/docs-images-headers-boutique-notes-locations-built-in-cartographer.png" alt="Locations (built-in Cartographer)" /></h2>
+<p>The DLL reads the same files Cartographer 1.2.0 reads and does its job without the ESP, JIP, JohnnyGuitar or ShowOff.
+Existing preset mods (Mojave Nights etc.) work unchanged.</p>
+<ul>
+<li>Files: <code>Data\Config\Cartographer\Settings.ini</code> (switches <code>bNVR</code>, <code>bInteriorLighting</code>, <code>bFogControl</code>, <code>bGameSettings</code>,
+<code>[Keywords]</code> aliases), <code>NVR.ini</code>, <code>Lighting.ini</code>, <code>Fog.ini</code>, <code>GameSettings.ini</code>, the matching <code>*Presets\*.ini</code> folders and
+<code>Data\KEYWORDS\*.ini</code> (all three formats). Everything is read once at startup and cached.</li>
+<li>Preset choice is Cartographer's: default preset, then alias presets, then keyword presets (a later name in the alphabet
+is added later and wins), then <code>[Overrides]</code>; a repeated name moves to the end; only keys of the default preset count; the
+first non-empty value from the end wins. Interiors are chosen per cell, exteriors per worldspace.</li>
+<li>Applied <strong>before the destination loads</strong>: the 7 callers of <code>PlayerCharacter::PositionPlayer</code> (save loads, doors,
+<code>MoveTo</code>, fast travel, <code>coc</code>) are call-hooked, chained to whatever call is there. The per-frame cell-change check is
+kept as a fallback.</li>
+<li>NVR presets are written as one batch with one settings reload. Only values that differ are written.</li>
+<li>Interior lighting touches <strong>only the cell the player is in</strong>: its image space, lighting template and inherit flags are
+remembered, replaced with our own forms (created at startup, no ESP needed), and restored when you leave. The dynamic
+ambient cycle runs natively every frame. Cells in <code>[Exclude]</code> and &quot;behave as exterior&quot; cells are skipped.</li>
+<li>Fog distances are written to every loaded weather for exteriors. Game settings are written by name.</li>
+<li>Settings (<code>[_Main.Main.Locations]</code>): <code>Enabled</code>, <code>BlendSeconds</code> (blends numeric values when presets change without a
+load: menu edits and reload; loads always switch instantly), <code>DebugLog</code>.</li>
+<li>If <code>Cartographer.esp</code> is loaded, Locations stays off and logs one warning line.</li>
+<li>Compatibility: nothing patches bytes another DLL patches. The call sites and <code>PositionPlayer</code> are not hooked by any
+repo in the toolkit (checked against all 1,540 recorded hook sites). Better Transitions hooks earlier calls
+(<code>RequestPositionPlayer</code>, <code>HandlePositionPlayerRequest</code>), so both run.</li>
+<li>Not copied: keywords added by scripts at runtime (<code>AssignKeyword</code>); only the <code>KEYWORDS</code> ini files are read.</li>
+</ul>
+<p><a id="not-ported-would-change-the-441-picture-or-resolution"></a></p>
+<h2><img src="assets/docs-images-headers-boutique-notes-not-ported-would-change-the-441-picture-or-resolution.png" alt="Not ported (would change the 4.4.1 picture or resolution)" /></h2>
+<ul>
+<li>Half-resolution ambient occlusion (4.4.1 renders AO at full resolution), half-resolution fog, half-resolution god-ray
+falloff, the removal of the normal blurs, the distant-only depth-of-field shortcut.</li>
+<li>Staggered sun-cascade refresh and lamp shadow refresh intervals (moving shadows would lag), partial shadow-atlas
+resolve/blur (the stock blur's edge taps cross cascades).</li>
+<li>Bug fixes that change the picture (contact-shadow lines, depth of field in third person), and everything that needs
+files 4.4.1 does not have.</li>
+</ul>
+<p><a id="measured"></a></p>
+<h2><img src="assets/docs-images-headers-boutique-notes-measured.png" alt="Measured" /></h2>
+<p>GTX 1070, 2560x1440, native Direct3D 9, 4.4.1 default settings; two sessions per build, alternating:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Scene</th>
+<th>4.4.1</th>
+<th>4.4.1 UNOFFICIAL Boutique</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lamp-lit casino interior</td>
+<td>24.7 ms (40.5 FPS)</td>
+<td>15.8 ms (63.1 FPS)</td>
+</tr>
+<tr>
+<td>Desert at noon</td>
+<td>27.8 ms (36.0 FPS)</td>
+<td>19.7 ms (50.7 FPS)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Same picture: inside one session the seven live switches were turned off and on, with screenshots a few frames apart
+across each switch. The NVIDIA FLIP difference stayed at the frame-to-frame noise level, with no visible change (the
+only differences are animated flames and one-level band edges in the sky gradient), and average brightness moved by
+less than 0.01 of a colour level.</p>
+</article></main><script>if(innerWidth<=900)document.querySelector(".toc details").open=false</script><footer><div><a href="license.html">License</a><a href="gpl.html">GPL-3.0</a><a href="notices.html">Third-party notices</a><a href="boutique.html">Boutique build notes</a><a href="base-readme.html">Base build readme</a></div><p>Unofficial. Not made, endorsed or supported by the New Vegas Reloaded / TESReloaded team.</p></footer></body></html>

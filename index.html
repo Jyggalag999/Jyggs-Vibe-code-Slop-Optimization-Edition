@@ -1,0 +1,578 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NVGX: New Vegas Graphics Extender</title><link rel="stylesheet" href="assets/style.css"></head><body><header><div class="in"><a class="brand" href="index.html">NVGX</a><nav><a href="index.html" class="on">Home</a><a href="guide.html">User guide</a><a href="performance.html">Performance</a><a href="requirements.html">Requirements</a><a href="changelog.html">Changelog</a><a href="https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition">GitHub</a></nav></div></header>
+<section class="hero"><div class="in"><img src="assets/docs-images-headers-title.png" alt="NVGX: New Vegas Graphics Extender">
+<p>A graphics extender for Fallout: New Vegas. It puts performance first and adds new looks and tools.</p>
+<a class="btn main" href="https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition/releases">Download</a><a class="btn" href="guide.html">Read the user guide</a></div></section>
+<main class="wrap">
+<div class="cards">
+<div class="card"><h3>Performance</h3><p>Cuts per-frame overhead, with built-in occlusion culling. The defaults trade a little shadow quality for speed, and you can switch that off.</p><p><a href="performance.html">What got faster</a></p></div>
+<div class="card"><h3>New looks</h3><p>Volumetric clouds, lightning, wet surfaces and puddles, snow cover, sky colours and more. Most stay off until you switch them on.</p><p><a href="guide.html">Every feature</a></p></div>
+<div class="card"><h3>Presets</h3><p>Location, weather and time-of-day presets built in, a settings menu you can use with a mouse, and a converter for old NVR presets.</p><p><a href="guide.html#13-making-presets-a-walkthrough">Make a preset</a></p></div>
+</div>
+<div class="text"><p>I love how NVR looks, I just didn't love what it cost on my modlist. In the casinos it spent 14 to 17 ms of CPU time on
+its own work every frame, and outdoors its shadow maps alone took about 5 ms of GPU time. So NVGX goes after that
+per-frame overhead. It also has a settings menu you can actually use with a mouse.</p>
+<p><strong>The defaults trade a little visual quality for performance.</strong> <code>PerformancePreset</code> is on and trims the sun and lamp
+shadows (shorter range, a bit softer, fewer tiny objects casting them) for roughly 2 ms back per frame. Since 1.2 two small
+terrain shortcuts (<code>IsoHeightTaps</code>, <code>ParallaxLite</code>) are on too and change the picture slightly. If you'd rather have full quality, switch them off on the menu's Performance page. Your own settings are never touched.</p>
+
+<h2><img src="assets/docs-images-headers-readme-31-against-441-and-boutique.png" alt="3.1 against 4.4.1 and Boutique" /></h2><div class="bench"><div class="row"><span>NVR 4.4.1</span><div class="bar" style="width:69.9%"></div><b>43.0 FPS</b></div><div class="row"><span>Boutique</span><div class="bar" style="width:76.7%"></div><b>47.2 FPS</b></div><div class="row us"><span>NVGX 3.1</span><div class="bar" style="width:100.0%"></div><b>61.5 FPS</b></div><p class="fine">Average FPS over 12 tests on one PC. 3.1 ran with its performance preset and extra effects on. Details and limits are below.</p></div>
+<details><summary><a>Full benchmark table and its limits</a></summary><p><a id="31-against-441-and-boutique"></a></p>
+
+<p>I ran the unmodified New Vegas Reloaded 4.4.1, the unmodified Boutique fork and a 3.1 development build on 4
+Dec 2026: same save, settings toml and route, 3 rounds each, on a Ryzen 7 9800X3D and RX 7900 XTX at 2560x1440 with
+native D3D9, A Blue Moon 2.0 and clear weather. Average FPS:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Spot</th>
+<th>Time</th>
+<th>Original 4.4.1</th>
+<th>Boutique</th>
+<th>3.1</th>
+<th>3.1 vs 4.4.1</th>
+<th>3.1 vs Boutique</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mojave Outpost (save spot)</td>
+<td>noon</td>
+<td>39.0</td>
+<td>40.3</td>
+<td>51.4</td>
+<td>+32%</td>
+<td>+28%</td>
+</tr>
+<tr>
+<td>Mojave Outpost (save spot)</td>
+<td>night</td>
+<td>38.4</td>
+<td>39.0</td>
+<td>50.9</td>
+<td>+33%</td>
+<td>+31%</td>
+</tr>
+<tr>
+<td>Primm</td>
+<td>noon</td>
+<td>29.6</td>
+<td>31.7</td>
+<td>42.2</td>
+<td>+43%</td>
+<td>+33%</td>
+</tr>
+<tr>
+<td>Primm</td>
+<td>night</td>
+<td>30.5</td>
+<td>31.4</td>
+<td>43.1</td>
+<td>+41%</td>
+<td>+37%</td>
+</tr>
+<tr>
+<td>The Strip</td>
+<td>noon</td>
+<td>70.3</td>
+<td>75.7</td>
+<td>87.0</td>
+<td>+24%</td>
+<td>+15%</td>
+</tr>
+<tr>
+<td>The Strip</td>
+<td>night</td>
+<td>68.0</td>
+<td>69.9</td>
+<td>91.2</td>
+<td>+34%</td>
+<td>+31%</td>
+</tr>
+<tr>
+<td>Freeside street</td>
+<td>noon</td>
+<td>53.9</td>
+<td>51.9</td>
+<td>64.4</td>
+<td>+19%</td>
+<td>+24%</td>
+</tr>
+<tr>
+<td>Freeside street</td>
+<td>night</td>
+<td>51.1</td>
+<td>53.8</td>
+<td>66.0</td>
+<td>+29%</td>
+<td>+23%</td>
+</tr>
+<tr>
+<td>Camp Golf</td>
+<td>noon</td>
+<td>40.2</td>
+<td>43.3</td>
+<td>52.8</td>
+<td>+31%</td>
+<td>+22%</td>
+</tr>
+<tr>
+<td>Camp Golf</td>
+<td>night</td>
+<td>38.8</td>
+<td>39.6</td>
+<td>53.8</td>
+<td>+39%</td>
+<td>+36%</td>
+</tr>
+<tr>
+<td>Tops casino</td>
+<td>-</td>
+<td>21.2</td>
+<td>29.1</td>
+<td>52.4</td>
+<td>+147%</td>
+<td>+80%</td>
+</tr>
+<tr>
+<td>Lucky 38 casino floor</td>
+<td>-</td>
+<td>35.4</td>
+<td>60.9</td>
+<td>83.3</td>
+<td>+135%</td>
+<td>+37%</td>
+</tr>
+</tbody>
+</table></div>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Across all 12 tests</th>
+<th>Original 4.4.1</th>
+<th>Boutique</th>
+<th>3.1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Average FPS</td>
+<td>43.0</td>
+<td>47.2</td>
+<td>61.5</td>
+</tr>
+<tr>
+<td>Average 1% low FPS</td>
+<td>29.5</td>
+<td>32.6</td>
+<td>43.4</td>
+</tr>
+<tr>
+<td>NVR effects GPU time</td>
+<td>11.6 ms</td>
+<td>8.7 ms</td>
+<td>6.0 ms</td>
+</tr>
+<tr>
+<td>Tests averaging 60 FPS or more</td>
+<td>2</td>
+<td>3</td>
+<td>5</td>
+</tr>
+</tbody>
+</table></div>
+<p>3.1 was fastest in all 12 tests, about 43% over 4.4.1 and 30% over Boutique on average. Outdoors the main saving is in
+the shadow maps (1.9 ms of GPU time against 5.0 ms in the other two). In the casinos, 4.4.1 spent 14 to 17 ms of CPU time
+in NVR and 3.1 under 2 ms. It still doesn't hold 60 FPS everywhere on this PC: Primm sits around 42 FPS.</p>
+<p>In this test 3.1 ran with <code>PerformancePreset</code> (smaller, shorter sun and lamp shadows) and
+<code>ParallaxLite</code> on, and it also ran effects the other two don't have, such as TAA, volumetric clouds and AmbientLight. I
+didn't compare picture quality or measure how much of the lead each setting gives.</p>
+<p>Other limits: one PC; no rain, snow or sandstorm; some 4.4.1 and Boutique rounds differ by up to 12.5 FPS at the same
+spot; and the casino tests that switch effects on and off failed their own check, so there are no per-effect costs
+indoors.</p>
+</details>
+<p><a id="why-nvgx-exists"></a></p>
+<h2><img src="assets/docs-images-headers-why-nvgx-exists.png" alt="Why NVGX exists" /></h2>
+<p>Full credit goes to everyone who has worked on NVR and pushed it as far as it has gone. NVGX wouldn't exist without them.</p>
+<p>I started it because the forks out there weren't after what I wanted. They tend to pile features in without much profiling, or
+without asking whether a feature is worth what it costs. With an aging renderer and an engine this old, I'd rather measure
+first.</p>
+<p>It began as a test of how far I could push performance in the extender. Over a few weeks it turned into my own benchmarking
+and testing playground: fixing annoyances, trying out new effects, and adding things I felt the game
+was missing.</p>
+<p>Compatibility mattered just as much. Having to remake your whole preset is one of the biggest reasons not to switch, so any
+NVR preset should work in NVGX without breaking. Every addition was built to stay compatible and configurable, with a full
+set of options for preset makers and for anyone who just wants to change how their game looks.</p>
+<p>To bring an old preset up to date there is a drag-and-drop converter in <code>tools\PresetConvert</code>. It keeps your values,
+renames what NVGX renamed, lists what NVGX does not use, and keeps your original files, marked <code>.original</code> when it converts a folder in place.</p>
+<p><a id="whats-changed"></a></p>
+<h2><img src="assets/docs-images-headers-whats-changed.png" alt="What's changed" /></h2>
+<p>Each version's changes are in <a href="changelog.html">CHANGELOG.md</a>, newest first. In short, 2.0 is faster, adds a pile of new
+looks that stay off until you switch them on (volumetric clouds, distant lightning, physical sky, fog, TAA and more) with
+a switch for each on the New features page, and fixes PBR changing brightness as you turn the camera.</p>
+<p>2.1 adds a see-through mode for the menu (press Home to watch the picture change while you edit), an &quot;Add NVR
+settings&quot; button and proper controls in the preset editor, and fixes metal objects blinking in PBR mode 2.</p>
+<p>3.0 renames the project to NVGX and turns the snow effects on by default. It also adds a Sky colours page (presets can
+set the sky and light colours instead of the weather), puddles and wet surfaces in rain, and location presets for each
+time of day.</p>
+<p>3.1 adds a reworked sandstorm with sand piling up and
+storm sounds, blood in snow and on your weapon, a skin shader, rain wetness on people, sunlight through grass, more
+cloud options, mist and deep snow trails. The new looks are off by default, and several haven't been confirmed in game.
+One speed-up (<code>SkipRedundantConstants</code>) is now on by default.
+The menu and the shader compile screen also have a new western look you can recolour, and Save now writes preset-controlled
+settings into the preset <code>.ini</code> that applies where you are.</p>
+<p>3.1.1 slows the volumetric clouds down to a gentle drift. They used to cross the sky at 30 to 120 m/s.</p>
+<p><a id="how-to-use-it"></a></p>
+<h2><img src="assets/docs-images-headers-how-to-use-it.png" alt="How to use it" /></h2>
+<p>The <a href="guide.html">user guide</a> covers every feature in plain language: what it does, where it is in the
+menu, whether it's on by default, and how to make your own location, weather and time-of-day presets.</p>
+<p><a id="bugs-ideas-and-questions"></a></p>
+<h2><img src="assets/docs-images-headers-bugs-ideas-and-questions.png" alt="Bugs, ideas and questions" /></h2>
+<p>Bug reports, feature requests or anything else go to the Discord: https://discord.gg/sThTxBRNxm</p>
+<p><a id="20-against-boutique"></a></p>
+<h2><img src="assets/docs-images-headers-20-against-boutique.png" alt="2.0 against Boutique" /></h2>
+<p>I ran the unmodified Boutique fork and this build on the same save, settings and test script at 17 spots, 3 runs each
+(28 Nov 2026, RX 7900 XTX, no DXVK). &quot;Stock switch&quot; is this build with <code>Compat.OriginalBehaviour = true</code>, which turns off
+the added features and the Boutique performance work. Average FPS:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Spot</th>
+<th>Time</th>
+<th>Boutique</th>
+<th>2.0</th>
+<th>2.0 stock switch</th>
+<th>2.0 vs Boutique</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mojave Outpost (save spot)</td>
+<td>noon</td>
+<td>54.4</td>
+<td>68.5</td>
+<td>65.5</td>
+<td>+14.1 (+26%)</td>
+</tr>
+<tr>
+<td>Mojave Outpost (save spot)</td>
+<td>night</td>
+<td>52.3</td>
+<td>67.1</td>
+<td>66.5</td>
+<td>+14.9 (+28%)</td>
+</tr>
+<tr>
+<td>Freeside street</td>
+<td>noon</td>
+<td>76.9</td>
+<td>95.9</td>
+<td>96.2</td>
+<td>+19.0 (+25%)</td>
+</tr>
+<tr>
+<td>Freeside street</td>
+<td>night</td>
+<td>66.1</td>
+<td>92.9</td>
+<td>92.5</td>
+<td>+26.8 (+41%)</td>
+</tr>
+<tr>
+<td>The Strip</td>
+<td>noon</td>
+<td>108.0</td>
+<td>119.9</td>
+<td>121.7</td>
+<td>+11.9 (+11%)</td>
+</tr>
+<tr>
+<td>The Strip</td>
+<td>night</td>
+<td>102.4</td>
+<td>117.7</td>
+<td>118.6</td>
+<td>+15.3 (+15%)</td>
+</tr>
+<tr>
+<td>Desert A</td>
+<td>noon</td>
+<td>71.9</td>
+<td>113.8</td>
+<td>112.1</td>
+<td>+41.9 (+58%)</td>
+</tr>
+<tr>
+<td>Desert A</td>
+<td>night</td>
+<td>75.2</td>
+<td>120.7</td>
+<td>122.7</td>
+<td>+45.5 (+61%)</td>
+</tr>
+<tr>
+<td>Desert B</td>
+<td>noon</td>
+<td>65.7</td>
+<td>141.0</td>
+<td>129.6</td>
+<td>+75.4 (+115%)</td>
+</tr>
+<tr>
+<td>Desert B</td>
+<td>night</td>
+<td>66.1</td>
+<td>144.6</td>
+<td>135.6</td>
+<td>+78.4 (+119%)</td>
+</tr>
+<tr>
+<td>Desert C</td>
+<td>noon</td>
+<td>81.8</td>
+<td>116.2</td>
+<td>104.5</td>
+<td>+34.3 (+42%)</td>
+</tr>
+<tr>
+<td>Desert C</td>
+<td>night</td>
+<td>82.8</td>
+<td>116.4</td>
+<td>108.0</td>
+<td>+33.6 (+41%)</td>
+</tr>
+<tr>
+<td>Sierra Madre fountain</td>
+<td>noon</td>
+<td>242.6</td>
+<td>206.3</td>
+<td>191.1</td>
+<td>-36.3 (-15%)</td>
+</tr>
+<tr>
+<td>Sierra Madre fountain</td>
+<td>night</td>
+<td>108.2</td>
+<td>155.5</td>
+<td>155.3</td>
+<td>+47.3 (+44%)</td>
+</tr>
+<tr>
+<td>Lucky 38 casino floor</td>
+<td>-</td>
+<td>53.0</td>
+<td>73.0</td>
+<td>58.8</td>
+<td>+19.9 (+38%)</td>
+</tr>
+<tr>
+<td>Tops casino</td>
+<td>-</td>
+<td>39.2</td>
+<td>55.3</td>
+<td>49.0</td>
+<td>+16.1 (+41%)</td>
+</tr>
+<tr>
+<td>Gomorrah</td>
+<td>-</td>
+<td>46.7</td>
+<td>59.1</td>
+<td>53.6</td>
+<td>+12.4 (+27%)</td>
+</tr>
+</tbody>
+</table></div>
+<p>That's +27.7 FPS on average (+42%). The one place it's slower is the Sierra Madre fountain at noon, where Boutique already
+runs 243 FPS. Run-to-run spread stayed smaller than the gap between builds at every spot. Every run, min/max FPS and the
+GPU profiler numbers are in the <a href="https://docs.google.com/spreadsheets/d/18Br7M_73E9W87thd2yU10Rmup6kSgJCXjlkuSocDEVI/edit?gid=0#gid=0">full benchmark sheet</a>.</p>
+<p><a id="the-door-freeze-is-gone"></a></p>
+<h2><img src="assets/docs-images-headers-the-door-freeze-is-gone.png" alt="The door freeze is gone" /></h2>
+<p>This was the big one for me. Cartographer sets NVR's values with scripts every time you change cells, and each of those
+calls rebuilt NVR's whole settings table. On my setup at Mojave Outpost that was 95 rebuilds per door, over a full second of frozen
+game!</p>
+<p>Now script calls get batched into one rebuild per frame, and better still, Cartographer's job is built right into the DLL.
+Location presets get applied during the loading screen instead of after you're already standing in the room.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Script settings calls (<code>BatchScriptSettings</code>)</td>
+<td>95 reloads, 1060-1100 ms, worst frame ~1100 ms</td>
+<td>1 reload, 11-13 ms, worst frame 45-52 ms</td>
+</tr>
+<tr>
+<td>Built-in Locations (no Cartographer.esp)</td>
+<td>worst frame 45-52 ms</td>
+<td>worst frame ~34 ms, no frame over 50 ms</td>
+</tr>
+<tr>
+<td>Locations apply, faster lookups</td>
+<td>26.8 ms, worst frame at WastelandNV 222 ms</td>
+<td>7.7-12 ms, worst frame ~34 ms</td>
+</tr>
+</tbody>
+</table></div>
+<p>Your Cartographer preset mods (Mojave Nights NVR and friends) keep working, since the DLL reads the same
+<code>Data\Config\Cartographer</code> files. Locations runs
+automatically; if <code>Cartographer.esp</code> is enabled, NVGX leaves locations to it, so disable the ESP. More on that in
+<a href="requirements.html">docs/REQUIREMENTS.md</a>.</p>
+<p><a id="faster-frames"></a></p>
+<h2><img src="assets/docs-images-headers-faster-frames.png" alt="Faster frames" /></h2>
+<p>Most of the per-frame savings come from the <strong>UNOFFICIAL Boutique fork by CountessAshe and Winston</strong>, which this build sits
+on top of. They measured it on a GTX 1070 at 1440p with 4.4.1's default settings:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Scene</th>
+<th>4.4.1</th>
+<th>Boutique</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lamp-lit casino interior</td>
+<td>24.7 ms (40.5 FPS)</td>
+<td>15.8 ms (63.1 FPS)</td>
+</tr>
+<tr>
+<td>Desert at noon</td>
+<td>27.8 ms (36.0 FPS)</td>
+<td>19.7 ms (50.7 FPS)</td>
+</tr>
+</tbody>
+</table></div>
+<p>What each of their changes does is in <a href="boutique.html">docs/UNOFFICIAL-4.4.1-BOUTIQUE.md</a>.</p>
+<p>On top of that I added a few sun shadow tricks. <code>PartialShadowAtlasUpdate</code> and <code>SharedShadowWalk</code> are always on. <code>SpreadLod</code> spreads the far shadow update out so you don't get a spike every 4th frame, and it comes
+with the preset. I haven't measured them one by one yet, so I'm not putting numbers on them.</p>
+<p>And the preset: on my RX 7900 XTX it took NVR's own GPU time from about <strong>6.2 to 4.0 ms</strong> per frame in the Wasteland. That's
+one card in one area, so if you benchmark it on yours, I'd love to see the results!</p>
+<p>New in 1.2, measured on my RX 7900 XTX with DXVK in the Wasteland (Mojave Outpost), flipping one setting on and off in
+the same spot:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Off</th>
+<th>On</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Built-in occlusion culling</td>
+<td>22.00 ms (45.5 FPS)</td>
+<td>19.68 ms (50.8 FPS), about +12% FPS</td>
+</tr>
+<tr>
+<td>Terrain <code>SkipEmptyLayers</code></td>
+<td>21.74 ms</td>
+<td>21.57 ms, -0.18 ms</td>
+</tr>
+<tr>
+<td><code>IsoHeightTaps</code></td>
+<td>18.37 ms</td>
+<td>18.64 ms, no measurable gain</td>
+</tr>
+<tr>
+<td><code>ParallaxLite</code></td>
+<td>19.45 ms</td>
+<td>19.36 ms, about -0.1 ms (noise level)</td>
+</tr>
+<tr>
+<td><code>HiddenObjectCulling</code></td>
+<td></td>
+<td>no measurable difference outdoors</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Your mileage may vary.</strong> I tested these quickly, in one or two spots, on one PC, not across lots of cells. How much you
+get depends on the cell, your GPU and CPU and your settings, and some of these didn't show a gain where I tested them.
+Interiors and the Strip/Freeside weren't measured for the 1.2 features at all.</p>
+<p>Everything I've measured, with where and how, lives in <a href="performance.html">docs/OPTIMIZATIONS.md</a>. If I didn't
+measure something, it says so.</p>
+<p><a id="dxvk-optional-but-wow"></a></p>
+<h2><img src="assets/docs-images-headers-dxvk-optional-but-wow.png" alt="DXVK (optional, but wow)" /></h2>
+<p>Honestly, the biggest jump on my PC wasn't NVR at all. Swapping AMD's D3D9 driver for DXVK took me from 52-56 FPS to about
+130 in the same build, because the native driver was choking on draw calls. NVR's own passes cost 2.4-4 ms either way.</p>
+<p>It's included in <a href="https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition/tree/main/DXVK%20%28optional%29"><code>DXVK (optional)/</code></a>, the unmodified official DXVK 3.1.1 with its license. You need a
+GPU with Vulkan 1.3, and I've only tried it on my AMD card. If the game won't start or something looks off, delete the two
+files and you're back to normal.</p>
+<p>My <code>dxvk.conf</code> makes the launcher report the same AMD GPU as the game. DXVK only does that for <code>FalloutNV.exe</code> on its own,
+so the launcher saw your real card and could pick different settings.</p>
+<p><a id="install"></a></p>
+<h2><img src="assets/docs-images-headers-install.png" alt="Install" /></h2>
+<p>Grab the zip from <a href="https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition/releases">Releases</a>. It's
+the whole thing: DLL, shaders and textures. Install it like any other mod with
+your mod manager (or unzip it into <code>Data</code>), and disable or remove New Vegas Reloaded and any older version of NVGX. The zip has <code>NVGX.dll</code> and a small
+<code>NewVegasReloaded.dll</code> of its own, so installing over an old NVR replaces its DLL. If a real NVR DLL still wins, NVGX
+shows a message and closes the game. The End
+key opens the menu and Delete opens the Locations window; both can be changed on the menu's Keybinds page.</p>
+<p><strong>The first launch is slow.</strong> The first time you start the game (and after an update that changes shaders), NVGX compiles
+all its shaders, which can take 3 minutes or more before the main menu shows up. The game isn't frozen, so let it
+finish. Later launches load the saved shaders and start at normal speed. Changing a setting that alters shader
+code (PBR mode, Terrain blending or variation, Physical sky, Skin shader, Sunlight through grass, Rain wetness on
+people, Blood on your weapon and hands) compiles the affected shaders again on the next start.</p>
+<p>Updating from NVR or an older version of NVGX? There is nothing to rename. NVGX uses the same
+<code>NewVegasReloaded.dll.toml</code> and the same <code>Data\Shaders\NewVegasReloaded</code> folder, so your settings, preset mods and shader
+addons keep working. The zip doesn't include a toml; on a fresh install the settings come from the defaults.</p>
+<p>The <code>NewVegasReloaded.dll</code> in the zip is not New Vegas Reloaded and has none of its code. It only lets mods that check
+for NVR see NVGX, so keep it.</p>
+<p><strong>The shader cache clears itself after an update.</strong> On the first launch with a new version, the DLL deletes the old
+compiled shaders and builds them again, so that launch is slow once. If the picture still looks wrong after an update,
+you can delete the two <code>Cache</code> folders by hand: <code>Data\Shaders\NewVegasReloaded\Shaders\Cache</code> and
+<code>Data\Shaders\NewVegasReloaded\Effects\Cache</code>. On MO2 they usually sit in Overwrite or inside the NVGX mod folder, so
+check both.</p>
+<p>For DXVK, grab the separate DXVK zip from the same release and copy <code>d3d9.dll</code> and <code>dxvk.conf</code> next to <code>FalloutNV.exe</code>.</p>
+<p><strong>Preset not kicking in?</strong> If you ran an earlier build of NVGX, your toml might already say
+<code>PerformancePreset = false</code>. Flip it on in the menu and it sticks.</p>
+<p><strong>Can I use it with the official NVR or the Boutique build?</strong> Not at the same time. NVGX replaces them.</p>
+<p><strong>Game won't reach the main menu?</strong> Since 1.1 you get a popup if the defaults toml or the shader folder is missing, which
+means only part of the zip got installed. If it still won't start, set <code>StartupLog = true</code> under <code>[_Main.Main.Profiler]</code> in
+<code>NewVegasReloaded.dll.toml</code> and send me <code>NVGX.log</code> and your <code>CrashLogger.log</code>. The last <code>[Startup]</code> line shows
+where it stopped.</p>
+<p><a id="compile-it-yourself"></a></p>
+<h2><img src="assets/docs-images-headers-compile-it-yourself.png" alt="Compile it yourself" /></h2>
+<p>You'll want Windows, Visual Studio 2019 (Build Tools is fine) with the C++ x86 toolset and Windows SDK, and git. Run these
+from a &quot;Developer Command Prompt for VS 2019&quot;:</p>
+<pre><code class="language-powershell">git clone --recurse-submodules https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition.git
+cd Jyggs-Vibe-code-Slop-Optimization-Edition
+msbuild TESReloaded.sln -t:Restore -p:RestorePackagesConfig=true
+msbuild TESReloaded.sln -target:NewVegasReloaded /property:Configuration=Release /property:Platform=x86 -m
+</code></pre>
+<p>The first msbuild line grabs the D3DX9 NuGet package, and <code>toml11</code> comes in as a submodule. You end up with
+<code>NewVegasReloaded\Release\NVGX.dll</code> and <code>NVGXCompat\Release\NewVegasReloaded.dll</code> (the project and folder keep the
+upstream name). The defaults file is <code>resource\NewVegasReloaded.dll.defaults.toml</code>, and
+<code>build.bat &quot;NewVegasReloaded&quot; &quot;C:/DeployFolder/&quot;</code> does the build and copies everything to a folder for you.</p>
+<p><a id="credits-and-license"></a></p>
+<h2><img src="assets/docs-images-headers-credits-and-license.png" alt="Credits and license" /></h2>
+<p>NVGX started as a fork of the New Vegas Reloaded graphics extender and has since grown into its own thing. By default it
+puts performance first: it cuts overhead, and you may see a slight drop in visual quality in exchange. That trade is
+configurable. It also adds new looks and tools. Most of them stay off until you switch them on; the snow
+effects are on by default and only show while it snows. Up to 2.1 it was
+called &quot;Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)&quot;.</p>
+<blockquote>
+<p><strong>Unofficial build.</strong> NVGX is based on New Vegas Reloaded / TESReloaded by Alessio Tamburini (Alenet), Llde, the NVR
+team and contributors. It is not made, endorsed or supported by them, so please
+don't ask for help with it in the official NVR channels (Discord, Nexus, wiki or the upstream issue trackers). Open an
+issue here instead.</p>
+</blockquote>
+<p>All the real heavy lifting is theirs: New Vegas Reloaded / TESReloaded by Alessio Tamburini (Alenet), maintained by Llde,
+with the NVR team and everyone in <a href="license.html">License.md</a>, and the 4.4.1 release by pr0bability. The performance base is
+CountessAshe and Winston's Boutique fork, itself a port of
+<a href="https://github.com/adeesababa/NVR-Unofficial-Optimized">NVR UNOFFICIAL Optimized</a>. <a href="https://github.com/WallSoGB">WallSoGB</a>'s
+IDA database made the engine digging possible. <a href="https://github.com/doitsujin/dxvk">DXVK</a> is by Philip Rebohle and
+contributors (zlib/libpng license, see <code>DXVK (optional)/LICENSE-DXVK.txt</code>). Most of the 2.0 looks come from the NVR fork
+NVR Unofficial Optimized (p84) and from Vegas Shaders by adeesababa, the lightning bolts are made from the Resource Boy
+lightning pack, and the thunder, wind and snow step sounds are CC0 recordings; the details are in
+<a href="notices.html">THIRD-PARTY-NOTICES.txt</a>. Dear ImGui, toml11 and the rest of <code>lib/</code> keep their own licenses.</p>
+<p>Thanks to Sneeze for the textures he has provided for NVGX.</p>
+<p>Same license as the original: GPL-3.0 with the extra terms in <a href="license.html">License.md</a>, provided as is. Builds have to keep
+a custom name and can't be sold.</p>
+<p>The original NVR 4.4.1 / Boutique readme is still here: <a href="base-readme.html">docs/README-NVR-441-and-Boutique.md</a>.</p>
+</div></main><footer><div><a href="license.html">License</a><a href="gpl.html">GPL-3.0</a><a href="notices.html">Third-party notices</a><a href="boutique.html">Boutique build notes</a><a href="base-readme.html">Base build readme</a></div><p>Unofficial. Not made, endorsed or supported by the New Vegas Reloaded / TESReloaded team.</p></footer></body></html>

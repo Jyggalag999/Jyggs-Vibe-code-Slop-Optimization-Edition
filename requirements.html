@@ -1,0 +1,162 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Requirements - NVGX</title><link rel="stylesheet" href="assets/style.css"></head><body><header><div class="in"><a class="brand" href="index.html">NVGX</a><nav><a href="index.html">Home</a><a href="guide.html">User guide</a><a href="performance.html">Performance</a><a href="requirements.html" class="on">Requirements</a><a href="changelog.html">Changelog</a><a href="https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition">GitHub</a></nav></div></header><main class="wrap doc"><aside class="toc"><details open><summary>On this page</summary><a class="l2" href="#required">Required</a><a class="l2" href="#optional">Optional</a><a class="l2" href="#no-longer-needed-for-location-presets">No longer needed for location presets</a><a class="l2" href="#works-with-reads-the-same-files">Works with (reads the same files)</a><a class="l2" href="#conflicts">Conflicts</a><a class="l2" href="#plugins-checked-for-code-conflicts-source-review-2026-11-21">Plugins checked for code conflicts (source review, 2026-11-21)</a></details></aside><article><p><a id="nvgx-new-vegas-graphics-extender---requirements-and-compatibility"></a></p>
+<h1><img src="assets/docs-images-headers-requirements-nvgx-new-vegas-graphics-extender--requirements-and-compatibility.png" alt="NVGX: New Vegas Graphics Extender - requirements and compatibility" /></h1>
+<p>What NVGX needs, what it replaces and what it clashes with. &quot;Checked&quot; below means checked against the other plugin's
+source code, which is not the same as tested in game.</p>
+<p><a id="required"></a></p>
+<h2><img src="assets/docs-images-headers-requirements-required.png" alt="Required" /></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Mod</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fallout: New Vegas 1.4.0.525 (the standard Steam/GOG exe, 4GB-patched as usual)</td>
+<td>All engine hooks use addresses from this exe</td>
+</tr>
+<tr>
+<td>xNVSE</td>
+<td>NVGX is an xNVSE plugin. xNVSE also switches the game's keyboard/mouse to shared mode, which the menu relies on for normal mouse input</td>
+</tr>
+<tr>
+<td>Everything NVR already needs</td>
+<td>Same as the official NVR install guide (xNVSE, LOD Flicker Fix, etc.)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Nothing else is needed for the new features. NVGX's release zip brings its own shaders and textures.</p>
+<p><a id="optional"></a></p>
+<h2><img src="assets/docs-images-headers-requirements-optional.png" alt="Optional" /></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Mod or tool</th>
+<th>When it matters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>B42 Optics</td>
+<td>Only if you want its picture-in-picture scopes. NVGX recognises the scope render</td>
+</tr>
+<tr>
+<td>JohnnyGuitar NVSE's viewmodel near plane</td>
+<td>NVGX takes it into account for weapon depth when it is set</td>
+</tr>
+<tr>
+<td>Weather mods that bring their own lightning (Nevada Skies and similar)</td>
+<td>Set the lightning's <code>YieldToWeatherMods</code> to 1 so you don't get both</td>
+</tr>
+<tr>
+<td>LOD Flicker Fix</td>
+<td>Sunlight through grass replaces only the grass pixel shaders, so the fix should keep working (not yet confirmed in game)</td>
+</tr>
+<tr>
+<td>DXVK</td>
+<td>Never required. Releases offer it as an extra download</td>
+</tr>
+</tbody>
+</table></div>
+<p>Some features need another NVGX switch. Terrain variation and blending need the Terrain shader. The PBR modes, rain
+wetness on people and blood on your weapon need PBR. The <a href="guide.html">user guide</a> lists these per feature.</p>
+<p><a id="no-longer-needed-for-location-presets"></a></p>
+<h2><img src="assets/docs-images-headers-requirements-no-longer-needed-for-location-presets.png" alt="No longer needed for location presets" /></h2>
+<p>These were only needed because Cartographer is a script mod. The built-in version does the work inside the
+DLL:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Mod</th>
+<th>Before</th>
+<th>Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cartographer (<code>Cartographer.esp</code>)</td>
+<td>The location preset framework</td>
+<td><strong>Replaced. Disable it</strong> (see Conflicts)</td>
+</tr>
+<tr>
+<td>JIP LN NVSE</td>
+<td>Cartographer's cell, image space, weather and keyword commands</td>
+<td>Not needed for presets (keep it if other mods need it, most lists do)</td>
+</tr>
+<tr>
+<td>JohnnyGuitar NVSE</td>
+<td>Lighting template commands, editor-ID lookup</td>
+<td>Not needed for presets</td>
+</tr>
+<tr>
+<td>ShowOff NVSE</td>
+<td>Cartographer's file/INI helpers</td>
+<td>Not needed for presets</td>
+</tr>
+<tr>
+<td>KEYWORDS framework</td>
+<td>Assigned keywords to cells</td>
+<td>Not needed for presets: the DLL reads <code>Data\KEYWORDS\*.ini</code> itself. Keep it if other mods use keywords</td>
+</tr>
+</tbody>
+</table></div>
+<p><a id="works-with-reads-the-same-files"></a></p>
+<h2><img src="assets/docs-images-headers-requirements-works-with-reads-the-same-files.png" alt="Works with (reads the same files)" /></h2>
+<ul>
+<li>Any Cartographer preset mod: everything in <code>Data\Config\Cartographer\</code> (<code>Settings.ini</code>, <code>NVR.ini</code>,
+<code>Lighting.ini</code>, <code>Fog.ini</code>, <code>GameSettings.ini</code> and the <code>*Presets</code> folders), e.g. Mojave Nights NVR and Mojave
+Nights Performance Mode.</li>
+<li>Cell keywords from <code>Data\KEYWORDS\*.ini</code> (all three formats: <code>[0]</code>, <code>[1]</code>, <code>[Keyword]</code>).</li>
+<li>No preset mod needed: without <code>Settings.ini</code> the NVR presets are on (Lighting, Fog and GameSettings off), and without
+<code>NVR.ini</code> there are just no location presets yet; weather presets and the Presets page still work and create the
+folders and files on the first save.</li>
+</ul>
+<p><a id="conflicts"></a></p>
+<h2><img src="assets/docs-images-headers-requirements-conflicts.png" alt="Conflicts" /></h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Mod</th>
+<th>Why</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cartographer.esp</td>
+<td>Does the same job; both would fight</td>
+<td>If the DLL sees <code>Cartographer.esp</code> loaded, the built-in Locations stays off and shows a warning in the log and menu. Disable the ESP to use the built-in version (preset mods keep working)</td>
+</tr>
+<tr>
+<td>Atlas</td>
+<td>Also swaps NVR settings per location</td>
+<td>Use one or the other</td>
+</tr>
+<tr>
+<td>Other NVR builds (official NVR, Unofficial Optimized/Boutique)</td>
+<td>Do the same job</td>
+<td>Disable or remove them. NVGX ships a small <code>NewVegasReloaded.dll</code> of its own so mods that check for NVR still find it; if a real one is installed instead, NVGX shows a message and closes the game</td>
+</tr>
+<tr>
+<td>Standalone OcclusionCulling.dll</td>
+<td>NVGX has occlusion culling built in</td>
+<td>The built-in one is skipped (and logged) while the standalone DLL is loaded. Use one</td>
+</tr>
+</tbody>
+</table></div>
+<p>Interior lighting mods (ALT, SILO, GLO, Natural Interiors...): the built-in version only changes the lighting
+of the cell you're in, and only when a lighting preset applies there. They coexist better than with
+Cartographer, which rewired every interior at startup.</p>
+<p><a id="plugins-checked-for-code-conflicts-source-review-2026-11-21"></a></p>
+<h2><img src="assets/docs-images-headers-requirements-plugins-checked-for-code-conflicts-source-review-2026-11-21.png" alt="Plugins checked for code conflicts (source review, 2026-11-21)" /></h2>
+<p>No byte-level overlap and no conflicting behaviour found with: xNVSE, JIP LN NVSE, JohnnyGuitar NVSE, ShowOff
+NVSE, kNVSE, yUI (CrashLogger etc.), New Vegas Tick Fix, Heap Replacer, Better Transitions, Dynamic
+Reflections, Real-Time Menus, HDR Patch, Shader Loader, High-Res Bloom / Water Fog, LOD Fixes, Moonlight NVSE,
+Mobile PipBoy Light, Alpha Rendering Tweaks, DoF Fix, External Emittance Fix, Muzzle Flash Fix, Viewmodel
+fixes, Audio Region Fix, OneTweak, Mod Limit Fix, NVUnloaded, Base Object Swapper NV, fnv-depth-resolve,
+vanilla-plus particles, zlib update, dxvk. This review covered the menu and the built-in Locations; features added
+later are not part of it.</p>
+<p>While the NVGX menu is open, script hotkeys are blocked, and keys that a script has disabled still work in the menu
+(not yet confirmed in game).</p>
+</article></main><script>if(innerWidth<=900)document.querySelector(".toc details").open=false</script><footer><div><a href="license.html">License</a><a href="gpl.html">GPL-3.0</a><a href="notices.html">Third-party notices</a><a href="boutique.html">Boutique build notes</a><a href="base-readme.html">Base build readme</a></div><p>Unofficial. Not made, endorsed or supported by the New Vegas Reloaded / TESReloaded team.</p></footer></body></html>
