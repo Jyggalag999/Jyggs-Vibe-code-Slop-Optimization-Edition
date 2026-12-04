@@ -3,6 +3,8 @@
 NVGX (New Vegas Graphics Extender) is a graphics extender for Fallout: New Vegas. It puts performance first and
 adds new looks and tools.
 
+**Website:** https://jyggalag999.github.io/Jyggs-Vibe-code-Slop-Optimization-Edition/
+
 I love how NVR looks, I just didn't love what it cost on my modlist. In the casinos it spent 14 to 17 ms of CPU time on
 its own work every frame, and outdoors its shadow maps alone took about 5 ms of GPU time. So NVGX goes after that
 per-frame overhead. It also has a settings menu you can actually use with a mouse.
