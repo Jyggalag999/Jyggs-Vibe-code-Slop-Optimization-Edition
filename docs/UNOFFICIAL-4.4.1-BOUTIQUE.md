@@ -1,4 +1,5 @@
-# NVR 4.4.1 UNOFFICIAL Boutique - technical notes
+<a id="nvr-441-unofficial-boutique---technical-notes"></a>
+![NVR 4.4.1 UNOFFICIAL Boutique - technical notes](images/headers/boutique-notes-nvr-441-unofficial-boutique--technical-notes.png)
 
 Base: the official New Vegas Reloaded 4.4.1 source (pr0bability/TESReloaded10 `86ce118a`, checked against the 4.4.1
 release archive: same version, same shaders, same settings file). The optimizations come from NVR UNOFFICIAL Optimized
@@ -9,7 +10,8 @@ Rules for this build: same picture as stock 4.4.1, full resolution, no new shade
 "Same up to rounding" below means: the stock maths in the stock order, without the 16-bit float storage of the image
 between two passes - far below what an 8-bit screen shows.
 
-## Settings
+<a id="settings"></a>
+![Settings](images/headers/boutique-notes-settings.png)
 
 All in `[_Main.Main.Performance]` of `NewVegasReloaded.dll.defaults.toml`, shown by 4.4.1's menu under
 Main > Main > Performance, on by default, `false` = the original 4.4.1 path. All switch live except SlimDepthBuffer.
@@ -45,7 +47,8 @@ Always on (no switch):
 - Lamp shadow cube maps: per-object checks that don't depend on the face run once per lamp instead of six times.
 - Missing texture/constant errors are logged once instead of every draw.
 
-## Locations (built-in Cartographer)
+<a id="locations-built-in-cartographer"></a>
+![Locations (built-in Cartographer)](images/headers/boutique-notes-locations-built-in-cartographer.png)
 
 The DLL reads the same files Cartographer 1.2.0 reads and does its job without the ESP, JIP, JohnnyGuitar or ShowOff.
 Existing preset mods (Mojave Nights etc.) work unchanged.
@@ -72,7 +75,8 @@ Existing preset mods (Mojave Nights etc.) work unchanged.
   (`RequestPositionPlayer`, `HandlePositionPlayerRequest`), so both run.
 - Not copied: keywords added by scripts at runtime (`AssignKeyword`); only the `KEYWORDS` ini files are read.
 
-## Not ported (would change the 4.4.1 picture or resolution)
+<a id="not-ported-would-change-the-441-picture-or-resolution"></a>
+![Not ported (would change the 4.4.1 picture or resolution)](images/headers/boutique-notes-not-ported-would-change-the-441-picture-or-resolution.png)
 
 - Half-resolution ambient occlusion (4.4.1 renders AO at full resolution), half-resolution fog, half-resolution god-ray
   falloff, the removal of the normal blurs, the distant-only depth-of-field shortcut.
@@ -81,7 +85,8 @@ Existing preset mods (Mojave Nights etc.) work unchanged.
 - Bug fixes that change the picture (contact-shadow lines, depth of field in third person), and everything that needs
   files 4.4.1 does not have.
 
-## Measured
+<a id="measured"></a>
+![Measured](images/headers/boutique-notes-measured.png)
 
 GTX 1070, 2560x1440, native Direct3D 9, 4.4.1 default settings; two sessions per build, alternating:
 

@@ -100,6 +100,15 @@
     <ClInclude Include="..\src\effects\Grass.h">
       <Filter>Effects</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\effects\HandBlood.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\effects\ActorWetness.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\effects\GrassLighting.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\effects\ImageAdjust.h">
       <Filter>Effects</Filter>
     </ClInclude>
@@ -625,6 +634,15 @@
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="..\src\effects\Grass.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\effects\HandBlood.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\effects\ActorWetness.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\effects\GrassLighting.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
     <ClCompile Include="..\src\effects\Underwater.cpp">

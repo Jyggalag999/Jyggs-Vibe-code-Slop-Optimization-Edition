@@ -160,6 +160,12 @@
     #include "includes/SkinHelpers.hlsl"
 #endif
 
+// Blood on the first-person weapon and gloves (Includes/HandBlood.hlsl, ported from Vegas Shaders). Empty macros when off.
+#ifdef PS
+    #include "includes/HandBlood.hlsl"
+    #include "includes/ActorWet.hlsl"
+#endif
+
 // Toggles.
 #define useVertexColor Toggles.x
 #define useFog Toggles.y
@@ -209,6 +215,9 @@ struct VS_OUTPUT {
 #endif
 #ifdef HAS_AMBIENT
     float3 up : TEXCOORD4;
+#endif
+#ifdef HAND_BLOOD
+    float4 hbPos : TEXCOORD5;   // model space (after skinning), w = 1
 #endif
 };
 
@@ -269,6 +278,10 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.lightDir.xyz = mul(tbn, light);
     
     OUT.viewDir.xyz = mul(tbn, EyePosition.xyz - position.xyz);
+    
+    #ifdef HAND_BLOOD
+        OUT.hbPos = float4(position.xyz, 1);
+    #endif
     
     #ifdef HAS_AMBIENT
         // World up in tangent space (exact for yaw-only objects).
@@ -484,6 +497,9 @@ struct PS_INPUT {
 #ifdef HAS_AMBIENT
     float3 up : TEXCOORD4_centroid;
 #endif
+#ifdef HAND_BLOOD
+    float4 hbPos : TEXCOORD5;
+#endif
 };
 
 struct PS_OUTPUT {
@@ -551,6 +567,13 @@ PS_OUTPUT main(PS_INPUT IN) {
     float4 normal = tex2D(NormalMap, IN.uv.xy);
     normal.xyz = safeNormalize(expand(normal.xyz));
     
+    HandBlood(IN.uv.xy, IN.hbPos.xyz, IN.hbPos.w > 0.5f);    // takes derivatives: top level
+    normal.xyz = HandBloodNormal(normal.xyz);
+    #ifdef ACTOR_WET
+        const float3 wetDrop = ActorWetDrop(IN.uv.xy);
+        normal.xyz = safeNormalize(normal.xyz + float3(wetDrop.xy, 0));
+    #endif
+    
     // Mesh gloss exists in every pass that has specular, except the OPT diffuse-only ones (no specular there).
     #if defined(OPT)
         float roughness = getRoughness(normal.a);
@@ -562,6 +585,14 @@ PS_OUTPUT main(PS_INPUT IN) {
     #endif
     float f0 = getF0(normal.a);
     PBRMaterial(normal.a, baseColor.rgb, roughness);
+    roughness = HandBloodRoughness(roughness);
+    f0 = HandBloodF0(f0);
+    #if defined(HAND_BLOOD) && defined(PBR_METAL)
+        PBRMetalness = HAND_BLOOD_METAL(PBRMetalness);
+    #endif
+    #ifdef ACTOR_WET
+        roughness = ActorWetRoughness(roughness, wetDrop.z);
+    #endif
     float2 material = float2(roughness, f0);
     
 
@@ -573,6 +604,19 @@ PS_OUTPUT main(PS_INPUT IN) {
             baseColor.rgb = useVertexColor <= 0 ? baseColor.rgb : (baseColor.rgb * IN.vertexColor.rgb);
         #else
             baseColor.rgb = baseColor.rgb * IN.vertexColor.rgb;
+        #endif
+    #endif
+    
+    // Blood's colour (after the vertex colour: blood is not tinted by it).
+    #if defined(ONLY_SPECULAR)
+    #elif defined(ONLY_LIGHT)
+        baseColor.rgb = HandBloodLightTint(baseColor.rgb);
+    #else
+        baseColor.rgb = HandBloodAlbedo(baseColor.rgb);
+    #endif
+    #ifdef ACTOR_WET
+        #if !defined(ONLY_SPECULAR)
+            baseColor.rgb = ActorWetAlbedo(baseColor.rgb);
         #endif
     #endif
     
@@ -739,10 +783,21 @@ PS_OUTPUT main(PS_INPUT IN) {
         baseColor.rgb = baseColor.rgb * IN.vertexColor.rgb;
     #endif
     const float ao = saturate(max(baseVertexColor.r, max(baseVertexColor.g, baseVertexColor.b)));
+    HandBlood(IN.uv.xy, IN.lPosition.xyz, true);    // takes derivatives: top level
+    baseColor.rgb = HandBloodAlbedo(baseColor.rgb);
+    #ifdef ACTOR_WET
+        baseColor.rgb = ActorWetAlbedo(baseColor.rgb);
+    #endif
     baseColor.rgb = PBRToLinear(baseColor.rgb);
     
     float4 normal = tex2D(NormalMap, IN.uv.xy);
     normal.xyz = safeNormalize(expand(normal.xyz));
+    
+    normal.xyz = HandBloodNormal(normal.xyz);
+    #ifdef ACTOR_WET
+        const float3 wetDrop = ActorWetDrop(IN.uv.xy);
+        normal.xyz = safeNormalize(normal.xyz + float3(wetDrop.xy, 0));
+    #endif
     
     float roughness = getRoughness(normal.a, glossPow);
     #if PBR_MODE == 1
@@ -750,6 +805,14 @@ PS_OUTPUT main(PS_INPUT IN) {
     #endif
     float f0 = getF0(normal.a);
     PBRMaterial(normal.a, baseColor.rgb, roughness);
+    roughness = HandBloodRoughness(roughness);
+    f0 = HandBloodF0(f0);
+    #if defined(HAND_BLOOD) && defined(PBR_METAL)
+        PBRMetalness = HAND_BLOOD_METAL(PBRMetalness);
+    #endif
+    #ifdef ACTOR_WET
+        roughness = ActorWetRoughness(roughness, wetDrop.z);
+    #endif
     float2 material = float2(roughness, f0);
     
     // Lighting.

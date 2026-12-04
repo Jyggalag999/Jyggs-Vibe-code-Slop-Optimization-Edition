@@ -9,6 +9,7 @@ public:
 		D3DXVECTOR4		Ray;
 		D3DXVECTOR4		RayColor;
 		D3DXVECTOR4		Data;
+		D3DXVECTOR4		Cloud;	// x cloud mask, y dither
 	};
 	GodRaysStruct	Constants;
 
@@ -22,6 +23,7 @@ public:
 	float nightMult;
 	bool sunGlareEnabled;
 	float rayVisibility;
+	float cloudMask = 0.0f;
 	bool dedicatedRenderFailed = false;
 	IDirect3DTexture9* raysTexture[2] = {};
 	IDirect3DSurface9* raysSurface[2] = {};

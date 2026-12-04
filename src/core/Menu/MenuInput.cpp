@@ -2,6 +2,7 @@
 #include "MenuUI.h"
 #include "MenuBackend.h"
 #include "../Locations/LocationApply.h"
+#include "../StormAudio.h"
 #ifdef NVR_DEV
 #include "../TestRunner.h"	// dev build only
 #endif
@@ -219,6 +220,7 @@ namespace {
 		// Go (coc/cow) from the Locations window runs here, in the main loop. Run from the render hook it did the
 		// whole cell load in the middle of drawing a frame and the game froze.
 		if (TheLocationManager) TheLocationManager->RunPendingGo();
+		StormAudio::MainLoop();	// here, not in the render hook: it must also run while a menu is open
 #ifdef NVR_DEV
 		TestRunner::Update();	// dev build only
 #endif

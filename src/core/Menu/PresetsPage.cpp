@@ -256,7 +256,7 @@ namespace {
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		if (k.type == MenuNodeType::Boolean) {
 			bool b = ParseBool(it.value);
-			if (ImGui::Checkbox("##v", &b)) SetTyped(f.doc, it.section, it.key, k.type, b ? 1.0 : 0.0);
+			if (MenuWidgets::Checkbox("##v", &b)) SetTyped(f.doc, it.section, it.key, k.type, b ? 1.0 : 0.0);
 		}
 		else if (k.type == MenuNodeType::Integer) {
 			int v = (int)floor(atof(it.value.c_str()) + 0.5);
@@ -383,7 +383,7 @@ namespace {
 			const bool over = !present && Data().IsPresetOverridden(n.Section, n.Key);
 			bool c = present || gPickChecked.count(Lower(n.Key)) > 0;
 			ImGui::BeginDisabled(present || over);
-			if (ImGui::Checkbox(n.Key, &c)) { if (c) gPickChecked.insert(Lower(n.Key)); else gPickChecked.erase(Lower(n.Key)); }
+			if (MenuWidgets::Checkbox(n.Key, &c)) { if (c) gPickChecked.insert(Lower(n.Key)); else gPickChecked.erase(Lower(n.Key)); }
 			ImGui::EndDisabled();
 			if (!n.Description.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) Tip(n.Description);
 			ImGui::SameLine();
@@ -394,11 +394,11 @@ namespace {
 		}
 		ImGui::EndChild();
 		ImGui::BeginDisabled(gPickSel.empty() || gPickChecked.empty());
-		if (ImGui::Button(("Add selected (" + std::to_string(gPickChecked.size()) + ")").c_str())) AddPicked(f, false);
+		if (MenuWidgets::Button(("Add selected (" + std::to_string(gPickChecked.size()) + ")").c_str())) AddPicked(f, false);
 		ImGui::EndDisabled();
 		ImGui::SameLine();
 		ImGui::BeginDisabled(gPickSel.empty());
-		if (ImGui::Button("Add whole section")) AddPicked(f, true);
+		if (MenuWidgets::Button("Add whole section")) AddPicked(f, true);
 		ImGui::EndDisabled();
 		Tip("Adds every key of the section that is not in the file yet, with its current value.");
 		ImGui::EndTable();
@@ -644,7 +644,7 @@ namespace {
 					ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.0f);
 					if (nvr) ImGui::TableSetupColumn("Live", ImGuiTableColumnFlags_WidthFixed, liveW);
 					ImGui::TableSetupColumn("##x", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight() + 4.0f);
-					if (nvr) ImGui::TableHeadersRow();
+					if (nvr) MenuWidgets::TableHeadersRow();
 					for (size_t i : idx) {
 						const IniDocument::Item& it = items[i];
 						const bool dup = !seen.insert(lowSec + "\n" + Lower(it.key)).second;
@@ -671,7 +671,7 @@ namespace {
 						}
 						if (nvr) { ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); DrawLiveCell(it); }
 						ImGui::TableNextColumn();
-						if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0))) { doRemove = true; removeSec = it.section; removeKey = it.key; }
+						if (MenuWidgets::Button("x", ImVec2(ImGui::GetFrameHeight(), 0))) { doRemove = true; removeSec = it.section; removeKey = it.key; }
 						Tip("Remove this key from the file.");
 						ImGui::PopID();
 					}
@@ -691,12 +691,12 @@ namespace {
 					ImGui::SameLine();
 					const bool canAdd = gAddKey[0] != 0;
 					ImGui::BeginDisabled(!canAdd);
-					if (ImGui::Button("Add", ImVec2(bw, 0)) || (enter && canAdd)) { f.doc.Set(secName, gAddKey, gAddValue); gAddKey[0] = gAddValue[0] = 0; }
+					if (MenuWidgets::Button("Add", ImVec2(bw, 0)) || (enter && canAdd)) { f.doc.Set(secName, gAddKey, gAddValue); gAddKey[0] = gAddValue[0] = 0; }
 					ImGui::EndDisabled();
 					ImGui::SameLine();
-					if (ImGui::Button("Cancel", ImVec2(bw, 0))) gAddKeyIn.clear();
+					if (MenuWidgets::Button("Cancel", ImVec2(bw, 0))) gAddKeyIn.clear();
 				}
-				else if (ImGui::SmallButton("Add key...")) { gAddKeyIn = lowSec; gAddKey[0] = gAddValue[0] = 0; gAddSectionOpen = false; }
+				else if (MenuWidgets::SmallButton("Add key...")) { gAddKeyIn = lowSec; gAddKey[0] = gAddValue[0] = 0; gAddSectionOpen = false; }
 				ImGui::Spacing();
 			}
 			ImGui::PopID();
@@ -706,12 +706,12 @@ namespace {
 		// Add NVR settings / Add section row
 		ImGui::Separator();
 		if (nvr) {
-			if (ImGui::Button(gPickOpen ? "Close NVR settings" : "Add NVR settings...")) { gPickOpen = !gPickOpen; if (gPickOpen) { BuildPickSections(); gAddSectionOpen = false; } }
+			if (MenuWidgets::Button(gPickOpen ? "Close NVR settings" : "Add NVR settings...")) { gPickOpen = !gPickOpen; if (gPickOpen) { BuildPickSections(); gAddSectionOpen = false; } }
 			Tip("Pick an NVR effect section and add its settings to this preset with their current values.");
 			if (!gAddSectionOpen) ImGui::SameLine();
 		}
 		if (!gAddSectionOpen) {
-			if (ImGui::Button("Add section...")) { gAddSectionOpen = true; gAddKeyIn.clear(); gAddSection[0] = gAddKey[0] = gAddValue[0] = 0; }
+			if (MenuWidgets::Button("Add section...")) { gAddSectionOpen = true; gAddKeyIn.clear(); gAddSection[0] = gAddKey[0] = gAddValue[0] = 0; }
 		}
 		else {
 			const float avail = ImGui::GetContentRegionAvail().x;
@@ -726,10 +726,10 @@ namespace {
 			ImGui::SameLine();
 			const bool canAdd = gAddSection[0] && gAddKey[0];
 			ImGui::BeginDisabled(!canAdd);
-			if (ImGui::Button("Add", ImVec2(bw, 0))) { f.doc.Set(gAddSection, gAddKey, gAddValue); gAddKey[0] = gAddValue[0] = 0; gAddSectionOpen = false; }
+			if (MenuWidgets::Button("Add", ImVec2(bw, 0))) { f.doc.Set(gAddSection, gAddKey, gAddValue); gAddKey[0] = gAddValue[0] = 0; gAddSectionOpen = false; }
 			ImGui::EndDisabled();
 			ImGui::SameLine();
-			if (ImGui::Button("Cancel", ImVec2(bw, 0))) gAddSectionOpen = false;
+			if (MenuWidgets::Button("Cancel", ImVec2(bw, 0))) gAddSectionOpen = false;
 		}
 		if (nvr && gPickOpen) DrawPicker(f);
 		ImGui::EndChild();
@@ -763,7 +763,7 @@ namespace {
 		if (!st.Target.empty()) {
 			const std::string label = "Add to current location (" + st.Target + ")";
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::Button(label.c_str(), ImVec2(-FLT_MIN, 0))) AddToCurrentLocation(cfg, f, gSel.preset);
+			if (MenuWidgets::Button(label.c_str(), ImVec2(-FLT_MIN, 0))) AddToCurrentLocation(cfg, f, gSel.preset);
 			Tip("Adds " + gSel.preset + " to [Overrides] " + st.Target + " in " + fc.IniName + " (then Save that file).");
 		}
 
@@ -785,7 +785,7 @@ namespace {
 
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		ImGui::InputTextWithHint("##usefilter", "Filter by editor ID", gUseFilter, sizeof(gUseFilter));
-		ImGui::Checkbox("Show not installed", &gShowMissing);
+		MenuWidgets::Checkbox("Show not installed", &gShowMissing);
 		ImGui::SameLine();
 		MenuWidgets::MutedF("%zu locations, %zu installed", rows.size(), installed);
 		if (!Data().CanGoTo()) Muted("Go is off: the NVSE console interface is missing.");
@@ -801,7 +801,7 @@ namespace {
 			ImGui::TableSetupColumn("Plugin", ImGuiTableColumnFlags_WidthFixed, 150.0f * s);
 			ImGui::TableSetupColumn("Why", ImGuiTableColumnFlags_WidthFixed, 260.0f * s);
 			ImGui::TableSetupColumn("##go", ImGuiTableColumnFlags_WidthFixed, 56.0f * s);
-			ImGui::TableHeadersRow();
+			MenuWidgets::TableHeadersRow();
 			int n = 0;
 			for (const Row& r : rows) {
 				if (!r.info && !gShowMissing) continue;
@@ -817,7 +817,7 @@ namespace {
 				ImGui::TableNextColumn();
 				const bool canGo = r.info && Data().CanGoTo();
 				ImGui::BeginDisabled(!canGo);
-				if (ImGui::SmallButton("Go")) {
+				if (MenuWidgets::SmallButton("Go")) {
 					if (Data().RequestGoTo(r.id)) Data().CloseMenu();
 				}
 				ImGui::EndDisabled();
@@ -852,12 +852,12 @@ namespace {
 		if (dirty) { ImGui::TextColored(MenuTheme::Warning(), "%s", unsavedText); ImGui::SameLine(); }
 		ImGui::BeginDisabled(!dirty);
 		ImGui::PushStyleColor(ImGuiCol_Button, MenuTheme::AccentDim());
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::Accent());
-		if (ImGui::Button("Save", ImVec2(btnW, 0))) SaveFile(f);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::AccentHover());
+		if (MenuWidgets::Button("Save", ImVec2(btnW, 0))) SaveFile(f);
 		ImGui::PopStyleColor(2);
 		Tip("Write this file, then reload the presets so the change shows in the current location.");
 		ImGui::SameLine();
-		if (ImGui::Button("Revert", ImVec2(btnW, 0))) RevertFile(f);
+		if (MenuWidgets::Button("Revert", ImVec2(btnW, 0))) RevertFile(f);
 		Tip("Throw away unsaved edits to this file.");
 		ImGui::EndDisabled();
 

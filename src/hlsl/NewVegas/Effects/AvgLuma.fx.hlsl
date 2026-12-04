@@ -93,19 +93,35 @@ float4 AvgLuma(VSOUT IN) : COLOR0
 	float2 oldLuma = tex2D(TESR_AvgLumaBuffer, center).rg;
 
 	// samples 100 different locations around the screen to calculate an average
+	// The first-person weapon and hands (closer than viewmodelDepth) are left out: a big dark rifle on screen lowered the
+	// average, so the exposure lifted the whole picture as soon as a weapon was drawn. If nearly everything is the
+	// weapon, all samples count again.
+	static const float viewmodelDepth = 100.0f;
 	float4 color = float4(0, 0, 0, 0);
+	float4 colorAll = float4(0, 0, 0, 0);
 	float total = 0;
+	float totalAll = 0;
 	for (float i = 0.05; i < 1; i+= 0.1){
 		for (float j = 0.05; j < 1; j+= 0.1){
-			color += linearize(tex2D(TESR_RenderedBuffer, float2(i, j)));
-			total++;
+			float2 uv = float2(i, j);
+			float4 c = linearize(tex2Dlod(TESR_RenderedBuffer, float4(uv, 0, 0)));
+			float w = readDepthLod(uv) > viewmodelDepth ? 1.0f : 0.0f;
+			color += c * w;
+			total += w;
+			colorAll += c;
+			totalAll++;
 		}
 	}
 	for (i= 0 ; i < 12; i++){
-		color += linearize(tex2D(TESR_RenderedBuffer, center + taps[i]));
-		total++;
+		float2 uv = center + taps[i];
+		float4 c = linearize(tex2Dlod(TESR_RenderedBuffer, float4(uv, 0, 0)));
+		float w = readDepthLod(uv) > viewmodelDepth ? 1.0f : 0.0f;
+		color += c * w;
+		total += w;
+		colorAll += c;
+		totalAll++;
 	}
-	color /= total;
+	color = total >= 12 ? color / total : colorAll / totalAll;
 	float newLuma = (luma(color) + (7 * oldLuma.r)) / 8; // average over 8 frames
 
 	// gradually change average luma

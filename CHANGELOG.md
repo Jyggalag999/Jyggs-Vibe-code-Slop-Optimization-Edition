@@ -1,8 +1,65 @@
-# Changelog
+<a id="changelog"></a>
+![Changelog](docs/images/headers/changelog-changelog.png)
 
 NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 
-## 3.0 (2026-12-03)
+<a id="31-2026-12-04"></a>
+![3.1 (2026-12-04)](docs/images/headers/changelog-31-2026-12-04.png)
+
+**Benchmarked against 4.4.1 and Boutique.** Across 12 tests a 3.1 development build averaged 61.5 FPS, Boutique 47.2 and 4.4.1 43.0. It ran with the lower-detail shadow preset and extra effects on, so the picture is not the same. The table and its limits are in the readme.
+
+**Western menu.** The settings menu, the Locations window, the main menu load line and the shader compile screen have a new western look: the Rye font, gold-edged buttons, star check marks and themed scroll bars. The five menu colours still recolour all of it. On the Style page, Plain body font swaps body text back to a plain font, Reset to western restores the new colours and Black & blue brings back the old ones. If your settings file holds the old black and blue defaults, you now see western; colours you changed yourself are kept.
+
+**Sandstorm, reworked.** The dust is now drawn at half resolution, with billows stretched and rolling along the wind, shadows inside it and a sun that shrinks to a dim disc. Thin sheets of sand race past you, ribbons snake over flat ground, and the wind comes in gusts. When the weather turns into a sandstorm a wall of dust rolls in from upwind, and it rolls away again when the storm ends. The Sandstorm page is split into wall, inside, sheets and ground settings and has ready dust colours. `StreakStrength` is gone; `SheetStrength` and `RibbonStrength` replace it. The effect is still off by default.
+
+**Sand piles up (new, off by default).** During sandstorms sand collects on the ground and on object tops and coats walls that face the wind. It drifts behind obstacles, takes footprints, thins out over a day of game time and washes away faster in rain. It is drawn by the Snow accumulation effect, which has to be on. Settings are under `[_Shaders.SandAccumulation.Main]`.
+
+**Blood in snow and puddles (new, off by default).** Wounds, deaths and badly hurt actors stain snow cover and rain puddles red. Dry ground keeps the game's own blood.
+
+**Blood on your weapon and hands (new, off by default).** Hits close to you spatter your first-person weapon, gloves and hands; the blood runs, dries, fades and washes off in water. Needs a restart and the PBR shaders. Ported from Vegas Shaders by adeesababa.
+
+**Skin shader, finished (off by default).** `[_Shaders.Skin.Status]` now gives faces and bodies a soft, coloured shadow edge, light coming through ears when you look toward the sun, and real highlights, with the game's FaceGen colours. The earlier skin files were unfinished and have been replaced. `Attenuation` and `SpecularPower` are gone; `Roughness`, `SpecularStrength` and `Translucency` are new. Restart after turning it on.
+
+**Rain wetness on people (new, off by default).** In rain, people and creatures turn glossy and bead with drops, and dry again after it stops or indoors. Clothes and armour need PBR on; faces need the Skin shader. There is no roof check for characters yet, so someone under a porch still gets wet. Settings are under `[_Shaders.ActorWetness.Main]`; restart after turning it on.
+
+**Sunlight through grass (new, off by default).** Grass glows when you look toward the sun and darkens toward its roots. Only the grass pixel shaders are replaced, so LOD Flicker Fix keeps working. Tree leaves are not covered: the game draws them like any other cut-out object. Settings are under `[_Shaders.GrassLighting.Main]`; restart after turning it on.
+
+**A second, higher cloud layer (off by default).** The volumetric clouds can add a thin mid-height layer, as patches or in rows (a mackerel sky). Some cloud looks use it; `MidStrength` under `[_Shaders.VolumetricClouds.Main]` sets it for the rest.
+
+**Mist pockets (new, off by default).** Patchy ground mist gathers in hollows and near water, mostly at dawn and dusk and after rain. It needs the volumetric fog on, and it reaches as far as the shadow system's top-down map (`Distance` under `[_Shaders.ShadowsExteriors.Ortho]`). Settings are the `Mist...` keys under `[_Shaders.VolumetricFog.Main]`.
+
+**A desert haze preset.** `Presets\MojaveHazeAfternoon.ini` gives clear Mojave afternoons a dusty, warm horizon with heat shimmer. It is in the release's `NVGX Optional Presets` folder; copy it into your NVR presets folder to use it. It has not been tuned in game yet.
+
+**Deep snow trails (off by default).** With footprints on, `TrailDepth` under `[_Shaders.SnowAccumulation.Depth]` turns the prints near you into dips with walls, a shaded floor and a rim of pushed-up snow. They fill in while it snows. This is a screen trick: the ground itself does not move, so feet stay on top and a print seen edge-on has no real cut.
+
+**Volumetric clouds: steadier march.** Each cloud pixel now spreads its samples evenly over its own updates, which should reduce layering. New `MarchSpacing` (off by default) under `[_Shaders.VolumetricClouds.Main]` takes finer steps where the ray enters the clouds and longer, smoother ones behind.
+
+**Cloud shafts (new, off by default).** `CloudShafts` under `[_Shaders.VolumetricLight.Main]` lets the volumetric clouds shade the air, far into the sky. `CloudMask` under `[_Shaders.GodRays.Main]` makes god rays come through the gaps in the clouds, and `Dither` there breaks up stripes in the rays.
+
+**Sounds (new, off by default).** Wind loops and gust whooshes in sandstorms and snowstorms, and a crunch under footsteps on snow. All are CC0 recordings, credited in `THIRD-PARTY-NOTICES.txt`.
+
+**Lightning colours.** Strikes can keep the cold white, take the weather's lightning colour, or pick one of four colours per strike.
+
+**Skip redundant shader constants is on by default.** NVGX no longer sends the GPU shader values it already has, with no intended change to the picture. Measured at +3 FPS at the Mojave Outpost, +8 on the Strip and +6 in the Tops (native D3D9). The switch is `SkipRedundantConstants` on the Performance page.
+
+**Documentation.** Every section of the documentation has a header image in the western style.
+
+**User guide.** It now has a section for each new feature and marks the ones that have not been confirmed in game.
+
+**Thanks** to Sneeze for the textures he has provided for NVGX.
+
+**Fixes**
+- The menu's Save no longer writes location preset values into your settings file. A change to a setting a preset controls now goes into that preset's INI (the one active where you made it); with no preset active, and for menu colours, keys and general settings, it goes into your settings file. Not yet confirmed in game.
+- A shadow Quality value NVGX does not know, or Custom with no custom shadow map settings, now falls back to quality 3 and writes a warning to the log. Not yet confirmed in game.
+- Volumetric clouds no longer ship with a forced look, which showed one sky in every weather. Each weather now picks its own.
+- Bloom's AntiFlicker no longer spreads single bright pixels into round discs.
+- Snow footprints no longer show as small blocks.
+- The edge of the snow cover no longer shows steps.
+- Drawing a dark weapon no longer brightens the whole picture: the first-person weapon is left out of auto exposure.
+- Sun shadows are meant to stop snapping when you cross into a new cell or after a hitch, and the sun used for them stays above the horizon while the real sun is up. Not yet confirmed in game.
+
+<a id="30-2026-12-03"></a>
+![3.0 (2026-12-03)](docs/images/headers/changelog-30-2026-12-03.png)
 
 **Picture-in-picture scopes (B42 Optics).** NVGX now draws the scope picture with the scope camera's own view settings. This is meant to remove the black stair-stepped outlines on road cracks in the scope and to match its sky to the main view. By default parallax is off inside the picture, and water there uses the game's own shaders. The new settings are under `[_Main.Main.Scope]`: `Detect`, `OwnCamera`, `Shaders`, `Water` and `Clouds`. Scope camera handling adapted from Vegas Shaders by adeesababa.
 
@@ -46,7 +103,8 @@ NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 - Snow no longer flickers onto lakes and ponds for single frames.
 - Fades with a duration of zero no longer break, and loading an older save mid-fade no longer overshoots.
 
-## 2.1 (2026-11-30)
+<a id="21-2026-11-30"></a>
+![2.1 (2026-11-30)](docs/images/headers/changelog-21-2026-11-30.png)
 
 **Menu**
 - New **see-through edit mode**: press Home while the menu is open and its backgrounds go almost clear, so you see the picture change as you edit. Text and controls stay solid, with a dark shadow so they read over a bright sky. The key is on the Keybinds page, and the opacity (`EditOpacity`, 0.1 by default) is on the Style page.
@@ -60,7 +118,8 @@ NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 **Fixes**
 - PBR mode 2 and material rules: objects no longer blink or swap their metal look when you turn the camera. Objects drawn in one batch used to keep the first object's material values; every object now gets its own.
 
-## 2.0 (2026-11-30)
+<a id="20-2026-11-30"></a>
+![2.0 (2026-11-30)](docs/images/headers/changelog-20-2026-11-30.png)
 
 The first release under version 2.0, and the name changes again: the DLL and the menu now say **Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)**. Measured against the unmodified Boutique fork on the same save and settings, this build averages 27.7 FPS more (+42%), and the Outpost save spot holds 67-68 FPS.
 
@@ -95,7 +154,8 @@ The first release under version 2.0, and the name changes again: the DLL and the
 - The test runner, the `[Bench]` frame logger and the location tests are no longer in the release DLL; they are built only in the developer configuration.
 - Locations settings are written without a full settings rebuild.
 
-## v1.2 (2026-11-23)
+<a id="v12-2026-11-23"></a>
+![v1.2 (2026-11-23)](docs/images/headers/changelog-v12-2026-11-23.png)
 
 New name: **NVR Unofficial Jyggs Vibecoded Slop** (it used to be "Jyggs Vibe-code Slop (Optimization Edition)").
 
@@ -116,7 +176,8 @@ New name: **NVR Unofficial Jyggs Vibecoded Slop** (it used to be "Jyggs Vibe-cod
 - New **Keybinds** page: rebind every hotkey (menu, Locations, save, occlusion toggle and compare, screenshot, shader trace, fly camera) by pressing the new key, with Clear and Reset, and a warning when two bindings use the same key.
 - Preview program for the menu layout (`tools/MenuPreview`, developers only).
 
-## v1.1 (2026-11-23)
+<a id="v11-2026-11-23"></a>
+![v1.1 (2026-11-23)](docs/images/headers/changelog-v11-2026-11-23.png)
 
 Fixes for people whose game wouldn't reach the main menu.
 - A popup tells you what is missing when only part of the zip was installed (the DLL without its defaults file or shaders), instead of a black screen and a crash.
@@ -125,6 +186,7 @@ Fixes for people whose game wouldn't reach the main menu.
 - The GPU profiler and cell-change timing logs are off by default.
 - DXVK `dxvk.conf` makes the launcher report the same AMD GPU as the game.
 
-## v1.0 (2026-11-23)
+<a id="v10-2026-11-23"></a>
+![v1.0 (2026-11-23)](docs/images/headers/changelog-v10-2026-11-23.png)
 
 First release, everything in one zip. Official NVR with the Boutique optimizations (no full-frame copies between effects, smaller AO and god-ray buffers, merged lamp shadows, culled shadow cube maps, a lighter depth buffer), a Performance preset (on by default, trims sun and lamp shadows for about 2 ms per frame), the built-in Locations feature (Cartographer inside the DLL, applied during the loading screen), batched script settings, and an optional DXVK 3.1.1 package.

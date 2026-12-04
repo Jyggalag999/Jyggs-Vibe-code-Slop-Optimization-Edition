@@ -1,7 +1,6 @@
 #include "MenuBackend.h"
 #include "MenuInput.h"
 #include "MenuTheme.h"
-#include "Fonts.h"
 #include <vector>
 #include <algorithm>
 #include "../../../lib/imgui/imgui.h"
@@ -19,8 +18,7 @@ namespace {
 	bool		gFailed = false;
 	bool		gStyleDirty = true;
 	float		gScale = 0.0f;
-	ImFont*		gRegular = nullptr;
-	ImFont*		gSemiBold = nullptr;
+	bool		gFontsBuilt = false;
 
 	// NiDX9Renderer reset notification: bBeforeReset = true right before the D3D device is reset, false right after.
 	bool __cdecl OnDeviceReset(bool abBeforeReset, void*) {
@@ -40,20 +38,15 @@ namespace {
 	}
 
 	void BuildFonts(float scale) {
-		ImGuiIO& io = ImGui::GetIO();
-		const float size = floorf(BaseFontSize * scale + 0.5f);
-
 		ImGui_ImplDX9_InvalidateDeviceObjects(); // drops the font texture; the backend rebuilds it on the next frame
-		io.Fonts->Clear();
-		gRegular = io.Fonts->AddFontFromMemoryCompressedTTF(InterRegular_compressed_data, InterRegular_compressed_size, size);
-		gSemiBold = io.Fonts->AddFontFromMemoryCompressedTTF(InterSemiBold_compressed_data, InterSemiBold_compressed_size, size);
-		io.FontDefault = gRegular;
+		MenuTheme::LoadFonts(floorf(BaseFontSize * scale + 0.5f));
+		gFontsBuilt = true;
 	}
 }
 
 bool MenuBackend::IsInitialised() { return gInitialised; }
-ImFont* MenuBackend::FontRegular() { return gRegular; }
-ImFont* MenuBackend::FontSemiBold() { return gSemiBold; }
+ImFont* MenuBackend::FontRegular() { return MenuTheme::BodyFont(); }
+ImFont* MenuBackend::FontSemiBold() { return MenuTheme::HeadingFont(); }
 float MenuBackend::Scale() { return gScale; }
 void MenuBackend::RequestStyleRefresh() { gStyleDirty = true; }
 
@@ -160,7 +153,7 @@ bool MenuBackend::BeginFrame(bool menuOpen) {
 
 	const float scale = ScreenScale();
 	if (gStyleDirty || scale != gScale) {
-		if (scale != gScale || !gRegular) BuildFonts(scale);
+		if (scale != gScale || !gFontsBuilt) BuildFonts(scale);
 		gScale = scale;
 		const auto& m = TheSettingManager->SettingsMain.Menu;
 		MenuTheme::Colors colors;
@@ -177,6 +170,7 @@ bool MenuBackend::BeginFrame(bool menuOpen) {
 	ImGuiIO& io = ImGui::GetIO();
 	io.MouseDrawCursor = false; // drawn in EndFrame instead, bigger, in the accent color
 	gMenuOpen = menuOpen;
+	MenuTheme::SetPlainFont(TheSettingManager->SettingsMain.Menu.PlainFont);
 
 	ImGui_ImplDX9_NewFrame();
 	ImGui_ImplWin32_NewFrame();
@@ -189,6 +183,7 @@ void MenuBackend::EndFrame() {
 	if (gMenuOpen && ImGui::GetMouseCursor() != ImGuiMouseCursor_None)
 		ImGui::RenderMouseCursor(ImGui::GetIO().MousePos, CursorScale * gScale, ImGui::GetMouseCursor(),
 			MenuTheme::CursorFill(TheSettingManager->SettingsMain.Menu.CursorMatchesAccent, TheSettingManager->SettingsMain.Menu.CursorColor), IM_COL32(0, 0, 0, 255), IM_COL32(0, 0, 0, 96));
+	MenuTheme::DecorateScrollbars();
 	ImGui::EndFrame();
 	ImGui::Render();
 	if (gSeeThrough && gMenuOpen) AddTextShadow(ImGui::GetDrawData(), (std::max)(1.0f, gScale * 1.25f));

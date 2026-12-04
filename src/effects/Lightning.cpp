@@ -108,6 +108,18 @@ void LightningEffect::UpdateSettings() {
 	Settings.HaloPx = std::clamp(TheSettingManager->GetSettingF(main, "HaloPx"), 4.0f, 200.0f);
 	Settings.Thickness = std::clamp(TheSettingManager->GetSettingF(main, "Thickness"), 0.25f, 2.0f);
 	Settings.HaloGain = std::clamp(TheSettingManager->GetSettingF(main, "HaloGain"), 0.0f, 100.0f);
+	{
+		const char* colour = "Shaders.Lightning.Colour";
+		Settings.ColourMode = std::clamp(TheSettingManager->GetSettingI(colour, "Mode"), 0, 2);
+		Settings.Variation = std::clamp(TheSettingManager->GetSettingF(colour, "Variation"), 0.0f, 1.0f);
+		Settings.CoreTint = std::clamp(TheSettingManager->GetSettingF(colour, "CoreTint"), 0.0f, 1.0f);
+		for (int i = 0; i < 4; i++) {
+			const std::string slot = "Colour" + std::to_string(i + 1), weight = "Weight" + std::to_string(i + 1);
+			const char* channel = "RGB";
+			for (int c = 0; c < 3; c++) (&Settings.Palette[i].x)[c] = std::clamp(TheSettingManager->GetSettingF(colour, (slot + channel[c]).c_str()), 0.0f, 255.0f);
+			Settings.PaletteWeight[i] = std::clamp(TheSettingManager->GetSettingF(colour, weight.c_str()), 0.0f, 100.0f);
+		}
+	}
 	auto text = [&](const char* key, std::string& out, const char* fallback) {
 		char buffer[128] = {};
 		TheSettingManager->GetSettingS(main, key, buffer);
@@ -396,6 +408,7 @@ void LightningEffect::RegisterConstants() {
 // 0 none, 1 rare and far, 2 normal, 3 heavy. A cloud look's Storminess key wins; with no key rain gives 2, snow 1. A weather with its
 // own lightning data counts as at least 2.
 int LightningEffect::Storminess() {
+	dryStorm = false;
 	if (Settings.StormOverride >= 0) return Settings.StormOverride;
 	Sky* sky = Tes ? Tes->sky : nullptr;
 	if (!sky || !TheShaderManager->GameState.isExterior) return 0;
@@ -405,6 +418,11 @@ int LightningEffect::Storminess() {
 	if (s < 0) s = TheShaderManager->GameState.isRainy ? 2 : (TheShaderManager->GameState.isSnow ? 1 : 0);
 	TESWeather* weather = sky->firstWeather;
 	if (weather && weather->lightningFrequency > 0 && weather->lightningFrequency < 255) s = (std::max)(s, 2);	// 255 = no lightning
+	SandstormEffect* sand = TheShaderManager->Effects.Sandstorm;
+	if (sand && sand->Enabled && sand->Intensity > 0.5f && sand->Settings.DryLightning > (std::max)(s, 0)) {
+		s = sand->Settings.DryLightning;
+		dryStorm = true;
+	}
 	return std::clamp(s, 0, 3);
 }
 
@@ -477,7 +495,7 @@ bool LightningEffect::PickStrikePoint(const Kind& kind, std::mt19937& rng, D3DXV
 	auto U = [&]() { return (rng() & 0xFFFFFF) / 16777216.0f; };
 	const D3DXVECTOR4 cam = TheRenderManager->CameraPosition;
 	VolumetricCloudsEffect* clouds = TheShaderManager->Effects.VolumetricClouds;
-	const bool useCover = (forcedDistanceM <= 0.0f || Settings.InCloud) && clouds && clouds->Enabled;
+	const bool useCover = (forcedDistanceM <= 0.0f ? !dryStorm : Settings.InCloud) && clouds && clouds->Enabled;
 	float fx = TheRenderManager->CameraForward.x, fy = TheRenderManager->CameraForward.y;
 	const float flen = sqrtf(fx * fx + fy * fy);
 	const float forwardAz = flen > 1e-3f ? atan2f(fy, fx) : 0.0f;
@@ -544,6 +562,7 @@ void LightningEffect::StartStrike(const Kind* kind, float forcedDistanceM, unsig
 		const float peak = (std::max)(base.x, (std::max)(base.y, base.z));
 		s.colour = base / peak;
 	}
+	if (Settings.ColourMode != 0) ApplyColourMode(s, seed);
 	s.brightness = kind->brightness * (0.85f + 0.3f * U());
 	s.leader = (std::max)(0.012f, kind->leaderMs / 1000.0f * (0.8f + 0.4f * U()));
 	s.decay = (std::max)(0.01f, kind->strokeMs / 1000.0f);
@@ -577,6 +596,43 @@ void LightningEffect::StartStrike(const Kind* kind, float forcedDistanceM, unsig
 		s.photo >= 0 ? (std::string("photo bolt ") + std::to_string(s.photo + 1)).c_str() : "generated bolt", seed, (s.top.z - s.ground.z) / kUnitsPerMetre);
 	counter++;
 	QueueThunder(strike);
+}
+
+// Colour modes 1 (the weather's lightning colour) and 2 (the palette, one slot per strike by weight): no blue-white clamp. Its own random
+// numbers, so the bolt's shape for a seed is the same in every mode. A mode with nothing to pick from keeps the stock colour.
+void LightningEffect::ApplyColourMode(StrikeData& s, unsigned seed) {
+	std::mt19937 rng(seed ^ 0x9E3779B9u);
+	auto U = [&]() { return (rng() & 0xFFFFFF) / 16777216.0f; };
+	D3DXVECTOR3 base;
+	float shift[3] = {};
+	int slot = -1;
+	if (Settings.ColourMode == 1) {
+		Sky* sky = Tes ? Tes->sky : nullptr;
+		TESWeather* weather = sky ? sky->firstWeather : nullptr;
+		if (!weather || weather->lightningColor == 0) return;
+		const DWORD c = weather->lightningColor;		// 0x00BBGGRR
+		base = D3DXVECTOR3((float)(c & 0xFF) / 255.0f, (float)((c >> 8) & 0xFF) / 255.0f, (float)((c >> 16) & 0xFF) / 255.0f);
+		for (int i = 0; i < 3; i++) shift[i] = (U() - 0.5f) * 2.0f * s.kind->tint[i];
+	}
+	else {
+		float total = 0.0f;
+		for (float w : Settings.PaletteWeight) total += w;
+		if (total <= 0.0f) return;
+		float roll = U() * total;
+		for (int i = 0; i < 4; i++) {
+			if (Settings.PaletteWeight[i] <= 0.0f) continue;
+			slot = i;
+			roll -= Settings.PaletteWeight[i];
+			if (roll < 0.0f) break;
+		}
+		base = Settings.Palette[slot] / 255.0f;
+		for (int i = 0; i < 3; i++) shift[i] = (U() - 0.5f) * 0.7f * Settings.Variation;
+	}
+	// the picked colour is what the screen shows (sRGB); the light is added in linear
+	for (int i = 0; i < 3; i++) (&base.x)[i] = powf(Clamp01((&base.x)[i] + shift[i]), 2.2f);
+	const float peak = (std::max)(base.x, (std::max)(base.y, base.z));
+	s.colour = peak > 0.001f ? base / peak : D3DXVECTOR3(1, 1, 1);
+	Logger::Log("Lightning: colour mode %d, slot %d: %.2f %.2f %.2f (linear)", Settings.ColourMode, slot + 1, s.colour.x, s.colour.y, s.colour.z);
 }
 
 void LightningEffect::Strike(const std::string& kind, float distanceMetres) {
@@ -973,7 +1029,7 @@ void LightningEffect::UpdateConstants() {
 			D3DXVECTOR3 d = strike.centre - D3DXVECTOR3(cam.x, cam.y, cam.z);
 			if (D3DXVec3LengthSq(&d) > 1.0f) { D3DXVec3Normalize(&d, &d); Constants.Sky.x = d.x; Constants.Sky.y = d.y; Constants.Sky.z = d.z; }
 		}
-		Constants.Light = D3DXVECTOR4(k.lightRadiusM * kUnitsPerMetre, strike.channelLength, Settings.Thickness, 1.0f);
+		Constants.Light = D3DXVECTOR4(k.lightRadiusM * kUnitsPerMetre, strike.channelLength, Settings.Thickness, Settings.ColourMode != 0 ? Settings.CoreTint : 0.0f);
 		for (int i = 0; i < 17; i++) Constants.Points[i] = D3DXVECTOR4(0, 0, 0, 0);
 		for (size_t i = 0; i < strike.lightPts.size() && i < 16; i++) {
 			const D3DXVECTOR3 p = strike.lightPts[i] - D3DXVECTOR3(cam.x, cam.y, cam.z);

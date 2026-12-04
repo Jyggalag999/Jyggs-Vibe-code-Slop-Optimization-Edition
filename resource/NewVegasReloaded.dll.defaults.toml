@@ -74,7 +74,7 @@ CubeMapFaceCulling = true   # Same picture: when drawing a lamp's shadow map, ob
 SkipUnusedCubeMap = true    # Same picture: the 12th lamp's shadow map is never used by the shaders, so it is not drawn.
 CubeMapCameraCulling = true # Same picture: a side of a lamp's shadow map that no pixel on screen can read this frame (it faces away from the view) is not drawn.
 StaggeredSunShadows = false # CHANGES THE PICTURE (default off, live). Middle sun-shadow cascade redrawn 1 frame in 4, far cascade 1 in 8 (needs MSAA shadow atlas; LOD cascade unchanged). Distant shadows can lag or pop, moving characters in the middle cascade can flicker.
-SkipRedundantConstants = false # Same picture (default off, live). Shader-constant uploads that set exactly what the graphics device already holds are skipped (the game sends many repeats). Saves CPU in busy interiors, nothing where the GPU is the limit. A CONSTANT FILTER line in the log (with the profiler on) shows how many were skipped. Turn off if anything ever renders wrong.
+SkipRedundantConstants = true # Same picture (default on, live). Shader-constant uploads that set exactly what the graphics device already holds are skipped (the game sends many repeats). Saves CPU in busy interiors, nothing where the GPU is the limit. A CONSTANT FILTER line in the log (with the profiler on) shows how many were skipped. Turn off if anything ever renders wrong.
 PartialShadowAtlasUpdate = true # Same picture: on frames where the far (LOD) sun shadow cascade is not redrawn (LimitFrequency), only the other three cascades are resolved and blurred; the LOD one already holds its blurred result from the last update.
 BatchScriptSettings = true  # Same picture: scripts that set many NVR values on a cell change (Cartographer.esp) cost one settings rebuild per frame instead of one per value. false = the original behavior (rebuild on every call).
 SharedShadowWalk = true     # Same picture: the sun shadow cascades share one pass over the cells' objects (their scene-graph nodes and form checks) instead of each redoing it. false = the original path.
@@ -177,13 +177,15 @@ KeySeeThrough = 199         # Keycode that switches see-through edit mode while 
 KeyLocations = 211          # Keycode for the hotkey that opens and closes the Locations window (preset manager, teleport). Default 211 = Delete.
 
 [_Main.Menu.Style]
-AccentColor = '40,140,255'        # Accent color of the menu: checkmarks, sliders, selection, highlights (red,green,blue 0-255).
-BackgroundColor = '8,9,12'        # Menu window background.
-PanelColor = '14,17,24'           # Panels (sidebar, content, popups).
-FrameColor = '22,28,40'           # Input fields, buttons and table rows (hover and pressed shades are derived).
-TextColor = '226,232,242'         # Text.
+AccentColor = '240,188,100'       # Accent color of the menu: checkmarks, sliders, selection, highlights (red,green,blue 0-255).
+BackgroundColor = '28,14,8'       # Menu window background.
+PanelColor = '45,24,14'           # Panels (sidebar, content, popups).
+FrameColor = '74,43,22'           # Input fields and table rows. Buttons, edges and hover shades are derived from it and the accent.
+TextColor = '255,244,214'         # Text.
 CursorColor = '255,255,255'       # Mouse cursor color, used when CursorMatchesAccent is off.
 CursorMatchesAccent = true        # Draw the mouse cursor in the accent color.
+PlainFont = false                 # Body text in a plain font instead of the western Rye font. Titles, buttons and tabs stay in Rye.
+Palette = 2                       # Written by the Style page so that chosen colors are kept. Without it, the old black and blue defaults show as western.
 EditOpacity = 0.1                 # [0.0-1.0] Opacity of the menu's window and panel backgrounds in see-through edit mode (KeySeeThrough). Text gets a dark shadow so it stays readable.
 
 [_Main.SleepingMode.Main]
@@ -203,6 +205,16 @@ CoeffSunR = 1.0                      # Not used by NVGX (Oblivion Reloaded lefto
 
 [_Main.WeatherMode.Main]
 Enabled = false                      # Legacy weather editing: applies the per-weather sections of the toml to the game's weathers. Off unless you know you need it.
+
+[_Shaders.ActorWetness.Main]
+Amount = 1.0                         # [0-1] How strong the wet look gets on people and creatures.
+Darkening = 0.0                      # [0-2] Darkens wet clothes and skin, as a share of WetWorld's WetDarkening. 0 because the WetWorld effect already darkens characters seen in third person; raise it if yours stay light (or WetWorld is off).
+DropletSize = 0.02                   # [0.002-0.2] Size of a drop cell, in texture units: smaller = more, finer drops.
+Droplets = true                      # Beads of water on wet clothes and skin.
+DryTime = 120.0                      # [1-3600] Seconds to dry after the rain, or after going indoors.
+
+[_Shaders.ActorWetness.Status]
+Enabled = false                      # People and creatures get glossy and beaded in rain and dry afterwards. Needs PBR for clothes and the Skin shader for faces. Restart to apply (the shaders are compiled with it).
 
 [_Shaders.AmbientOcclusion.Exteriors]
 AngleBias = 1.6                         # Value to increase the contribution of closer samples for more detail in creases.
@@ -230,7 +242,7 @@ StrengthMultiplier = 1.0                # Global AO strength/darkness multiplier
 Enabled = true                          # Shadows based on object proximity/creases for more realistic light contribution.
 
 [_Shaders.Blood.Status]
-Enabled = false                         # Not currently used
+Enabled = false                         # Switch for Oblivion's blood shader; it changes nothing in New Vegas.
 
 [_Shaders.BloodLens.Main]
 Chance = 10.0                        # [0-100] Percent chance that a hit on the player splashes blood on the screen.
@@ -421,7 +433,15 @@ MinDistance = 0                      # Distance where grass starts to fade out, 
 MaxDistance = 0                      # Distance where grass ends, in game units. 0: the game's own value.
 
 [_Shaders.Grass.Status]
-Enabled = false                       # Not currently used. Replaces grass shaders and game options.  
+Enabled = false                       # Applies the Grass settings: density, fade distances and wind.
+
+[_Shaders.GrassLighting.Main]
+CanopyOcclusion = 0.3                # [0-1] Darkens grass toward its roots.
+Translucency = 1.0                   # [0-2] How much sunlight glows through grass when you look toward the sun (0 none).
+TransmissionBalance = 0.5            # [0-1] Share of the light that goes through the blade instead of reflecting off it.
+
+[_Shaders.GrassLighting.Status]
+Enabled = false                      # Sunlight shows through grass. Replaces the grass pixel shaders only. Restart to apply.
 
 [_Shaders.AmbientLight.Main]
 Radius = 250.0                      # How far the occlusion reaches, in world units.
@@ -450,6 +470,8 @@ Temporal = 0.9                       # [0-0.95] How much of last frame's light e
 BlurRadius = 4.0                     # [0-8] How wide the edge-aware smoothing is, in half-resolution pixels each way.
 Anisotropy = 0.5                     # [0-0.9] By day: forward scattering: higher concentrates the light around the sun.
 RainStrength = 0.5                   # [0-1] Share of the strength in rain.
+CloudShafts = 0.0                      # [0-2] Shafts and shaded air from the volumetric clouds' shadows, far into the sky. 0 = off. Needs the volumetric clouds with their Shadows above 0.
+CloudShaftRange = 8000.0               # [1000-15000] How far (metres) the cloud shafts are worked out.
 
 [_Shaders.VolumetricLight.Night]
 Strength = 0.09                      # [0-3] By moonlight: how much light the lit air adds.
@@ -485,18 +507,58 @@ MipBias = -0.5                         # [-1.5-0.0] Texture mip bias while the j
 [_Shaders.TAA.Status]
 Enabled = false                        # Temporal anti-aliasing (native D3D9 path; no FSR, DLSS or upscaling): blends each frame with the last, reprojected for camera motion, with sub-pixel jitter. Dithered shapes (terrain blending, LOD fades) are smoothed by it.
 
+[_Shaders.HandBlood.Main]
+PerHit = 0.35                        # [0-1] Blood added to your weapon, gloves and hands by each hit on someone close to you (more the closer). Ported from Vegas Shaders.
+Reach = 220.0                        # [10-1000] Game units from the camera to the middle of the body: hits this close count (point blank, melee).
+DryTime = 90.0                       # [1-3600] Seconds until the blood has dried dark and matte.
+FadeTime = 600.0                     # [0-36000] Seconds it takes to wear off (most of it in about twice this). 0: it stays. Water washes it off.
+CellSize = 1.5                       # [0.2-20] Size of the spatter's droplets in game units (bigger = coarser spatter).
+ColorR = 0.11                        # [0-1] Blood colour on the weapon (texture colour), red.
+ColorG = 0.012                       # [0-1] Blood colour, green.
+ColorB = 0.012                       # [0-1] Blood colour, blue.
+Brightness = 1.0                     # [0.05-2] Scales the blood colour (below 1 darker: thick blood on the gun).
+Run = 1.0                            # [0-2] How far drops run down after a hit (0: they stay round). Upright surfaces run most.
+RunTime = 4.0                        # [0.1-60] Seconds the drops take to run (most of the way in about twice this).
+DebugView = 0                        # [0-1] 1: always fully bloodied, to see it without a fight.
+
+[_Shaders.HandBlood.Status]
+Enabled = false                      # Blood on your first-person weapon, gloves and hands after hits close by; it runs, dries, fades and washes off in water. Restart to apply (compiled into the object shaders). Needs PBR shaders on.
+
+[_Shaders.BloodStains.Main]
+Strength = 1.0                       # [0-2] How strongly blood shows on snow and in puddles. 0 hides it.
+LifetimeHours = 12.0                 # [0.1-240] Game hours until a stain has faded away.
+RainWash = 4.0                       # [1-50] Rain washes stains away this many times faster.
+SnowBury = 2.0                       # [0-48] Game hours of snowfall that bury a stain. 0: snow does not bury it.
+Drips = 1                            # [0-1] Badly hurt people and creatures (under 30 % health) leave drops as they walk.
+DeathPool = 1                        # [0-1] A pool spreads under a body.
+ColorR = 0.42                        # [0-1] Colour of fresh blood (red).
+ColorG = 0.015                       # [0-1] Colour of fresh blood (green).
+ColorB = 0.01                        # [0-1] Colour of fresh blood (blue).
+ForceSplat = 0                       # [0-1] Testing: 1 puts a pool, splats and a drip trail a few steps ahead of you, then goes back to 0.
+
+[_Shaders.BloodStains.Status]
+Enabled = false                      # Blood in the snow and in puddles: wounds and deaths stain snow cover and rain puddles red. Dry ground keeps the game's own blood. Needs Snow accumulation or WetWorld to show.
+
 [_Shaders.Sandstorm.Main]
 Keyword = "sandstorm,duststorm"      # A weather whose editor ID holds one of these words (separated by commas), in any case (vanilla HVDustStorm holds "duststorm"), counts as a sandstorm.
-Visibility = 2200.0                  # [200-30000] How far one sees through the full storm, in game units (a cell is 4096).
+Visibility = 900.0                   # [200-30000] How far one sees through the full storm, in game units (a cell is 4096).
 HeightFalloff = 2500.0               # [200-50000] The dust thins with height above the camera over about this many units.
 Billowing = 0.7                      # [0-1] How much the dust gathers into rolling clouds: 0 an even haze, 1 thick clouds with clearer gaps.
 NoiseScale = 900.0                   # [100-10000] Size of the dust clouds, in game units.
 WindSpeed = 2000.0                   # [0-5000] The dust's speed at the weather's full wind, in units per second.
 MinWindSpeed = 700.0                 # [0-5000] The dust's speed when the weather has no wind.
-StreakStrength = 1.0                 # [0-4] Thin streaks of sand blown past the camera. 0 off.
+SheetStrength = 1.0                  # [0-4] Wind sheets: thin sheets of sand racing past in layers, drawn out along the wind. They show which way it blows. 0 off.
+SheetScale = 700.0                   # [100-4000] How wide the wind sheets are across the wind, in game units. They are eight times as long.
+Stretch = 3.0                        # [1-8] How far the dust clouds are drawn out along the wind. 1: round clouds with no sense of direction.
+Churn = 0.6                          # [0-2] How much the clouds roll and well upward as they travel. 0: they only slide past.
+RibbonStrength = 1.0                 # [0-4] Thin ribbons of sand snaking over flat ground along the wind. 0 off.
+LowColorR = 0.6                      # [0-1] The dust colour low down (red): browner than the air above. Also in the front's wall near its foot.
+LowColorG = 0.32                     # [0-1] The dust colour low down (green).
+LowColorB = 0.16                     # [0-1] The dust colour low down (blue).
+WallDensity = 1.0                    # [0.1-4] How solid the wall of the storm front is.
 DustColorR = 0.86                    # [0-1] The dust's colour (red), lit by the weather's fog colour, its ambient light and the sun.
-DustColorG = 0.68                    # [0-1] The dust's colour (green).
-DustColorB = 0.48                    # [0-1] The dust's colour (blue).
+DustColorG = 0.6                     # [0-1] The dust's colour (green).
+DustColorB = 0.36                    # [0-1] The dust's colour (blue).
 SunScattering = 1.5                  # [0-10] How much brighter the dust glows looking toward the sun.
 Brightness = 1.0                     # [0-10] Overall light on the dust.
 FadeSpeed = 0.25                     # [0.01-10] How fast the storm builds and settles, as a share per second.
@@ -507,11 +569,49 @@ ForceStorm = 0                       # [0-1] Debugging: 1 shows the full storm o
 Steps = 12                           # [4-12] How many steps the dust is marched in near you (the main cost). Fewer is faster and grainier.
 Octaves = 3                          # [1-3] Detail layers in the dust clouds. Fewer is faster and smoother.
 SoftEdges = 1                        # [0-1] 1 blends the dust at the edges of hair, foliage and fences over a few pixels (9 depth reads per pixel).
-FineShelter = 1                      # [0-1] 1 tests 8 points upwind for each sand streak (walls and rocks stop them); 0 tests 4.
+FineShelter = 1                      # [0-1] 1 tests 8 points upwind for the near wind sheets and ribbons (walls and rocks stop them); 0 tests 4.
 FixedTime = -1.0                     # [-1-3600] Testing: 0 or more holds the dust still at that many seconds of its clock; -1 lets it blow.
+HalfRes = 1                          # [0-1] 1 draws the dust at half resolution with layers, shadows in the dust and a dimmed sun, for less than half the GPU time (needs Textures\Effects\SandNoise3D.dds; without it the old pass runs). 0 is the single full resolution pass.
+HalfResSteps = 20                    # [8-24] HalfRes: how many steps the dust is marched in (the main cost). Fewer is faster and grainier. Steps, Octaves and SoftEdges only apply with HalfRes 0.
+Temporal = 0.9                       # [0-0.95] HalfRes: how much of the earlier frames each frame keeps. Higher is smoother but can trail behind fast movement, 0 off.
+ShadowColorR = 0.42                  # [0-1] HalfRes: the dust's colour where it is in its own shadow (red). DustColor is the lit side.
+ShadowColorG = 0.24                  # [0-1] HalfRes: the dust's colour in its own shadow (green).
+ShadowColorB = 0.13                  # [0-1] HalfRes: the dust's colour in its own shadow (blue).
+SunDim = 0.85                        # [0-1] HalfRes: how much the dust dims and reddens the sunlight inside it, and shrinks the sun to a small dim disc. 0 off.
+GroundSand = 0.0                     # [0-4] HalfRes: optional thin haze of sand running just above flat ground. 0 off (default): it can draw a faint outline around a hollow seen from above.
+UpperHaze = 1.0                      # [0-4] HalfRes: the thin, even haze high above the dust clouds. 0 off.
+GustStrength = 0.5                   # [0-1] Gusts: the wind comes in swells that thicken and speed up the dust and strengthen the wind sheets and ribbons. 0 off, a steady wind.
+GustPeriod = 7.0                     # [2-60] About how many seconds pass from one gust to the next.
+Front = 1                            # 1: when the weather turns into a sandstorm, a tall wall of dust rolls in from upwind and over you; when it turns back, the wall rolls away downwind.
+FrontDistance = 80000.0              # [12000-420000] How far upwind the wall first shows, in game units (a cell is 4096).
+FrontHeight = 20000.0                # [2000-100000] About how tall the wall of the storm front is, in game units.
+ForceFront = 0.0                     # [-600-600] Testing: sends one storm front that takes this many seconds to arrive (a negative number: leaves over that many seconds), then goes back to 0.
+DryLightning = 0                     # [0-3] Lightning during sandstorms, which also lights the dust from inside: 0 none, 1 rare, 2 normal, 3 heavy. Needs Lightning switched on.
+LampBeams = 0.0                      # [0-4] A brighter halo around lamps and fires seen through the dust. 0 off.
+Debug = 0                            # [0-4] Testing, development builds only: HalfRes shows 1 how much shows through the dust, 2 the see-through weight, 3 the near dust, 4 the ground sand. 0 off.
 
 [_Shaders.Sandstorm.Status]
 Enabled = false                      # Sandstorm: while the weather is a sandstorm (its editor ID holds Keyword), wind-driven dust fills the air. Needs exterior sun shadows for the shelter test.
+
+[_Shaders.SandAccumulation.Main]
+Enabled = false                      # Sand piles up in sandstorms: on the ground, on object tops and on walls facing the wind. Drawn by the Snow accumulation effect, which must be on; footprints and drifts also need its Depth.
+Increase = 0.5                       # [0.01-240] Game hours of full sandstorm until the sand cover is complete.
+Decrease = 24.0                      # [0.01-2400] Game hours after the storm until the sand is gone. Sand does not melt, it only thins out.
+RainWash = 4.0                       # [0-100] Rain removes the sand this many times faster. 0: rain keeps it.
+ColorFromDust = 1                    # [0-1] 1: the sand takes the Sandstorm page's DustColor, a little browner. 0: ColorR/G/B below.
+ColorR = 0.72                        # [0-1] The sand's colour (red) when ColorFromDust is 0.
+ColorG = 0.55                        # [0-1] The sand's colour (green) when ColorFromDust is 0.
+ColorB = 0.36                        # [0-1] The sand's colour (blue) when ColorFromDust is 0.
+Darken = 0.2                         # [0-1] Makes the sand darker than its colour.
+Drift = 0.8                          # [0-2] How much sand gathers behind walls and rocks and heaps at the foot of walls facing the wind. Needs Snow depth.
+Walls = 1.0                          # [0-2] The coat of sand on walls and rocks facing the wind. 0 off.
+WallHeight = 120.0                   # [10-1000] How far up from the ground the wall coat reaches, in game units.
+WallLee = 0.0                        # [0-1] Share of that coat on walls facing away from the wind.
+WallNoise = 1.0                      # [0-2] How patchy and streaked the wall coat is. 0 even.
+ObjectSand = 0.5                     # [0-1] Thin sand on tops of cars, rocks and other objects under open sky. 0 off.
+Textures = 1                         # [0-1] 1: grainy rippled sand textures (Textures\Effects\SandGround). 0 or missing files: plain colour.
+Footprints = 1                       # [0-1] The player and nearby actors leave prints in the sand. Needs Snow depth.
+ForceAmount = -1.0                   # [-1-1] Testing: 0 to 1 holds that much sand cover in any weather (drifts need real build-up). -1 follows the weather.
 
 [_Shaders.Lightning.Main]
 Quality = 1                          # [0-1] Detail of the bolt and its light. 0: fewer segments and branches, 8 light points. 1: full (more branches, 16 light points).
@@ -537,11 +637,34 @@ ForceStorm = 0.0                    # [0-600] Testing: seconds between strikes s
 StormLook = "overcast_low"          # Testing: the cloud look ForceStorm shows.
 StormKind = "random"                # Testing: the kind ForceStorm strikes (a kind name or "random").
 
+[_Shaders.Lightning.Colour]
+Mode = 0                             # [0-2] Colour of the strikes. 0: cold blue-white. 1: the weather's own lightning colour. 2: one of the four colours below, picked per strike by weight.
+Variation = 0.15                     # [0-1] Mode 2: how much each strike's colour is shifted at random around the picked colour.
+CoreTint = 0.0                       # [0-1] Modes 1 and 2: how far the bolt's near white core takes the strike's colour. 0 keeps it white.
+Weight1 = 3.0                        # [0-10] Chance weight of colour 1 in mode 2. 0 leaves it out.
+Weight2 = 2.0                        # [0-10] Chance weight of colour 2 in mode 2. 0 leaves it out.
+Weight3 = 1.0                        # [0-10] Chance weight of colour 3 in mode 2. 0 leaves it out.
+Weight4 = 1.0                        # [0-10] Chance weight of colour 4 in mode 2. 0 leaves it out.
+Colour1R = 225.0                     # [0-255] Colour 1, red.
+Colour1G = 232.0                     # [0-255] Colour 1, green.
+Colour1B = 255.0                     # [0-255] Colour 1, blue.
+Colour2R = 170.0                     # [0-255] Colour 2, red.
+Colour2G = 195.0                     # [0-255] Colour 2, green.
+Colour2B = 255.0                     # [0-255] Colour 2, blue.
+Colour3R = 255.0                     # [0-255] Colour 3, red.
+Colour3G = 255.0                     # [0-255] Colour 3, green.
+Colour3B = 255.0                     # [0-255] Colour 3, blue.
+Colour4R = 140.0                     # [0-255] Colour 4, red.
+Colour4G = 170.0                     # [0-255] Colour 4, green.
+Colour4B = 255.0                     # [0-255] Colour 4, blue.
+
 [_Shaders.Lightning.Status]
 Enabled = false                      # Lightning: our own strikes (ten kinds of bolt, the light they throw on the scene, thunder after the sound delay). Storm cloud looks and rainy weathers bring them. Outdoors only.
 
 [_Shaders.GodRays.Main]
 DayMultiplier = 1.0                   # Strength of godrays during the day.
+CloudMask = 0.0                       # [0-1] The volumetric clouds block the light the rays come from, so rays pour through their gaps. 0 = off (brightness alone decides).
+Dither = false                        # Breaks up the stripes and rings of the ray blur with fine grain.
 LightShaftPasses = 8                  # Not used.
 Luminance = 0.8                       # Treshold for minimum luminosity of areas casting rays. Lower means more of the sky will cast rays.
 NightMultiplier = 0.5                 # Strength of godrays during the night.
@@ -970,7 +1093,7 @@ LightPoints = 12                     # Number of Lights being taken into account
 LightRadiusMult = 1.5                # A muliplier for the lights radius to render shadows for.
 MinRadius = 10.0                     # Wether to include objects with a radius of less than x pixels on the screen in the shadowmaps.
 Misc = true                          # Wether to include objects with misc flags when rendering shadowmaps.
-Quality = 1                          # Not currently used.
+Quality = 1                          # Interior shadow quality level; changing it does not change the picture.
 ShadowCubeMapSize = 512              # The resolution of one face for the point light shadow cubemaps.
 Statics = true                       # Wether to include objects with "Statics" flag when rendering shadowmaps.
 TorchesCastShadows = true            # Used in Oblivion to enable shadows on torches.
@@ -990,17 +1113,27 @@ Strength = 0.75                      # How strong the sharpening is.
 Enabled = false                     # Edge contrast shader to increase detail sharpness.
 
 [_Shaders.Skin.Main]
-Attenuation = 0.84                   # How quickly light fades as it passes through skin.
-CoeffBlue = 0.12                     # Blue share of the light scattered under the skin.
-CoeffGreen = 0.22                    # Green share of the light scattered under the skin.
-CoeffRed = 0.36                      # Red share of the light scattered under the skin.
-MaterialThickness = 0.12             # How thick the skin is for light passing through it (ears, fingers).
-RimScalar = 0.5                      # Strength of the rim light on skin edges.
-SpecularPower = 0.78                 # Shininess of skin.
+CoeffBlue = 0.12                     # [0-1] How far blue light wraps past the shadow line on skin.
+CoeffGreen = 0.22                    # [0-1] How far green light wraps past the shadow line on skin.
+CoeffRed = 0.36                      # [0-1] How far red light wraps past the shadow line on skin (higher = warmer, softer shadow edge).
+MaterialThickness = 0.12             # How thick the skin is for light passing through it: lower = brighter and more orange, higher = darker, deeper red.
+RimScalar = 0.5                      # Strength of the sun's rim light on skin edges (0.5 = the game's own).
+Roughness = 1.0                      # Multiplier on skin roughness: lower = tighter, wetter looking highlights.
+SpecularStrength = 1.0               # Strength of skin highlights (0 none). The normal map's alpha masks them.
+Translucency = 1.0                   # Strength of light coming through thin edges (ears, fingers) when you look toward the sun.
 
 [_Shaders.Skin.Status]
-Enabled = false                     # Not currently used. Replaces the skin shader.
+Enabled = false                      # Replaces the game's skin pixel shaders: softer shadow edges, back light, real highlights. Restart to apply.
 
+
+[_Shaders.StormAudio.Main]
+Enabled = false                      # Storm wind sounds: looping wind in sandstorms and snowstorms with whooshes on the gusts. Needs the files in Data\Sound\fx\NVR\Wind. Sandstorm sounds need the Sandstorm effect on.
+WindVolume = 0.7                     # [0-1] Volume of the looping wind (the game's own sound sliders apply too). 0 off.
+GustVolume = 0.7                     # [0-1] Volume of the gust whooshes. 0 off.
+InteriorVolume = 0.25                # [0-1] How much of the storm is still heard indoors, once you came in out of it. 0 silent indoors.
+SnowSteps = false                    # Snow footstep sounds: a crunch under each step of the player and nearby actors while the ground is snowed over, outdoors. Needs the Snow accumulation effect and the files in Data\Sound\fx\NVR\Snow. The game's own footsteps still play.
+SnowStepVolume = 1.0                 # [0-1] Volume of the snow crunch (the game's own sound sliders apply too). Louder with more snow, quieter when sneaking.
+SnowStepMin = 0.3                    # [0-1] Snow cover needed before steps crunch (0 = any snow, 1 = never).
 
 [_Shaders.Sky.Physical]
 Enabled = false                      # Physical sky: the sky's colour comes from an atmosphere model (blue overhead, pale horizon, sun glow, red/gold sunsets) instead of the weather's painted gradient. Needs the Sky shader. Restart to apply (the shader is compiled with it). Night keeps the game's own sky.
@@ -1321,6 +1454,11 @@ PrintSize = 1.0                     # [0.5-3] Footprint size (1 = about a boot).
 PrintDepth = 1.0                    # [0-2] How strongly footprints show.
 PrintStride = 45.0                  # [20-150] World units walked between prints.
 PrintFillHours = 2.0                # [0.05-48] Game hours of snowfall that fill a fresh print.
+TrailDepth = 0.0                    # [0-40] Deep trails: how deep a print sinks in a full cover, in game units (12 looks like shin deep powder). Near the camera the prints get walls, a shaded floor and a rim. 0 = flat prints, as before. Needs Footprints.
+TrailDistance = 1100.0              # [200-3000] Deep trails are drawn this close to the camera (1100 = about 15 m); farther prints stay flat.
+TrailSteps = 10                     # [4-16] Steps of the depth search per pixel of a print. More = cleaner walls, more cost.
+TrailRim = 0.3                      # [0-1] Snow pushed up beside a print. 0 = none.
+TrailDebug = false                  # Test only: colours the near prints by depth and sun.
 Debug = 0                           # Test use only: 1 = the snow overlay shows the depth map as colours (r depth, g inside the map, b global amount), 2 = the raw map texel; the log gets a status line every 5 s.
 
 [_Shaders.SnowAccumulation.Status]
@@ -1424,12 +1562,19 @@ LODNoiseScale = 0.7                 # Amount of noise applied to LOD.
 LODNoiseTile = 2.7                  # LOD noise texture tiling modifier.
 
 [_Shaders.Terrain.Status]
-Enabled = false                     # Not currently used. Replaces shaders used by terrain.
+Enabled = false                     # Replaces the terrain shaders: ground PBR, parallax, texture variation and blending need it.
 
 [_Shaders.Underwater.Status]
 Enabled = true                      # Post Process underwater fog/godrays/caustics effect.
 
 [_Shaders.VolumetricClouds.Main]
+MidAltitude = 6500.0                   # [2000-15000] Height of the mid-level cloud sheet, in metres (a look can set its own).
+MidBands = 0.6                         # [0-1] Mid-level sheet pattern: 0 even clumps, 1 rolls in bands (a look can set its own).
+MidDebug = false                       # Shows the mid-level sheet and cirrus alone (for tuning).
+MidShadow = 0.0                        # [0-1] How much the mid-level sheet adds to the cloud shadows on the ground (0 none).
+MidSize = 12000.0                      # [2000-100000] Size of the mid-level pattern, in metres.
+MidStrength = 0.0                      # [0-2] Mid-level clouds (altocumulus) between the main layer and the cirrus, in the cloud looks that ask for them. 0 off.
+MarchSpacing = 0.0                     # [0-0.9] 0: the ray march takes even steps. Higher: smaller steps where the ray enters the clouds and longer, smoother ones behind (try 0.5 against banding near the horizon).
 CloudBase = 4000.0                     # [200-8000] Height of the bottom of the cloud layer, in metres (70 game units each).
 Thickness = 2222.0                     # [100-6000] How deep the cloud layer is, in metres. Deeper: taller heaped clouds, darker undersides.
 CoveragePleasant = 0.5                 # [0-1] How much of the sky the clouds fill in fair weather. These four follow the game's current weather, so console weather commands and weather mods change the clouds too. With FromWeatherTextures they are read against how cloudy the weather's own cloud textures are (this value = vanilla's clear sky, Cloudy = a half-full sky, Rainy = overcast).
@@ -1463,7 +1608,7 @@ GlowCap = 0.5                         # [0.02-10] The most light a lightning glo
 LookMapFormat = 0                     # [0-2] The weather maps' format (the cloud edge comparison). 0: the shipped 1K uncompressed maps (smooth edges, 5.6 MB each). 1: the older 2K BC1 maps (4x4 texel blocks can show as stair-steps on cloud edges). 2: 2K uncompressed (22 MB each, test only). 1 and 2 need those folders (MapsBC1, MapsRaw2K) next to Maps in Textures\Effects\Clouds. Needs a restart.
 LookChangeHours = 4.0                  # [0-48] Game hours after which a long weather changes to another look from the same pool. 0: only a weather change picks.
 LookFadeSeconds = 90.0                 # [0-600] Real seconds the clouds take to fade into a drifted or switched look (a weather change fades over TransitionSeconds).
-ForceLook = "broken_big"               # Name of a look in CloudLooks.toml to show at once, whatever the weather (testing, screenshots). Empty: pick as usual.
+ForceLook = ""                         # Name of a look in CloudLooks.toml to show at once, whatever the weather (testing, screenshots). Empty: pick as usual.
 CirrusStrength = 0.0                    # [0-2] A thin high layer of cirrus above the clouds (each look picks its own texture with its Cirrus key in CloudLooks.toml; none = no cirrus). 0: off. Only with LooksEnabled.
 CirrusAltitude = 9000.0                # [3000-20000] Height of the cirrus layer, in metres above sea level.
 CirrusSize = 80000.0                   # [10000-400000] Metres across one tile of the cirrus texture. Larger: fewer, broader wisps.
@@ -1539,6 +1684,10 @@ ModernSkyExclusion = 1.0             # Fog: 1 = the sky dome gets no fog, 0 = fo
 ModernNightDensityScale = 1.0        # Fog: multiplier on the density at night.
 ModernNightAmountScale = 1.0         # Fog: multiplier on the fog Amount at night.
 ModernNightAmbientStrength = 1.0     # Fog: how much the night ambient light keeps the fog from going black after dark.
+MistStrength = 0.0                   # Mist: patchy ground mist in low places (exteriors), thickest at dawn and after rain. 0 = off, same picture as before. Uses the ortho map, so it ends at that map's distance.
+MistDepth = 250.0                    # Mist: how high the mist reaches above the ground, game units.
+MistHours = 0.8                      # Mist: [0.0-1.0] 0 = the same all day, 1 = only around dawn, dusk and the night.
+MistNearWater = 0.5                  # Mist: [0.0-1.0] also gathers on ground close to the water height, not only in hollows.
 
 
 [_Shaders.VolumetricFog.Interiors]

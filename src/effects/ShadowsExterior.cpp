@@ -257,7 +257,17 @@ void ShadowsExteriorEffect::UpdateSettings() {
 
 	// Generic exterior shadows settings
 	Settings.Exteriors.Enabled = TheSettingManager->GetSettingI("Shaders.ShadowsExteriors.Main", "Enabled");
-	Settings.Exteriors.Quality = std::clamp(TheSettingManager->GetSettingI("Shaders.ShadowsExteriors.Main", "Quality"), 0, 4);
+	// An unknown Quality, or Custom (4) with no custom shadow map values to read, uses preset 3 (Full) instead of broken
+	// shadows. A missing setting reads as 0.
+	int quality = TheSettingManager->GetSettingI("Shaders.ShadowsExteriors.Main", "Quality");
+	const bool unknownQuality = quality < 0 || quality > 4;
+	const bool noCustom = quality == 4 && TheSettingManager->GetSettingF("Shaders.ShadowsExteriors.ShadowMaps", "Distance") <= 0.0f;
+	static bool warnedQuality = false;
+	if ((unknownQuality || noCustom) && !warnedQuality) {
+		warnedQuality = true;
+		Logger::Log("[WARNING] Sun shadows: %s (Quality = %i), using preset 3 (Full).", unknownQuality ? "unknown quality preset" : "custom shadow settings not found", quality);
+	}
+	Settings.Exteriors.Quality = (unknownQuality || noCustom) ? 3 : quality;
 	Settings.Exteriors.Darkness = TheSettingManager->GetSettingF("Shaders.ShadowsExteriors.Main", "Darkness");
 	Settings.Exteriors.NightMinDarkness = TheSettingManager->GetSettingF("Shaders.ShadowsExteriors.Main", "NightMinDarkness");
 	Settings.Exteriors.UsePointShadowsDay = TheSettingManager->GetSettingI("Shaders.ShadowsExteriors.Main", "UsePointShadowsDay");
@@ -493,6 +503,7 @@ void ShadowsExteriorEffect::RecreateTextures(bool cascades, bool ortho, bool cub
 		ShadowMaps[MapOrtho].ShadowMapInverseResolution = 1.0f / (float)orthoMapRes;
 
 		TheShaderManager->Effects.Rain->ClearSampler("TESR_OrthoMapBuffer", 19);
+		TheShaderManager->Effects.VolumetricFog->ClearSampler("TESR_OrthoMapBuffer", 19);
 		TheShaderManager->Effects.Snow->ClearSampler("TESR_OrthoMapBuffer", 19);
 		TheShaderManager->Effects.SnowAccumulation->ClearSampler("TESR_OrthoMapBuffer", 19);
 		TheShaderManager->Effects.WetWorld->ClearSampler("TESR_OrthoMapBuffer", 19);
@@ -516,29 +527,38 @@ D3DXVECTOR3 ShadowsExteriorEffect::CalculateSmoothedSunDir() {
 	const float smoothingTime = Settings.SunSmoothing.SmoothingTime;				// seconds; > 0 = time-based glide, <= 0 = old per-frame factor
 	const bool smoothSun = Settings.SunSmoothing.SmoothSun && (smoothingTime > 0.0f || smoothingFactor > 0.0f);
 
-	// Frame delta from our own timer (the engine MPF is not set every frame). Large gaps (loading, pause) snap.
+	// Frame delta from our own timer (the engine MPF is not set every frame). A long frame (hitch, pause) is clamped, not
+	// snapped: cell-loading hitches while running used to snap the glide to the stepped sun, and with a low sun even a
+	// fraction of a degree moves long shadows a lot (reported as shadows flickering on and off). Time jumps (wait, sleep)
+	// still snap through MaxJumpAngle.
 	static LARGE_INTEGER lastTick = {};
 	static LARGE_INTEGER freq = {};
-	static TESObjectCELL* lastCell = NULL;
+	static const void* lastPlace = NULL;
 	if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
 	LARGE_INTEGER nowTick;
 	QueryPerformanceCounter(&nowTick);
-	float dt = lastTick.QuadPart ? (float)((double)(nowTick.QuadPart - lastTick.QuadPart) / (double)freq.QuadPart) : 1.0f;
+	float dt = lastTick.QuadPart ? (float)((double)(nowTick.QuadPart - lastTick.QuadPart) / (double)freq.QuadPart) : 0.0f;
 	lastTick = nowTick;
-	bool resetSmoothing = dt > 0.25f;
+	bool resetSmoothing = false;
 	dt = std::clamp(dt, 0.0f, 0.25f);
+	// Snap only when the place changes (another worldspace, or an interior), not on every exterior cell crossing.
 	TESObjectCELL* curCell = (Player && Player->parentCell) ? Player->parentCell : NULL;
-	if (curCell != lastCell) { lastCell = curCell; resetSmoothing = true; }	// new cell/load: don't glide in from a stale angle
+	TESWorldSpace* curWorld = curCell ? Player->GetWorldSpace() : NULL;
+	const void* curPlace = curWorld ? (const void*)curWorld : (const void*)curCell;
+	if (curPlace != lastPlace) { lastPlace = curPlace; resetSmoothing = true; }	// new worldspace/interior/load: don't glide in from a stale angle
 	if (Constants.SmoothedSunDir.x == 0.0f && Constants.SmoothedSunDir.y == 0.0f && Constants.SmoothedSunDir.z == 0.0f) resetSmoothing = true;
 
 	D3DXVECTOR3 SunDir(TheShaderManager->ShaderConst.SunDir);
 
+	const bool sunUp = SunDir.z > 0.0f;
 	if (quantizeSun) {
 		float theta = atan2f(SunDir.y, SunDir.x);   // Yaw
-		float phi = acosf(SunDir.z);				// Pitch
+		const float rawPhi = acosf(SunDir.z);		// Pitch
 
 		theta = roundf(theta / yawStepSize) * yawStepSize;
-		phi = roundf(phi / pitchStepSize) * pitchStepSize;
+		float phi = roundf(rawPhi / pitchStepSize) * pitchStepSize;
+		// 90 deg is a step: a sun just above the horizon must not round onto it (or below), which skips the shadow pass.
+		if (sunUp && cosf(phi) < 0.001f) phi = floorf(rawPhi / pitchStepSize) * pitchStepSize;
 
 		SunDir.x = sinf(phi) * cosf(theta);
 		SunDir.y = sinf(phi) * sinf(theta);
@@ -572,7 +592,9 @@ D3DXVECTOR3 ShadowsExteriorEffect::CalculateSmoothedSunDir() {
 	else {
 		SmoothedSunDir = SunDir;
 	}
-	
+	// A trailing glide must not sit at or under the horizon while the sun is up (the shadow pass needs z > 0).
+	if (sunUp && SmoothedSunDir.z < 0.001f) SmoothedSunDir = SunDir;
+
 	Constants.SmoothedSunDir = D3DXVECTOR4(SmoothedSunDir, 0.0f);
 	return SmoothedSunDir;
 }

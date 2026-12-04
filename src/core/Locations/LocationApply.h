@@ -17,6 +17,9 @@
 #include "LocationResolver.h"
 
 #include "LocationStatus.h"
+#include "SaveRouting.h"
+
+#include <cstdlib>
 
 struct NVSEConsoleInterface;
 class TESObjectCELL;
@@ -61,6 +64,16 @@ public:
 	std::string WeatherFileName(const std::string& asWeather, const std::string& asSlot, bool abWorldspace) const;
 	std::string WeatherPresetPath(const std::string& asWeather, const std::string& asSlot = std::string(), bool abWorldspace = false) const;
 	bool		SaveWeatherPreset(const std::string& asWeather, const std::string& asSlot, bool abWorldspace, std::string& arMessage);
+
+	// The menu's Save (see SaveRouting.h). NoteMenuEdit: the menu changed a setting; where it is to be saved is decided
+	// now, so walking elsewhere before Save does not redirect it. SaveMenuEdits writes the preset INIs and then the toml.
+	void		NoteMenuEdit(const char* asSection, const char* asKey);
+	bool		SaveMenuEdits(std::string& arMessage);
+	void		ForgetMenuEdits() { PendingEdits.clear(); }		// Revert
+	std::string	SaveDestination() const;						// "Default.ini + settings file"; "" when no INI is to be written
+	// toml about to be written (a copy of the live config): preset-supplied keys go back to the file's values.
+	template <class Value> void PrepareToml(Value& arOut, Value& arDisk) const;
+	std::string	EditTarget(const char* asSection, const char* asKey);	// preset name an edit made now would go to, "" = toml
 	// Location slot preset <top location preset>_<slot> (Status.LocationTopPreset): works in interiors and with the weather layer off.
 	// Writes the NVR values changed since the slot's values were shown (the picker must show that slot while time slots run).
 	bool		SaveLocationSlotPreset(const std::string& asSlot, std::string& arMessage);
@@ -202,6 +215,14 @@ private:
 	void					ForgetRestored(const Locations::Resolution& aRes);
 	void					RestoreExtras(const Locations::Resolution& aRes);
 
+	// Menu Save
+	struct PendingEdit { std::string Section, Key, Value, Target; int Type; };
+	std::unordered_map<std::string, PendingEdit> PendingEdits;	// "target|section:key" lowercase
+	std::unordered_map<std::string, std::pair<std::string, std::string>> PresetKeys;	// every section/key a preset supplied: never saved to the toml
+	void					NotePresetKey(const std::string& asSection, const std::string& asKey);
+	void					PendingSavedElsewhere();	// a preset save button wrote the values: the main Save leaves them alone
+	std::string				LiveText(const std::string& asSection, const std::string& asKey, int aiType) const;
+
 	// Blending state
 	enum BlendKind { BlendLocation, BlendWeatherSeconds, BlendWeatherGame };
 	BlendKind				BlendMode = BlendLocation;
@@ -220,5 +241,21 @@ private:
 	UInt32					BlendStartUpdates = 0;
 	double					BlendStartUpdateMs = 0.0;
 };
+
+template <class Value> void LocationManager::PrepareToml(Value& arOut, Value& arDisk) const {
+	for (const auto& item : PresetKeys) Locations::KeepDiskValue(arOut, arDisk, item.second.first, item.second.second);
+	// edits bound for the toml: the value as the user left it, even if a preset has since written over it
+	for (const auto& item : PendingEdits) {
+		const PendingEdit& e = item.second;
+		if (!e.Target.empty()) continue;
+		Value* table = Locations::TomlTable(arOut, "_" + e.Section);
+		if (!table || !table->contains(e.Key)) continue;
+		Value& v = table->at(e.Key);
+		if (v.is_boolean()) v = Value(atof(e.Value.c_str()) != 0.0 || e.Value == "true");
+		else if (v.is_integer()) v = Value((int)atof(e.Value.c_str()));
+		else if (v.is_floating()) v = Value((double)(float)atof(e.Value.c_str()));
+		else if (v.is_string()) v = Value(e.Value);
+	}
+}
 
 extern LocationManager* TheLocationManager;

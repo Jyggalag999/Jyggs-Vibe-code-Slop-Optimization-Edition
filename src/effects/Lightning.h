@@ -36,6 +36,12 @@ public:
 		float	ForceStorm = 0.0f;			// testing: seconds between strikes straight ahead, with the storm look forced (0 = off)
 		std::string	StormLook;				// the cloud look ForceStorm shows (default overcast_low)
 		std::string	StormKind;				// the kind ForceStorm strikes ("random" or a kind name)
+		// [Shaders.Lightning.Colour]: all numeric, so Weather_<id> presets blend them
+		int			ColourMode = 0;			// 0: cold blue-white, 1: the weather's lightning colour, 2: the palette below
+		D3DXVECTOR3	Palette[4];				// 0..255 per channel, as picked
+		float		PaletteWeight[4] = {};	// chance weight of each slot, 0 = unused
+		float		Variation = 0.15f;		// palette mode: random shift per strike 0..1
+		float		CoreTint = 0.0f;		// modes 1 and 2: how far the bolt's white core takes the strike's colour
 	};
 	SettingsStruct	Settings;
 
@@ -188,11 +194,13 @@ private:
 	void			QueueThunder(const StrikeData& s);
 
 	int				Storminess();
+	bool			dryStorm = false;		// the storminess comes from the sandstorm's dry lightning: strikes need no cloud
 	const Kind*		PickKind(int storm, std::mt19937& rng);
 	const Kind*		FindKind(const std::string& name) const;
 	bool			PickStrikePoint(const Kind& kind, std::mt19937& rng, D3DXVECTOR3& groundOut, bool& hasGround, float forcedDistanceM);
 	void			StartStrike(const Kind* kind, float forcedDistanceM, unsigned seed);
 	void			BuildPaths(StrikeData& s, std::mt19937& rng);
+	void			ApplyColourMode(StrikeData& s, unsigned seed);	// modes 1 and 2 replace the stock colour
 	void			UpdateTimeline();
 	void			BuildRibbons();
 	void			UpdateEngineFlash(bool ours);

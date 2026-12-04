@@ -157,6 +157,8 @@ ShaderRecord* ShaderRecord::LoadShader(const char* Name, const char* SubPath, Sh
 		if (pbrMode2) { static bool m2Logged = false; if (!m2Logged) { m2Logged = true; Logger::Log("[PBR] Mode 2 (metal look): original shaders, MetalOn + MaterialRules forced on"); } }
 		if (pbrMode2 || TheSettingManager->GetSettingI("Shaders.PBR.Metal", "MetalOn") || TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "Enabled")) appendDefine("PBR_METAL", "1");
 		if (pbrMode2 || TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "Enabled")) appendDefine("MATERIAL_RULES", "1");
+		if (HandBloodShaders::CompiledIn()) appendDefine("HAND_BLOOD", "1");	// blood on the first-person weapon and gloves (Vegas Shaders port)
+		if (ActorWetnessShaders::CompiledIn()) appendDefine("ACTOR_WET", "1");	// rain wetness on people and creatures
 		if (TheSettingManager->GetSettingI("Shaders.Sky.Physical", "Enabled")) appendDefine("PHYSICAL_SKY_ON", "1");
 		if (TheSettingManager->GetSettingI("Shaders.Terrain.Blending", "Enabled")) {	// land shaders: blend into objects
 			appendDefine("TERRAIN_BLEND", "1");
@@ -181,6 +183,10 @@ ShaderRecord* ShaderRecord::LoadShader(const char* Name, const char* SubPath, Sh
 			strcpy(ShaderProfile, "vs_3_0");
 		else if (strstr(Name, ".pso"))
 			strcpy(ShaderProfile, "ps_3_0");
+		// the game draws skin with vs_2_0 vertex shaders, which a ps_3_0 pixel shader cannot pair with
+		if (!memcmp(Name, "SKIN", 4) && strstr(Name, ".pso")) strcpy(ShaderProfile, "ps_2_a");
+		// the same for GRASS20xx (vs_2_0); GRASS23x are vs_3_0 and take ps_3_0
+		if (!strncmp(Name, "GRASS2", 6) && strncmp(Name, "GRASS23", 7) && strstr(Name, ".pso")) strcpy(ShaderProfile, "ps_2_a");
 
 		if (!Compile){
 			std::ifstream FileBinary(ShaderCompiledPath, std::ios::in | std::ios::binary | std::ios::ate);

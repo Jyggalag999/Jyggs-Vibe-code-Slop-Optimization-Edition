@@ -180,7 +180,7 @@ namespace {
 
 	// The effects of the New features page are forced off by Compat.OriginalBehaviour: their switches show that instead of looking on.
 	bool IsStockForced(const std::string& name) {
-		static const char* const names[] = { "AmbientLight", "VolumetricLight", "HeatHaze", "VolumetricClouds", "Sandstorm", "SnowLens", "Lightning", "TAA", "SkyDither" };
+		static const char* const names[] = { "AmbientLight", "VolumetricLight", "HeatHaze", "VolumetricClouds", "Sandstorm", "SnowLens", "Lightning", "BloodStains", "HandBlood", "ActorWetness", "Skin", "GrassLighting", "TAA", "SkyDither" };
 		if (!gStockNow) return false;
 		for (const char* n : names) if (name == n) return true;
 		return false;
@@ -255,6 +255,35 @@ namespace {
 		}
 	}
 
+	// Sandstorm page: the long Main table split into what each setting belongs to.
+	void SplitSandstormTable(Model& m) {
+		struct Group { const char* title; std::vector<const char*> keys; };
+		static const Group groups[] = {
+			{ "Wall (storm front)", { "Front", "FrontDistance", "FrontHeight", "WallDensity", "ForceFront" } },
+			{ "Inside the storm", { "Visibility", "HeightFalloff", "Billowing", "NoiseScale", "Stretch", "Churn", "WindSpeed", "MinWindSpeed", "GustStrength", "GustPeriod",
+				"DustColorR", "DustColorG", "DustColorB", "ShadowColorR", "ShadowColorG", "ShadowColorB", "LowColorR", "LowColorG", "LowColorB",
+				"SunDim", "SunScattering", "Brightness", "UpperHaze", "LightScattering", "LampBeams", "DryLightning", "FadeSpeed" } },
+			{ "Wind sheets", { "SheetStrength", "SheetScale" } },
+			{ "Ground", { "RibbonStrength", "GroundSand" } },
+		};
+		if (m.tables.size() != 1 || m.tables[0].cols.size() != 1) return;
+		const Table main = m.tables[0];
+		std::vector<bool> used(main.keys.size(), false);
+		std::vector<Table> split;
+		auto add = [&](Table& t, size_t k) { t.keys.push_back(main.keys[k]); t.rows.push_back(main.rows[k]); used[k] = true; };
+		auto start = [&](const char* title) { Table t; t.title = title; t.cols = main.cols; t.anyPreset = main.anyPreset; return t; };
+		for (const Group& g : groups) {
+			Table t = start(g.title);
+			for (const char* key : g.keys)
+				for (size_t k = 0; k < main.keys.size(); k++) if (!used[k] && main.keys[k] == key) add(t, k);
+			if (!t.keys.empty()) split.push_back(std::move(t));
+		}
+		Table rest = start("Detail, speed and testing");
+		for (size_t k = 0; k < main.keys.size(); k++) if (!used[k]) add(rest, k);
+		if (!rest.keys.empty()) split.push_back(std::move(rest));
+		m.tables = std::move(split);
+	}
+
 	void BuildItemModel(const std::string& path) {
 		gModel = Model();
 		gModel.path = path;
@@ -263,8 +292,12 @@ namespace {
 		std::vector<std::string> sections;
 		Data().MenuSections(sections, path.c_str());
 		std::vector<std::pair<std::string, std::string>> secs;
-		for (const std::string& s : sections) secs.push_back({ s, path + "." + s });
+		for (const std::string& s : sections) {
+			if (path == "Shaders.Lightning" && s == "Colour") continue;	// its own block (DrawLightningColours)
+			secs.push_back({ s, path + "." + s });
+		}
 		AddTables(gModel, secs);
+		if (path == "Shaders.Sandstorm") SplitSandstormTable(gModel);
 
 		if (IsShaderPath(path)) {
 			ConfigNode status;
@@ -307,7 +340,7 @@ namespace {
 			Data().MenuSections(items, cat.c_str());
 			for (const std::string& i : items) {
 				if (cat == "Shaders" && i == "SkyColors") continue;	// no effect behind it (no switch): its page is Sky colours (New features, Look)
-				c.items.push_back({ cat + "." + i, i, cat == "Shaders", cat == "Weathers" });
+				c.items.push_back({ cat + "." + i, i, cat == "Shaders" && i != "StormAudio" && i != "SandAccumulation", cat == "Weathers" });	// no effect of their own to switch (sound only; sand is drawn by SnowAccumulation)
 			}
 			gCategories.push_back(std::move(c));
 		}
@@ -487,7 +520,7 @@ namespace {
 		// same x in every row and nothing jumps when a row changes.
 		ImGui::SameLine(x0 + availW - resetW);
 		if (!readOnly && IsChanged(c)) {
-			if (ImGui::Button("Reset", ImVec2(resetW, 0))) {
+			if (MenuWidgets::Button("Reset", ImVec2(resetW, 0))) {
 				if (c.preset) {
 					// Back to the preset's own value: drop the user's override instead of storing the default.
 					Data().RemovePresetSetting(c.node.Section, c.node.Key);
@@ -547,7 +580,7 @@ namespace {
 			else ImGui::TableSetupColumn(c.c_str(), ImGuiTableColumnFlags_WidthStretch, 1.0f);
 		}
 		if (flags & ImGuiTableFlags_ScrollX) ImGui::TableSetupScrollFreeze(1, 0);
-		if (multi) ImGui::TableHeadersRow();
+		if (multi) MenuWidgets::TableHeadersRow();
 
 		for (size_t k = 0; k < t.keys.size(); k++) {
 			ImGui::TableNextRow();
@@ -610,13 +643,16 @@ namespace {
 		ImGui::SliderFloat("##ldist", &metres, 100.0f, 9000.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
 		ImGui::SameLine();
 		ImGui::BeginDisabled(!on);
-		if (ImGui::Button("Strike now")) LightningStrikeNow(kinds[(size_t)pick], metres);
+		if (MenuWidgets::Button("Strike now")) LightningStrikeNow(kinds[(size_t)pick], metres);
 		ImGui::EndDisabled();
 		Tip("One strike of this kind straight ahead of the camera, at this distance. Outdoors only. Needs Lightning switched on.");
 		ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Muted());
 		ImGui::TextUnformatted(on ? info.c_str() : "Lightning is off: switch it on above.");
 		ImGui::PopStyleColor();
 	}
+
+	void DrawLightningColours();	// below the sky colour helpers it uses
+	void DrawSandstormColours();
 
 	// Lut page: pick a LUT file from the folder, save it to the current weather preset.
 	void DrawLutTools() {
@@ -633,9 +669,9 @@ namespace {
 		}
 		Tip("LUT files in Data\\Textures\\Effects\\LUT. Changing it crossfades over FadeSeconds.");
 		ImGui::SameLine();
-		if (ImGui::Button("Rescan")) listed = false;
+		if (MenuWidgets::Button("Rescan")) listed = false;
 		ImGui::SameLine();
-		if (ImGui::Button("Save LUT to current weather preset")) msgError = !Data().SaveLutToWeatherPreset(msg);
+		if (MenuWidgets::Button("Save LUT to current weather preset")) msgError = !Data().SaveLutToWeatherPreset(msg);
 		Tip("Writes the LUT values you changed in this menu (File, Strength, Grade) to Weather_<current weather>.ini (or the slot picked on the weather page while Time slots is on). Other places keep your previous values.");
 
 		// In-game grade (Grade table below): bake it into a LUT file, or reset it.
@@ -643,13 +679,13 @@ namespace {
 		ImGui::SetNextItemWidth(260.0f);
 		ImGui::InputTextWithHint("##bakename", "new LUT name", bakeName, sizeof(bakeName));
 		ImGui::SameLine();
-		if (ImGui::Button("Bake grade to LUT file")) {
+		if (MenuWidgets::Button("Bake grade to LUT file")) {
 			msgError = !Data().BakeLut(bakeName, msg);
 			if (!msgError) { listed = false; bakeName[0] = 0; gModelDirty = true; }
 		}
 		Tip("Saves File + the Grade sliders as a new LUT in Data\\Textures\\Effects\\LUT, switches File to it and resets the sliders (the picture stays the same). The file works anywhere a LUT does: presets, other players, the converter's mod folders.");
 		ImGui::SameLine();
-		if (ImGui::Button("Reset grade")) { Data().ResetLutGrade(); gModelDirty = true; msg.clear(); }
+		if (MenuWidgets::Button("Reset grade")) { Data().ResetLutGrade(); gModelDirty = true; msg.clear(); }
 		Tip("Grade sliders back to neutral.");
 		if (!msg.empty()) {
 			ImGui::PushTextWrapPos(0.0f);
@@ -677,7 +713,7 @@ namespace {
 		ImGui::PopStyleColor();
 		const bool usable = s.enabled && s.loaded && !s.names.empty();
 		ImGui::BeginDisabled(!usable || !s.forced.empty());
-		if (ImGui::Button("Next look")) Data().CloudLooksNext();
+		if (MenuWidgets::Button("Next look")) Data().CloudLooksNext();
 		ImGui::EndDisabled();
 		Tip(s.forced.empty() ? "Pick another look from the current weather's pool now and fade to it (LookFadeSeconds)."
 			: std::string("A look is forced below: pick (none) there first."));
@@ -698,13 +734,13 @@ namespace {
 	void DrawItem() {
 		if (gModelDirty || gModel.path != gSelected) BuildItemModel(gSelected);
 
-		const bool shader = IsShaderPath(gSelected);
+		const bool shader = IsShaderPath(gSelected) && gSelected != "Shaders.StormAudio" && gSelected != "Shaders.SandAccumulation";
 		const std::string name = gSelected.substr(gSelected.find('.') + 1);
 
 		if (!gWeatherReturn.empty() && gSelected == gWeatherShortcut) {
 			const bool toWeather = IsWeatherPath(gWeatherReturn);
 			const std::string label = toWeather ? "< Back to " + gWeatherReturn.substr(9) : std::string("< Back to Weather");
-			if (ImGui::Button(label.c_str())) { const std::string back = gWeatherReturn; Select(back); return; }
+			if (MenuWidgets::Button(label.c_str())) { const std::string back = gWeatherReturn; Select(back); return; }
 			Tip("Back to the Weather page, to save these values to the weather's preset.");
 		}
 		DrawPageTitle(name.c_str());
@@ -732,6 +768,8 @@ namespace {
 
 		ImGui::Spacing();
 		ImGui::BeginChild("##scroll", ImVec2(0, 0), ImGuiChildFlags_None);
+		if (gSelected == "Shaders.Lightning") DrawLightningColours();
+		if (gSelected == "Shaders.Sandstorm") DrawSandstormColours();
 		for (size_t i = 0; i < gModel.tables.size(); i++) DrawTable(gModel.tables[i], (int)i, gModel.readOnly);
 		if (gModel.tables.empty()) {
 			ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Muted());
@@ -756,7 +794,7 @@ namespace {
 
 	// Force / slot picker / Save NVR preset / Only in this worldspace / Open preset for one weather.
 	void DrawWeatherTools(const std::string& name) {
-		if (ImGui::Button("Force this weather")) Data().ForceWeather(name);
+		if (MenuWidgets::Button("Force this weather")) Data().ForceWeather(name);
 		Tip("Switch the sky to this weather now, so you see what you edit.");
 
 		// Time slots on: a slot picker shows one slot's values while the menu is open, and Save writes that slot.
@@ -785,7 +823,7 @@ namespace {
 		const bool canWs = !lst.Interior && !lst.Target.empty();
 		const std::string fileName = Data().WeatherFileName(name, slotSuffix, wsOnly && canWs);
 		ImGui::BeginDisabled(slots && slotPick.empty());
-		if (ImGui::Button(slots ? "Save NVR preset" : "Save NVR preset for this weather")) {
+		if (MenuWidgets::Button(slots ? "Save NVR preset" : "Save NVR preset for this weather")) {
 			std::string msg;
 			gWeatherMsgError = !Data().SaveWeatherPreset(name, slotSuffix, wsOnly && canWs, msg);
 			gWeatherMsg = msg;
@@ -795,14 +833,14 @@ namespace {
 		Tip(slots && slotPick.empty() ? std::string("Pick Plain or a slot first.") : "Writes " + fileName + ".ini in the NVR preset folder with the current NVR values that differ from the presets below it (keys already in the file are updated too). Values you changed in this menu that no preset lists are saved too; other places keep your previous value. Force this weather first, set the values (any effect page), then save. Values switch or blend with the weather when Weather presets is on (Settings tab).");
 		ImGui::SameLine();
 		ImGui::BeginDisabled(!canWs);
-		ImGui::Checkbox(canWs ? ("Only in " + lst.Target).c_str() : "Only in this worldspace", &wsOnly);
+		MenuWidgets::Checkbox(canWs ? ("Only in " + lst.Target).c_str() : "Only in this worldspace", &wsOnly);
 		ImGui::EndDisabled();
 		Tip("Save as Weather_<weather>@<worldspace>: used only in this worldspace, on top of the plain weather preset (e.g. rain in Zion looks different from rain in the Mojave).");
 		const std::string presetPath = Data().WeatherPresetPath(name, slotSuffix, wsOnly && canWs);
 		if (!presetPath.empty()) {
 			ImGui::SameLine();
 			ImGui::BeginDisabled(!Data().PresetEditor());
-			if (ImGui::Button("Open preset")) {
+			if (MenuWidgets::Button("Open preset")) {
 				PresetsPage::OpenFile(presetPath, fileName, 0, fileName);	// 0 = NVR feature
 				LocationsWindow::ShowTab(0);
 				Data().OpenLocationsWindow();
@@ -855,11 +893,11 @@ namespace {
 		ImGui::PopStyleColor();
 
 		ImGui::BeginDisabled(current.empty());
-		if (ImGui::Button("Show current weather")) { gWeatherFilter[0] = 0; Select("Weathers." + current); gWeatherScrollTo = true; }
+		if (MenuWidgets::Button("Show current weather")) { gWeatherFilter[0] = 0; Select("Weathers." + current); gWeatherScrollTo = true; }
 		ImGui::EndDisabled();
 		Tip("Pick the weather the sky shows now in the list below.");
 		ImGui::SameLine();
-		if (ImGui::Button("Dump weathers")) {
+		if (MenuWidgets::Button("Dump weathers")) {
 			std::string msg;
 			gWeatherMsgError = !Data().DumpWeathers(msg);
 			gWeatherMsg = msg;
@@ -867,7 +905,7 @@ namespace {
 		}
 		Tip("Write every weather of the load order to Data\\KEYWORDS\\NVR_Weathers.ini, grouped by the plugin that created it (WeatherID=Weather_WeatherID). Edit the right side to point many weathers at one NVR preset (keyword = preset name). A re-dump keeps every line and only adds new weathers.");
 		ImGui::SameLine();
-		if (ImGui::Button("Force rain")) {
+		if (MenuWidgets::Button("Force rain")) {
 			std::string msg;
 			gWeatherMsgError = !Data().ForceRain(true, msg);
 			gWeatherMsg = msg;
@@ -875,7 +913,7 @@ namespace {
 		}
 		Tip("Hold a rainy weather (one of this climate's, else any rainy one) to test rain and WetWorld.");
 		ImGui::SameLine();
-		if (ImGui::Button("Force snow")) {
+		if (MenuWidgets::Button("Force snow")) {
 			std::string msg;
 			gWeatherMsgError = !Data().ForceSnow(true, msg);
 			gWeatherMsg = msg;
@@ -883,7 +921,7 @@ namespace {
 		}
 		Tip("Hold a snow weather (typed Snow, or with a snow particle model) to test the snow effects and the snow lens. Vanilla New Vegas has almost none: it needs a weather mod with snow.");
 		ImGui::SameLine();
-		if (ImGui::Button("Release")) {
+		if (MenuWidgets::Button("Release")) {
 			std::string msg;
 			gWeatherMsgError = !Data().ForceRain(false, msg);
 			gWeatherMsg = msg;
@@ -892,20 +930,24 @@ namespace {
 		Tip("Release a forced weather back to the climate's own.");
 		ImGui::SameLine();
 		bool forceStorm = Data().SettingF("Shaders.Sandstorm.Main", "ForceStorm") != 0.0f;
-		if (ImGui::Checkbox("Force sandstorm", &forceStorm)) { Data().SetBool("Shaders.Sandstorm.Main", "ForceStorm", forceStorm); gNeedLoad = true; }
+		if (MenuWidgets::Checkbox("Force sandstorm", &forceStorm)) { Data().SetBool("Shaders.Sandstorm.Main", "ForceStorm", forceStorm); gNeedLoad = true; }
 		Tip("Show the full sandstorm outdoors in any weather (the Sandstorm effect must be on). Same as Sandstorm > ForceStorm. Turn it off again before saving if you only wanted a look.");
 		// Shortcuts to the effect pages people usually change per weather.
-		static const char* const kWeatherEffects[][2] = { { "LUT", "Shaders.Lut" }, { "Fog", "Shaders.VolumetricFog" }, { "Sky", "Shaders.Sky" }, { "Sun", "@Sun" }, { "Clouds", "Shaders.VolumetricClouds" }, { "Tonemapping", "Shaders.Tonemapping" } };
+		static const char* const kWeatherEffects[][2] = { { "LUT", "Shaders.Lut" }, { "Fog", "Shaders.VolumetricFog" }, { "Sky", "Shaders.Sky" }, { "Sun", "@Sun" }, { "Clouds", "Shaders.VolumetricClouds" }, { "Tonemapping", "Shaders.Tonemapping" }, { "Lightning", "Shaders.Lightning" } };
 		for (const auto& e : kWeatherEffects) {
-			ImGui::SameLine();
-			if (ImGui::Button(e[0])) { gWeatherReturn = gSelected; gWeatherShortcut = e[1]; Select(e[1]); }
+			// on to the next line when the button would not fit
+			ImGui::PushFont(MenuTheme::HeadingFont());
+			const float w = ImGui::CalcTextSize(e[0]).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			ImGui::PopFont();
+			if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + w <= ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x) ImGui::SameLine();
+			if (MenuWidgets::Button(e[0])) { gWeatherReturn = gSelected; gWeatherShortcut = e[1]; Select(e[1]); }
 			Tip(std::string("Open the ") + e[0] + " page. Change values there, then come back here and save them to the weather's preset.");
 		}
 		DrawWeatherMessage(kWeather);
 
 		ImGui::Spacing();
 		if (ImGui::BeginTabBar("##weathertabs")) {
-			if (ImGui::BeginTabItem("Weathers")) {
+			if (MenuWidgets::BeginTabItem("Weathers")) {
 				const float listW = std::min(240.0f * MenuBackend::Scale(), ImGui::GetContentRegionAvail().x * 0.4f);
 				ImGui::BeginChild("##wleft", ImVec2(listW, 0), ImGuiChildFlags_None);
 				DrawWeatherList(current);
@@ -946,7 +988,7 @@ namespace {
 				ImGui::EndChild();
 				ImGui::EndTabItem();
 			}
-			if (ImGui::BeginTabItem("Settings")) {
+			if (MenuWidgets::BeginTabItem("Settings")) {
 				ImGui::BeginChild("##wsettings", ImVec2(0, 0), ImGuiChildFlags_None);
 				for (size_t i = 0; i < gWeatherSettings.tables.size(); i++) DrawTable(gWeatherSettings.tables[i], (int)i, false);
 				ImGui::EndChild();
@@ -985,11 +1027,11 @@ namespace {
 	// old-default migration in SettingManager never mistakes a half-written section for an untouched one.
 	struct StyleColor { const char* key; const char* label; const char* tip; const char* def; };
 	const StyleColor kStyleColors[] = {
-		{ "AccentColor", "Accent", "Checkmarks, sliders, selection and highlights.", "40,140,255" },
-		{ "BackgroundColor", "Background", "The menu window.", "8,9,12" },
-		{ "PanelColor", "Panels", "Sidebar, content area and popups.", "14,17,24" },
-		{ "FrameColor", "Fields and buttons", "Input fields, buttons and table rows. Hover and pressed shades are derived from it.", "22,28,40" },
-		{ "TextColor", "Text", "Text color. The muted and disabled shades are derived from it.", "226,232,242" },
+		{ "AccentColor", "Accent", "Checkmarks, sliders, selection and highlights.", "240,188,100" },
+		{ "BackgroundColor", "Background", "The menu window.", "28,14,8" },
+		{ "PanelColor", "Panels", "Sidebar, content area and popups.", "45,24,14" },
+		{ "FrameColor", "Fields and buttons", "Input fields, buttons and table rows. Hover and pressed shades are derived from it.", "74,43,22" },
+		{ "TextColor", "Text", "Text color. The muted and disabled shades are derived from it.", "255,244,214" },
 		{ "CursorColor", "Cursor", "Mouse cursor color, used only when 'Cursor matches accent' is off.", "255,255,255" },
 	};
 
@@ -1007,6 +1049,9 @@ namespace {
 		return b;
 	}
 
+	// The colors before the western theme, kept as a second preset. Order of kStyleColors.
+	const char* const kBlackBlue[] = { "40,140,255", "8,9,12", "14,17,24", "22,28,40", "226,232,242", "255,255,255" };
+
 	// Writes the current values (with one replaced) and asks for a reload + theme refresh.
 	void CommitStyle(const char* changedKey, const std::string& changedValue, bool cursorMatches) {
 		for (const StyleColor& s : kStyleColors) {
@@ -1015,6 +1060,7 @@ namespace {
 			CommitStyleString(s.key, !strcmp(s.key, changedKey) ? changedValue : RgbString(cur));
 		}
 		Data().SetBool("Main.Menu.Style", "CursorMatchesAccent", cursorMatches);
+		CommitStyleString("Palette", "2");	// these colors were chosen: do not treat them as the old defaults
 		gNeedLoad = true;
 	}
 
@@ -1028,11 +1074,17 @@ namespace {
 		ImGui::Spacing();
 
 		const float labelW = 190.0f * MenuBackend::Scale();
+		bool plain = Data().SettingF("Main.Menu.Style", "PlainFont") != 0.0f;
+		if (MenuWidgets::Checkbox("Plain body font", &plain)) {
+			Data().SetBool("Main.Menu.Style", "PlainFont", plain);
+			gNeedLoad = true;
+		}
+		Tip("Body text in a plain font instead of Rye. Titles, buttons and tabs stay in Rye.");
 		bool matches = Data().CursorMatchesAccent();
 		for (const StyleColor& s : kStyleColors) {
 			const bool cursorRow = !strcmp(s.key, "CursorColor");
 			if (cursorRow) {
-				if (ImGui::Checkbox("Cursor matches accent", &matches)) CommitStyle("", "", matches);
+				if (MenuWidgets::Checkbox("Cursor matches accent", &matches)) CommitStyle("", "", matches);
 				Tip("Draw the mouse cursor in the accent color. Turn off to pick its own color below.");
 			}
 			unsigned char c[3];
@@ -1069,12 +1121,18 @@ namespace {
 		ImGui::Separator();
 		ImGui::Spacing();
 		const float bw = 190.0f * MenuBackend::Scale();
-		if (ImGui::Button("Reset to black & blue", ImVec2(bw, 0))) {
-			for (const StyleColor& s : kStyleColors) CommitStyleString(s.key, s.def);
+		auto usePalette = [](const char* const* values) {
+			int i = 0;
+			for (const StyleColor& c : kStyleColors) CommitStyleString(c.key, values ? values[i++] : c.def);
 			Data().SetBool("Main.Menu.Style", "CursorMatchesAccent", true);
+			CommitStyleString("Palette", "2");
 			gNeedLoad = true;
-		}
-		Tip("Puts all menu colors back to the black and blue defaults (not saved until you press Save).");
+		};
+		if (MenuWidgets::Button("Reset to western", ImVec2(bw, 0))) usePalette(nullptr);
+		Tip("Puts all menu colors back to the western defaults (not saved until you press Save).");
+		ImGui::SameLine();
+		if (MenuWidgets::Button("Black & blue", ImVec2(bw, 0))) usePalette(kBlackBlue);
+		Tip("The black and blue colors the menu had before (not saved until you press Save).");
 		ImGui::TextDisabled("Save and Revert are in the bar at the top.");
 		ImGui::EndChild();
 	}
@@ -1099,7 +1157,7 @@ namespace {
 		if (!gWeatherReturn.empty() && gSelected == gWeatherShortcut) {
 			const bool toWeather = IsWeatherPath(gWeatherReturn);
 			const std::string label = toWeather ? "< Back to " + gWeatherReturn.substr(9) : std::string("< Back to Weather");
-			if (ImGui::Button(label.c_str())) { const std::string back = gWeatherReturn; Select(back); return; }
+			if (MenuWidgets::Button(label.c_str())) { const std::string back = gWeatherReturn; Select(back); return; }
 			Tip("Back to the Weather page, to save these values to the weather's preset.");
 		}
 		DrawPageTitle("Sun");
@@ -1111,13 +1169,13 @@ namespace {
 		ImGui::Spacing();
 
 		const bool forced = Data().SettingF("Shaders.Sky.Main", "SunDiskForce") != 0.0f;
-		if (!forced) { ImGui::PushStyleColor(ImGuiCol_Button, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_ButtonActive, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.03f, 0.05f, 0.09f, 1.0f)); }
-		if (ImGui::Button("Abide by weather")) SetSunBool("SunDiskForce", false);
+		if (!forced) { ImGui::PushStyleColor(ImGuiCol_Button, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_ButtonActive, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Background()); }
+		if (MenuWidgets::Button("Abide by weather")) SetSunBool("SunDiskForce", false);
 		if (!forced) ImGui::PopStyleColor(4);
 		Tip("The sun disk and god rays take the weather's own sun colour.");
 		ImGui::SameLine();
-		if (forced) { ImGui::PushStyleColor(ImGuiCol_Button, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_ButtonActive, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.03f, 0.05f, 0.09f, 1.0f)); }
-		if (ImGui::Button("Set manually (ignore weather)")) SetSunBool("SunDiskForce", true);
+		if (forced) { ImGui::PushStyleColor(ImGuiCol_Button, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_ButtonActive, MenuTheme::Accent()); ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Background()); }
+		if (MenuWidgets::Button("Set manually (ignore weather)")) SetSunBool("SunDiskForce", true);
 		if (forced) ImGui::PopStyleColor(4);
 		Tip("The sun disk and god rays use the colour below, whatever the weather says.");
 		ImGui::Spacing();
@@ -1162,14 +1220,14 @@ namespace {
 			editing = ImGui::IsItemActive();
 			Tip("Type or paste a hex colour such as #F08214 and press Enter.");
 			ImGui::SameLine();
-			if (ImGui::Button("Copy")) ImGui::SetClipboardText(now);
+			if (MenuWidgets::Button("Copy")) ImGui::SetClipboardText(now);
 			Tip("Copy this colour's hex code.");
 			ImGui::EndDisabled();
 		}
 		ImGui::Spacing();
 
 		bool mojave = Data().SettingF("Shaders.Sky.Main", "SunDiskWeatherColor") != 0.0f;
-		if (ImGui::Checkbox("Tint disk with weather colour", &mojave)) SetSunBool("SunDiskWeatherColor", mojave);
+		if (MenuWidgets::Checkbox("Tint disk with weather colour", &mojave)) SetSunBool("SunDiskWeatherColor", mojave);
 		Tip("Draw the disk tinted with the weather's sun colour at all times instead of NVR's sunset colour boost. Turned on by Set manually too.");
 		ImGui::TextDisabled("Save and Revert are in the bar at the top.");
 		ImGui::EndChild();
@@ -1225,6 +1283,105 @@ namespace {
 		ImGui::PopID();
 	}
 
+	// Sandstorm page: ready dust colours (they fill DustColor and ShadowColor below).
+	void DrawSandstormColours() {
+		static const char* const section = "Shaders.Sandstorm.Main";
+		struct Dust { const char* name; float lit[3]; float shade[3]; float low[3]; };
+		static const Dust dusts[] = {
+			{ "Mojave ochre", { 0.86f, 0.60f, 0.36f }, { 0.42f, 0.24f, 0.13f }, { 0.60f, 0.32f, 0.16f } },
+			{ "Red dust",     { 0.82f, 0.45f, 0.30f }, { 0.42f, 0.18f, 0.12f }, { 0.55f, 0.22f, 0.12f } },
+			{ "Grey ash",     { 0.62f, 0.60f, 0.58f }, { 0.28f, 0.27f, 0.27f }, { 0.40f, 0.37f, 0.35f } },
+			{ "Pale gypsum",  { 0.93f, 0.88f, 0.78f }, { 0.62f, 0.57f, 0.50f }, { 0.75f, 0.65f, 0.50f } },
+			{ "Night dust",   { 0.45f, 0.47f, 0.58f }, { 0.16f, 0.17f, 0.25f }, { 0.26f, 0.26f, 0.34f } },
+		};
+		char number[32];
+		auto set = [&](const char* key, float value) { snprintf(number, sizeof(number), "%g", value); SetSkyValue(section, key, number); };
+
+		ImGui::SeparatorText("Dust colours");
+		for (int p = 0; p < IM_ARRAYSIZE(dusts); p++) {
+			if (p) ImGui::SameLine();
+			if (!MenuWidgets::Button(dusts[p].name)) continue;
+			set("DustColorR", dusts[p].lit[0]); set("DustColorG", dusts[p].lit[1]); set("DustColorB", dusts[p].lit[2]);
+			set("ShadowColorR", dusts[p].shade[0]); set("ShadowColorG", dusts[p].shade[1]); set("ShadowColorB", dusts[p].shade[2]);
+			set("LowColorR", dusts[p].low[0]); set("LowColorG", dusts[p].low[1]); set("LowColorB", dusts[p].low[2]);
+		}
+		ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Muted());
+		ImGui::TextWrapped("A button fills the dust's lit colour, its shadow colour and its low colour near the ground. Per weather: force the weather on the Weather page, pick a colour here, then save that weather's NVR preset there.");
+		ImGui::PopStyleColor();
+	}
+
+	// Lightning page: the colour mode, the four palette colours with their weights, and ready palettes (they fill the slots).
+	void DrawLightningColours() {
+		static const char* const section = "Shaders.Lightning.Colour";
+		static const char* const modes[3] = { "Stock blue-white", "Weather's lightning colour", "Palette (random per strike)" };
+		struct Palette { const char* name; int colour[4][3]; float weight[4]; };
+		static const Palette palettes[] = {
+			{ "Classic",           { { 225, 232, 255 }, { 170, 195, 255 }, { 255, 255, 255 }, { 140, 170, 255 } }, { 3, 2, 1, 1 } },
+			{ "Violet storm",      { { 170, 110, 255 }, { 210, 150, 255 }, { 120, 100, 255 }, { 235, 225, 255 } }, { 3, 2, 2, 1 } },
+			{ "Red wasteland",     { { 255,  70,  50 }, { 255, 120,  70 }, { 200,  30,  40 }, { 255, 200, 180 } }, { 3, 2, 1, 1 } },
+			{ "Radioactive green", { { 110, 255,  80 }, { 170, 255,  60 }, {  60, 230, 140 }, { 220, 255, 210 } }, { 3, 2, 1, 1 } },
+			{ "Dust orange",       { { 255, 150,  50 }, { 255, 190,  90 }, { 230, 110,  40 }, { 255, 225, 180 } }, { 3, 2, 1, 1 } },
+		};
+		char number[32];
+		auto set = [&](const std::string& key, float value) { snprintf(number, sizeof(number), "%g", value); SetSkyValue(section, key.c_str(), number); };
+		const float labelW = 190.0f * MenuBackend::Scale();
+
+		ImGui::SeparatorText("Lightning colours");
+		int mode = (int)Data().SettingF(section, "Mode");
+		if (mode < 0 || mode > 2) mode = 0;
+		ImGui::SetNextItemWidth(260.0f * MenuBackend::Scale());
+		if (ImGui::Combo("Mode##lcolour", &mode, modes, 3)) set("Mode", (float)mode);
+		Tip("Stock blue-white: the cold white of before. Weather's lightning colour: the colour the weather itself sets. Palette: each strike picks one of the four colours below by weight.");
+
+		for (int p = 0; p < IM_ARRAYSIZE(palettes); p++) {
+			if (p) ImGui::SameLine();
+			if (!MenuWidgets::Button(palettes[p].name)) continue;
+			set("Mode", 2.0f);
+			set("CoreTint", 0.5f);
+			for (int i = 0; i < 4; i++) {
+				const std::string slot = "Colour" + std::to_string(i + 1);
+				set(slot + "R", (float)palettes[p].colour[i][0]);
+				set(slot + "G", (float)palettes[p].colour[i][1]);
+				set(slot + "B", (float)palettes[p].colour[i][2]);
+				set("Weight" + std::to_string(i + 1), palettes[p].weight[i]);
+			}
+		}
+		ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Muted());
+		ImGui::TextWrapped("A palette button fills the four colours and switches to Palette. Per weather: force the weather on the Weather page, set the colours here, then save that weather's NVR preset there.");
+		ImGui::PopStyleColor();
+
+		ImGui::BeginDisabled(mode != 2);
+		for (int i = 0; i < 4; i++) {
+			const std::string n = std::to_string(i + 1);
+			SkyColorRow(section, "Colour" + n, ("Colour " + n).c_str(), "A colour a strike can take. The brightness of the strike comes from the settings, not from how dark the colour is.", labelW);
+			float weight = Data().SettingF(section, ("Weight" + n).c_str());
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(("Weight " + n).c_str());
+			ImGui::SameLine(labelW);
+			ImGui::SetNextItemWidth(-1);
+			if (ImGui::SliderFloat(("##lweight" + n).c_str(), &weight, 0.0f, 10.0f, "%.1f")) set("Weight" + n, weight);
+			Tip("How often this colour is picked compared with the others. 0 leaves it out.");
+		}
+		float variation = Data().SettingF(section, "Variation");
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted("Variation");
+		ImGui::SameLine(labelW);
+		ImGui::SetNextItemWidth(-1);
+		if (ImGui::SliderFloat("##lvariation", &variation, 0.0f, 1.0f, "%.2f")) set("Variation", variation);
+		Tip("Random shift of the colour for each strike.");
+		ImGui::EndDisabled();
+		ImGui::BeginDisabled(mode == 0);
+		float coreTint = Data().SettingF(section, "CoreTint");
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted("Core tint");
+		ImGui::SameLine(labelW);
+		ImGui::SetNextItemWidth(-1);
+		if (ImGui::SliderFloat("##lcoretint", &coreTint, 0.0f, 1.0f, "%.2f")) set("CoreTint", coreTint);
+		Tip("How far the bolt's white core takes the strike's colour. 0 keeps the core near white.");
+		ImGui::EndDisabled();
+		ImGui::Spacing();
+	}
+
 	void DrawSkyColors() {
 		DrawPageTitle("Sky colours");
 		ImGui::Spacing();
@@ -1262,19 +1419,19 @@ namespace {
 			}
 			Tip("0 = the weather's colours, 1 = the tables. 0.2 is a nudge toward the tables.");
 			bool flash = Data().SettingF(kSkyMain, "KeepLightningFlash") != 0.0f;
-			if (ImGui::Checkbox("Keep the lightning flash", &flash)) { Data().SetBool(kSkyMain, "KeepLightningFlash", flash); gNeedLoad = true; }
+			if (MenuWidgets::Checkbox("Keep the lightning flash", &flash)) { Data().SetBool(kSkyMain, "KeepLightningFlash", flash); gNeedLoad = true; }
 			Tip("Add the weather's lightning flash on top of the table's sunlight, ambient and lowest cloud layer.");
 		}
 		ImGui::EndDisabled();
 		ImGui::Spacing();
 
-		if (ImGui::Button("Copy from current weather")) {
+		if (MenuWidgets::Button("Copy from current weather")) {
 			gSkyMsgError = !Data().SkyColorsCopyWeather(gSkyMsg);
 			gNeedLoad = true;
 		}
 		Tip("Fill all five tables with the current weather's own colours (from its record). Save to keep them.");
 		ImGui::SameLine();
-		if (ImGui::Button("Copy current colours into this time")) {
+		if (MenuWidgets::Button("Copy current colours into this time")) {
 			gSkyMsgError = !Data().SkyColorsCopyCurrent(kSkyTimeOrder[gSkyTab], gSkyMsg);
 			gNeedLoad = true;
 		}
@@ -1287,7 +1444,7 @@ namespace {
 
 		if (ImGui::BeginTabBar("##skytimes")) {
 			for (int i = 0; i < 5; i++) {
-				if (!ImGui::BeginTabItem(kSkyTimeNames[i])) continue;
+				if (!MenuWidgets::BeginTabItem(kSkyTimeNames[i])) continue;
 				gSkyTab = i;
 				const char* section = kSkyTimeSections[kSkyTimeOrder[i]];
 				ImGui::PushID(i);
@@ -1408,9 +1565,9 @@ namespace {
 
 			// buttons
 			if (capturing) {
-				if (ImGui::Button("Cancel", ImVec2(rebindW, 0))) StopRebind();
+				if (MenuWidgets::Button("Cancel", ImVec2(rebindW, 0))) StopRebind();
 			}
-			else if (ImGui::Button("Rebind", ImVec2(rebindW, 0))) {
+			else if (MenuWidgets::Button("Rebind", ImVec2(rebindW, 0))) {
 				StopRebind();
 				gRebind = i;
 				Data().BeginKeyCapture();
@@ -1418,12 +1575,12 @@ namespace {
 			Tip(std::string(b.tip) + "\n\nSetting: " + b.section + "." + b.key);
 			ImGui::SameLine();
 			ImGui::BeginDisabled(!b.canClear || value[i] == 0 || capturing);
-			if (ImGui::Button("Clear", ImVec2(clearW, 0))) SetBinding(b, 0);
+			if (MenuWidgets::Button("Clear", ImVec2(clearW, 0))) SetBinding(b, 0);
 			ImGui::EndDisabled();
 			Tip(b.canClear ? "Unbind this key (0)." : "This key cannot be cleared: without it the menu could not be opened.");
 			ImGui::SameLine();
 			ImGui::BeginDisabled(value[i] == def || capturing);
-			if (ImGui::Button("Reset", ImVec2(resetW, 0))) SetBinding(b, def);
+			if (MenuWidgets::Button("Reset", ImVec2(resetW, 0))) SetBinding(b, def);
 			ImGui::EndDisabled();
 			Tip("Back to the default: " + (def ? Data().KeyName(def) : std::string("None")));
 
@@ -1469,7 +1626,7 @@ namespace {
 			ImGui::TableSetupColumn("Constants", ImGuiTableColumnFlags_WidthFixed, numW);
 			ImGui::TableSetupColumn("Render", ImGuiTableColumnFlags_WidthFixed, numW);
 			ImGui::TableSetupColumn("Total", ImGuiTableColumnFlags_WidthFixed, numW);
-			ImGui::TableHeadersRow();
+			MenuWidgets::TableHeadersRow();
 			auto num = [](float v) {
 				char buf[24];
 				snprintf(buf, sizeof(buf), "%.4f", v);
@@ -1617,7 +1774,7 @@ namespace {
 		if (!ImGui::BeginTabBar("##featTabs")) { ImGui::EndChild(); return; }
 		for (OurFeatures::Group tabGroup : kTabOrder) {
 			const int g = (int)tabGroup;
-			if (!ImGui::BeginTabItem(OurFeatures::GroupName(tabGroup))) continue;
+			if (!MenuWidgets::BeginTabItem(OurFeatures::GroupName(tabGroup))) continue;
 			if (!ImGui::BeginTable(("##feat" + std::to_string(g)).c_str(), 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_PadOuterX | ImGuiTableFlags_SizingFixedFit)) { ImGui::EndTabItem(); continue; }
 			// wide enough for the switch and for the PBR mode box (digit + arrow), so the box is never cut off
 			const float modeW = ImGui::CalcTextSize("0").x + ImGui::GetFrameHeight() + style.FramePadding.x * 2.0f + 6.0f;
@@ -1654,7 +1811,7 @@ namespace {
 				ImGui::TextWrapped("%s", f.cost);
 				ImGui::PopStyleColor();
 				ImGui::TableSetColumnIndex(3);
-				if (ImGui::SmallButton("Settings")) { Select(f.page); }
+				if (MenuWidgets::SmallButton("Settings")) { Select(f.page); }
 				Tip(std::string("Open ") + f.page + ", where the other settings of this feature are.");
 				ImGui::PopID();
 			}
@@ -1680,6 +1837,7 @@ namespace {
 		ImGui::SetNextItemAllowOverlap();
 		if (ImGui::Selectable("##row", selected, ImGuiSelectableFlags_None, ImVec2(0, ImGui::GetFrameHeight()))) clicked = true;
 		const ImVec2 after = ImGui::GetCursorPos();
+		if (selected) ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetColorU32(MenuTheme::Accent()), ImGui::GetStyle().FrameRounding);
 
 		ImGui::SameLine(x0 + pad);
 		ImGui::AlignTextToFramePadding();
@@ -1704,7 +1862,7 @@ namespace {
 	void DrawSidebar() {
 		const ImGuiStyle& style = ImGui::GetStyle();
 		// The general pages stay in a footer so they never scroll away.
-		const float footerH = ImGui::GetFrameHeight() * 5.0f + style.ItemSpacing.y * 5.0f + 2.0f;
+		const float footerH = ImGui::GetFrameHeight() * 6.0f + style.ItemSpacing.y * 7.0f + 2.0f;
 		ImGui::BeginChild("##list", ImVec2(0, -footerH), ImGuiChildFlags_None);
 
 		const std::string q = Lower(gSearch);
@@ -1742,7 +1900,7 @@ namespace {
 				if (c.name == "Weathers") continue;	// on the Weather page (search still finds them)
 				ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 				ImGui::PushFont(MenuBackend::FontSemiBold());
-				const bool open = ImGui::CollapsingHeader(c.name.c_str());
+				const bool open = MenuWidgets::SectionHeader(c.name.c_str());
 				ImGui::PopFont();
 				if (!open) continue;
 				for (const Item& i : c.items) DrawItemRow(i, i.isShader);
@@ -1804,16 +1962,23 @@ namespace {
 		const ImGuiStyle& style = ImGui::GetStyle();
 		const float s = MenuBackend::Scale();
 		const float barH = ImGui::GetFrameHeight() + style.WindowPadding.y * 2.0f;
-		ImGui::BeginChild("##hdr", ImVec2(0, barH), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+		ImGui::BeginChild("##hdr", ImVec2(0, barH), ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+		{
+			const ImVec2 a = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+			const float in = std::floor(4.0f * s);
+			ImGui::GetWindowDrawList()->AddRect(ImVec2(a.x + in, a.y + in), ImVec2(a.x + size.x - in, a.y + size.y - in), ImGui::GetColorU32(MenuTheme::Accent()), style.ChildRounding);
+		}
 
-		ImGui::AlignTextToFramePadding();
-		ImGui::PushFont(MenuBackend::FontSemiBold());
-		ImGui::TextColored(MenuTheme::Accent(), "NVGX: New Vegas Graphics Extender");	// the name, in the menu colour
-		ImGui::PopFont();
+		MenuTheme::Heading("NVGX: New Vegas Graphics Extender");	// the name, in the menu colours
 
 		const float total = ImGui::GetContentRegionMax().x;
+		ImGui::PushFont(MenuTheme::HeadingFont());	// the buttons are in Rye
 		const float bw = std::max(ImGui::CalcTextSize("Revert").x, ImGui::CalcTextSize("Save").x) + style.FramePadding.x * 2.0f + 24.0f * s;
-		const char* unsavedText = "Unsaved changes";
+		ImGui::PopFont();
+		const std::string destination = unsaved ? Data().SaveDestination() : std::string();
+		// where Save writes, when it is not only the settings file (long lists: the tooltip has them all)
+		const std::string unsavedLine = destination.empty() ? std::string("Unsaved changes") : "Save -> " + (destination.size() > 34 ? destination.substr(0, 32) + ".." : destination);
+		const char* unsavedText = unsavedLine.c_str();
 		const float dotW = ImGui::GetFontSize() * 0.9f;
 		const float unsavedW = dotW + ImGui::CalcTextSize(unsavedText).x;
 		const float right = bw * 2.0f + style.ItemSpacing.x + (unsaved ? unsavedW + style.ItemSpacing.x * 2.0f : 0.0f);
@@ -1831,7 +1996,7 @@ namespace {
 			ImGui::SameLine(0, 0);
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextColored(MenuTheme::Warning(), "%s", unsavedText);
-			MenuWidgets::Tip("Unsaved changes are lost when the game closes.");
+			MenuWidgets::Tip(destination.empty() ? "Unsaved changes are lost when the game closes." : ("Save writes: " + destination + ". Unsaved changes are lost when the game closes.").c_str());
 			ImGui::SameLine(0, style.ItemSpacing.x * 2.0f);
 		}
 		const char* labels[2] = { "Revert", "Save" };
@@ -1842,13 +2007,13 @@ namespace {
 			ImGui::BeginDisabled(!enabled[i]);
 			if (i == 1) {
 				ImGui::PushStyleColor(ImGuiCol_Button, MenuTheme::AccentDim());
-				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::Accent());
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::AccentHover());
 				ImGui::PushStyleColor(ImGuiCol_ButtonActive, MenuTheme::Accent());
 			}
-			if (ImGui::Button(labels[i], ImVec2(bw, 0))) { if (i == 0) Revert(); else MenuUI::Save(); }
+			if (MenuWidgets::Button(labels[i], ImVec2(bw, 0))) { if (i == 0) Revert(); else MenuUI::Save(); }
 			if (i == 1) ImGui::PopStyleColor(3);
 			ImGui::EndDisabled();
-			MenuWidgets::Tip(i == 0 ? "Discards every unsaved change and goes back to the last saved settings." : "Writes all settings to your settings file.");
+			MenuWidgets::Tip(i == 0 ? "Discards every unsaved change and goes back to the last saved settings." : "Writes your changes to the preset INI active here; without one, to your settings file.");
 		}
 		ImGui::EndChild();
 	}
@@ -1886,13 +2051,13 @@ void MenuUI::Draw() {
 	const float minSide = std::min(200.0f * s, maxSide);
 	float sideW = std::max(minSide, std::min(maxSide, gSideUnits * s));
 
-	ImGui::BeginChild("##side", ImVec2(sideW, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding);
+	ImGui::BeginChild("##side", ImVec2(sideW, avail.y), ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);	// the list inside scrolls
 	DrawSidebar();
 	ImGui::EndChild();
 
 	if (MenuWidgets::SplitterV("##split", &sideW, minSide, maxSide, avail.y)) gSideUnits = sideW / s;
 
-	ImGui::BeginChild("##content", ImVec2(0, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding);
+	ImGui::BeginChild("##content", ImVec2(0, avail.y), ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
 	if (gSelected == "OurFeatures.Main") gSelected = kOur;
 	if (gSelected == kOur) DrawOurFeatures();
 	else if (gSelected == kPerformance) DrawPerformance();

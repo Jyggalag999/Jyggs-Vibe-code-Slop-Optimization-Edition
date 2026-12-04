@@ -36,6 +36,9 @@ float4 TESR_ShadowFade;
 float4 TESR_AmbientOcclusionAOData;
 float4 TESR_AmbientOcclusionData;
 float4 NVR_CompositeFlags;
+float4 TESR_VolumetricFogMist;  // mist pockets: x strength (0 = off), y layer depth, z unused, w pull towards water height
+float4 TESR_VolumetricFogMist2; // x range of the mist, game units
+float4x4 TESR_ShadowCameraToLightTransformOrtho;
 
 sampler2D TESR_SourceBuffer : register(s0) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_RenderedBuffer : register(s1) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
@@ -43,6 +46,7 @@ sampler2D TESR_DepthBuffer : register(s2) = sampler_state { ADDRESSU = CLAMP; AD
 sampler2D TESR_PointShadowBuffer : register(s3) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_NormalsBuffer : register(s4) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D NVR_CompositeAO : register(s5) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
+sampler2D TESR_OrthoMapBuffer : register(s6) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 
 /*Height-based fog settings*/
 static const float FOG_GROUND =	-10000;
@@ -359,6 +363,83 @@ float3 ModernFog(float3 color, float2 uv, float depth, float isSky, out float3 s
 	return lerp(color, color * fogMul + fogAdd, amountScale);
 }
 
+// ---- Mist pockets: patchy ground mist that sits in low ground (off unless TESR_VolumetricFogMist.x > 0) ----
+// Ground heights come from the ortho (top-down) map, so the mist only exists inside the map's range around the camera.
+static const float MISTRADIUS = 900.0;		// how far apart the ground is compared to find a hollow, game units
+static const float MISTHOLLOW = 120.0;		// this far below the ground around = a full hollow
+#define MISTSTEPS 5
+
+// ground height (game units, arbitrary zero) for a stored ortho depth; the same maths as WetWorld's OrthoHeight
+float MistHeight(float2 uv, float depthValue)
+{
+	float4x4 M = TESR_ShadowCameraToLightTransformOrtho;
+	float2 jx = float2(0.5 * M._11, -0.5 * M._12);
+	float2 jy = float2(0.5 * M._21, -0.5 * M._22);
+	float det = jx.x * jy.y - jx.y * jy.x;
+	float a = (M._13 * jy.y - jx.y * M._23) / det;
+	float b = (jx.x * M._23 - jy.x * M._13) / det;
+	float cz = M._33 - a * 0.5 * M._31 + b * 0.5 * M._32;
+	return (depthValue - a * uv.x - b * uv.y) / cz;
+}
+
+// mist density (0..1) at a camera relative position
+float MistDensity(float3 rel)
+{
+	float4 p = mul(float4(rel, 1.0), TESR_ShadowCameraToLightTransformOrtho);
+	p.xyz /= p.w;
+	float2 uv = float2(p.x * 0.5 + 0.5, p.y * -0.5 + 0.5);
+	float2 edge = saturate((0.5 - abs(uv - 0.5)) * 10.0);
+	float inside = edge.x * edge.y;
+	float groundDepth = tex2Dlod(TESR_OrthoMapBuffer, float4(uv, 0, 0)).r;
+	if (groundDepth >= 0.9999) return 0.0;
+	float ground = MistHeight(uv, groundDepth);
+	float above = MistHeight(uv, p.z) - ground;
+
+	// uv per game unit
+	float texel = 0.5 * length(float2(TESR_ShadowCameraToLightTransformOrtho._11, TESR_ShadowCameraToLightTransformOrtho._21)) * MISTRADIUS;
+	float2 offs[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
+	float rise = 0.0;
+	for (int i = 0; i < 4; i++) {
+		float2 q = uv + offs[i] * texel;
+		float d = tex2Dlod(TESR_OrthoMapBuffer, float4(q, 0, 0)).r;
+		// a roof or a cliff beside the point counts only so much
+		rise += (d < 0.9999) ? clamp(MistHeight(q, d) - ground, -MISTHOLLOW, 2.0 * MISTHOLLOW) : 0.0;
+	}
+	float hollow = saturate(rise * 0.25 / MISTHOLLOW);
+
+	float3 world = rel + TESR_CameraPosition.xyz;
+	float nearWater = saturate(1.0 - abs(world.z - above - TESR_WaterSettings.x) / 600.0);
+	float pocket = saturate(hollow + nearWater * TESR_VolumetricFogMist.w);
+
+	float layer = exp(-max(above, 0.0) / max(TESR_VolumetricFogMist.y, 1.0));
+	float3 drift = float3(1.0, 0.6, 0.0) * (TESR_GameTime.x * 0.03);
+	float patches = FogFbm3((world + drift) / float3(700.0, 700.0, 250.0));
+	return inside * pocket * layer * patches;
+}
+
+float3 applyMist(float3 color, float2 uv, float depth, float3 skyRgb)
+{
+	float3 eyeVector = toWorld(uv);
+	float dist = length(eyeVector) * depth;
+	float3 dir = normalize(eyeVector);
+	float range = min(dist, TESR_VolumetricFogMist2.x);
+	float stepLength = range / MISTSTEPS;
+	float sum = 0.0;
+	[loop] for (int i = 0; i < MISTSTEPS; i++) {
+		// samples bunch near the far end of the ray, where it meets the ground
+		float t = (i + 0.5) / MISTSTEPS;
+		t = 1.0 - (1.0 - t) * (1.0 - t);
+		float weight = 2.0 * (1.0 - (i + 0.5) / MISTSTEPS);
+		sum += MistDensity(dir * (range * t)) * weight * stepLength;
+	}
+	float alpha = (1.0 - exp(-sum * TESR_VolumetricFogMist.x * 0.002)) * 0.9;
+	float3 mistColor = lerp(linearize(TESR_FogColor).rgb, skyRgb, 0.5);
+	float sunUp = saturate(TESR_SunAmount.x);
+	float towardSun = pows(saturate(dot(dir, TESR_SunPosition.xyz)), 4.0);
+	mistColor *= 1.0 + towardSun * sunUp * 0.6;
+	return lerp(color, mistColor, alpha);
+}
+
 float3 ModernFinish(float3 color, float3 fogged, float3 skyRgb, float2 uv, float depth)
 {
 	float3 eyeVector = toWorld(uv);
@@ -366,7 +447,9 @@ float3 ModernFinish(float3 color, float3 fogged, float3 skyRgb, float2 uv, float
 	eyeVector *= depth;
 	float isDayTime = smoothstep(0.4, 0.8, TESR_SunAmount.x);
 	[branch] if (isExterior && TESR_VolumetricFogScatter.x > 0) fogged = applyScatterFog(fogged, eyeVector, eyeDirection, skyRgb, linearize(TESR_FogColor).rgb, isDayTime);
-	return max(lerp(color, fogged, FogAmount), 0.0f);
+	float3 result = max(lerp(color, fogged, FogAmount), 0.0f);
+	[branch] if (TESR_VolumetricFogMist.x > 0) result = applyMist(result, uv, depth, skyRgb);
+	return result;
 }
 
 float4 VolumetricFog(VSOUT IN) : COLOR0 
@@ -452,6 +535,7 @@ float4 VolumetricFog(VSOUT IN) : COLOR0
 	[branch] if (isExterior && TESR_VolumetricFogScatter.x > 0) finalColor.rgb = applyScatterFog(finalColor.rgb, eyeVector, eyeDirection, skyColor.rgb, pureFogColor.rgb, isDayTime);
 
     finalColor = max(lerp(color, finalColor, FogAmount), 0.0f);
+	[branch] if (TESR_VolumetricFogMist.x > 0) finalColor.rgb = applyMist(finalColor.rgb, IN.UVCoord, depth, skyColor.rgb);
 
 	return delinearize(finalColor);
 }
@@ -610,6 +694,7 @@ float4 VolumetricFogOnColor(float2 uv, float4 inputColor)
 	[branch] if (isExterior && TESR_VolumetricFogScatter.x > 0) finalColor.rgb = applyScatterFog(finalColor.rgb, eyeVector, eyeDirection, skyColor.rgb, pureFogColor.rgb, isDayTime);
 
     finalColor = max(lerp(color, finalColor, FogAmount), 0.0f);
+	[branch] if (TESR_VolumetricFogMist.x > 0) finalColor.rgb = applyMist(finalColor.rgb, uv, depth, skyColor.rgb);
 
 	return delinearize(finalColor);
 }

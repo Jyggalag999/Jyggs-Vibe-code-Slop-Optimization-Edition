@@ -87,6 +87,9 @@ void WetWorldEffect::UpdateConstants() {
 	// the ground is wet while snow melts after a storm (SnowAccumulation depth: Melt to wet)
 	Constants.Data.z = (std::max)(Constants.Data.z, TheShaderManager->Effects.SnowAccumulation->meltWet);
 
+	BloodStainsEffect* blood = TheShaderManager->Effects.BloodStains;
+	if (blood && !blood->Enabled) blood->Constants.Params.x = 0.0f;	// switched off: its constants are not updated any more
+
 	if (Constants.Data.x || Constants.Data.z) TheShaderManager->orthoRequired = true; // mark ortho map calculation as necessary
 	UpdateSteps();
 }

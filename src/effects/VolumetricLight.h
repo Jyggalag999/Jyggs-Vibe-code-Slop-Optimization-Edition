@@ -21,6 +21,8 @@ public:
 		float	Temporal;
 		float	BlurRadius;
 		float	RainStrength;
+		float	CloudShafts;
+		float	CloudShaftRange;
 	};
 	SettingsStruct	Settings = {};
 
@@ -29,6 +31,7 @@ public:
 		D3DXVECTOR4	Data2 = {};
 		D3DXVECTOR4	Data3 = {};
 		D3DXVECTOR4	Layout = {};
+		D3DXVECTOR4	Clouds = {};	// x cloud shafts (0 = off), y range (m)
 		D3DXMATRIX	Reproject;
 	};
 	ConstantsStruct	Constants;

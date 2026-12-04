@@ -14,11 +14,14 @@ float4 TESR_ShadowFade; // attenuation factor of sunsets/sunrises and moon phase
 float4 TESR_SunAmount;
 float4 TESR_SunsetColor;
 float4 TESR_DebugVar;
+float4 TESR_GodRaysCloud; // x: how much the volumetric clouds block the light source (0 = off), y: dither (0 = off)
 
 sampler2D TESR_RenderedBuffer : register(s0) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_DepthBuffer : register(s1) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_SourceBuffer : register(s2) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_AvgLumaBuffer : register(s3) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
+
+sampler2D TESR_CloudHistory : register(s4) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 
 #include "Includes/Helpers.hlsl"
 #include "Includes/Depth.hlsl"
@@ -58,6 +61,16 @@ VSOUT FrameVS(VSIN IN) {
 	return OUT;
 }
 
+// light of the sky source that gets past the volumetric clouds (their buffer's alpha: how much sky shows through)
+float CloudGap(float2 uv) {
+	return TESR_GodRaysCloud.x > 0.0 ? lerp(1.0, saturate(tex2Dlod(TESR_CloudHistory, float4(uv, 0, 0)).a), TESR_GodRaysCloud.x) : 1.0;
+}
+
+// shifts a pixel's blur taps along the ray by up to half a step, so their rings turn into fine grain
+float RayDither(float2 vpos) {
+	return (frac(52.9829189 * frac(dot(vpos, float2(0.06711056, 0.00583715)))) - 0.5) * TESR_GodRaysCloud.y;
+}
+
 float4 SkyMask(VSOUT IN) : COLOR0 {
 	
 	float2 uv = IN.UVCoord / scale;
@@ -72,7 +85,7 @@ float4 SkyMask(VSOUT IN) : COLOR0 {
 	float3 sunGlare = pows(dot(TESR_ViewSpaceLightDir.xyz, normalize(reconstructPosition(uv))), 180) * glarePower; // fake sunglare computed from light direction
 	float3 color = linearize(tex2D(TESR_SourceBuffer, uv)).rgb;
 	if (TESR_SunDiskForce.w > 0.5) sunColor = linearize(TESR_SunDiskForce.xyz);
-	color = (color + sunGlare * sunColor) * depth * smoothstep(0, 0.01, sunHeight);
+	color = (color + sunGlare * sunColor) * depth * smoothstep(0, 0.01, sunHeight) * CloudGap(uv);
 
 	return float4(color, 1.0f);
 }
@@ -102,8 +115,9 @@ float4 LightMask(VSOUT IN) : COLOR0 {
 }
 
 
-float4 RadialBlur(VSOUT IN, uniform float step) : COLOR0 {
+float4 RadialBlur(VSOUT IN, float2 vpos : VPOS, uniform float step) : COLOR0 {
 	float2 uv = IN.UVCoord;
+	float dither = RayDither(vpos);
 	clip((uv <= scale) - 1);
 	uv /= scale; // restore uv scale to do calculations in [0, 1] space
 	uv -= 0.5 * TESR_ReciprocalResolution.xy;
@@ -125,7 +139,7 @@ float4 RadialBlur(VSOUT IN, uniform float step) : COLOR0 {
 	float4 color = float4(0, 0, 0, 1);
 	float total = 1;
 	for (float i=0; i < samples; i++){
-		float length = min(stepSize * i, distance); // clamp sampling vector to the distance from the pixel to the sun
+		float length = min(max(stepSize * (i + dither), 0.0), distance); // clamp sampling vector to the distance from the pixel to the sun
 		samplePos = saturate(uv + (dir * length / float2(1, raspect))); // apply aspect ratio correction
 
 		float doStep = (i <= maxStep && samplePos.x > 0 && samplePos.y > 0 && samplePos.x < 1 && samplePos.y < 1); // check if we haven't overshot the sun position or exited the screen
@@ -249,7 +263,7 @@ float4 DedicatedSkyMask(VSOUT IN) : COLOR0 {
 	float3 sunGlare = pows(dot(TESR_ViewSpaceLightDir.xyz, normalize(reconstructPositionFromDepth(uv, rawDepth))), 180) * glarePower;
 	float3 color = linearize(tex2Dlod(TESR_RenderedBuffer, float4(uv, 0.0f, 0.0f))).rgb;
 	if (TESR_SunDiskForce.w > 0.5) sunColor = linearize(TESR_SunDiskForce.xyz);
-	color = (color + sunGlare * sunColor) * depth * horizon;
+	color = (color + sunGlare * sunColor) * depth * horizon * CloudGap(uv);
 
 	return float4(color, 1.0f);
 }
@@ -271,7 +285,8 @@ float4 DedicatedLightMask(VSOUT IN) : COLOR0 {
 	return float4(color.rgb, 1.0f);
 }
 
-float4 DedicatedRadialBlur(VSOUT IN, uniform float step) : COLOR0 {
+float4 DedicatedRadialBlur(VSOUT IN, float2 vpos : VPOS, uniform float step) : COLOR0 {
+	float dither = RayDither(vpos);
 	float2 uv = IN.UVCoord - 0.5 * TESR_ReciprocalResolution.xy;
 
 	float2 sunPos = projectPosition(TESR_ViewSpaceLightDir.xyz * farZ).xy;
@@ -284,7 +299,7 @@ float4 DedicatedRadialBlur(VSOUT IN, uniform float step) : COLOR0 {
 	float4 color = float4(0, 0, 0, 1);
 	float total = 1;
 	for (float i=0; i < samples; i++){
-		float sampleDistance = stepSize * i;
+		float sampleDistance = max(stepSize * (i + dither), 0.0);
 		samplePos = uv + (dir * sampleDistance / float2(1, raspect));
 		[branch] if (sampleDistance <= distance && samplePos.x > 0 && samplePos.y > 0 && samplePos.x < 1 && samplePos.y < 1) {
 			color += tex2Dlod(NVR_GodRaysBuffer, float4(samplePos, 0, 0));

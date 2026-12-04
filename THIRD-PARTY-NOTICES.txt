@@ -9,12 +9,16 @@ These parts come from other projects and keep their own licenses:
   Volumetric clouds, their shadows and water reflection (commit 2bf51104): src/effects/VolumetricClouds.*, Effects/VolumetricClouds.fx.hlsl, the TESR_CloudsHide
   early-out in SKYTEX.pso, Textures/Effects/CloudShape/CloudDetail/CloudWeather/NoiseVolume.dds and their generator
   tools/CloudNoise/cloud_noise.cpp.
+  Blood on the first-person weapon and gloves (commit 4d06d96), adapted: Shaders/Includes/HandBlood.hlsl, src/effects/HandBlood.*.
+  Its idea and wiring are mrfury97's HUD raindrops (Physically-Based-Reloaded testbed), after Screen Space Shaders' HUD
+  raindrops by Ascii1457.
   Scope camera handling for picture-in-picture scopes (commit 4d06d96), adapted: src/core/ScopeCamera.h, namespace ScopeScene in
   src/NewVegas/Hooks/Render.cpp, RenderManager::SetupExtraCamera, ShaderManager::BeginExtraCamera.
 - Occlusion Culling 1.2.3 by Conor / mrfury97 (https://github.com/mrfury97/FNV-Occlusion-Culling): GPL-3.0 (COPYING.txt).
   Used: src/core/Occlusion/. These files are plain GPL-3.0; the extra permissions and terms in License.md do not apply to them.
 - Dear ImGui (lib/imgui): MIT, text below.
 - Inter font v4.1 (embedded in the DLL, src/core/Menu/Fonts.h): SIL Open Font License 1.1, text below.
+- Rye font by Sorkin Type Co (embedded in the DLL, unmodified, src/core/Menu/RyeFont.h): SIL Open Font License 1.1, see OFL.txt (lib/fonts/Rye-OFL.txt).
 - toml11 (lib/toml11): MIT, text below.
 - Microsoft Detours 4.0.1 (lib/Detours): MIT, text below.
 - NVIDIA NVAPI headers and RAD Bink headers/import library (lib/Nvidia, lib/Bink): inherited unchanged from stock NVR, under their vendors' SDK terms.
@@ -191,6 +195,50 @@ fog model, TAA, heat haze, sky dither and sky tint, the LUT night/interior slots
 that fork is a port of Physically-Based-Reloaded; credit goes to both. The source
 files keep their notes on where the code came from. These parts stay under the GPL, like the rest of the build.
 
+================================================================================
+Community Shaders (GPL-3.0 with exceptions) - parts ported into the HLSL
+================================================================================
+https://github.com/doodlum/skyrim-community-shaders (commit 5a75356), GPL-3.0 with the project's exceptions.
+Skin (Includes/Skin.hlsl, effects/Skin.cpp): the dual lobe GGX specular and the gaussian transmittance profile of
+features/Skin; the profile is J. Jimenez and D. Gutierrez, "Separable Subsurface Scattering". The files keep their notes
+on where the code came from.
+Actor wetness (Includes/ActorWet.hlsl): the wet material response (darker and smoother) follows Wetness Effects; the
+drops are our own.
+Grass lighting (GrassTemplate.hlsl): the thin-sheet split of the surface colour follows features/Grass Lighting.
+Mid cloud layer (VolumetricClouds.fx.hlsl): the idea of breaking an altocumulus layer into rows follows the Physical Sky
+MidCloudBands option; the maths is our own.
+
+================================================================================
+Textures - thanks to Sneeze
+================================================================================
+Thanks to Sneeze for the textures he has provided for NVGX.
+
+The ground snow textures (Data/Textures/Effects/SnowGround/) are converted from a Textures.com snow set.
+
+================================================================================
+Snow footstep and storm wind sounds (Data\Sound\fx\NVR\Snow\ and \Wind\) - CC0 1.0
+================================================================================
+The walk_NN / run_NN / sand_loop_NN / snow_loop_NN / gust_NN files are cut, filtered, looped, levelled and re-encoded (mono Ogg
+Vorbis) from these Freesound recordings. All are released under Creative Commons Zero 1.0 (public domain dedication,
+https://creativecommons.org/publicdomain/zero/1.0/). Credit is not required; it is given anyway.
+Made with Source Code\tools\StormSounds\make_storm_sounds.py.
+
+  "Wind__Artic__Cold.wav" by cobratronik - https://freesound.org/s/117136/ - CC0 1.0 (used in snow_loop_03.ogg)
+  "wind_howl2_mono.wav" by swiftoid - https://freesound.org/s/117610/ - CC0 1.0 (used in snow_loop_01.ogg)
+  "wind_gust.aif" by joseph.larralde - https://freesound.org/s/352421/ - CC0 1.0 (used in gust_02.ogg, gust_05.ogg)
+  "G56-14-Dry Wind Gusts.wav" by craigsmith - https://freesound.org/s/438869/ - CC0 1.0 (used in gust_01.ogg, gust_04.ogg, gust_07.ogg)
+  "G56-22-Sandstorm.wav" by craigsmith - https://freesound.org/s/438877/ - CC0 1.0 (used in sand_loop_01.ogg)
+  "footsteps rubber boots walk run packed snow squeaky on and offmic.flac" by kyles - https://freesound.org/s/452102/ - CC0 1.0 (used in run_03.ogg)
+  "swirling winter wind gusty grains sand.flac" by kyles - https://freesound.org/s/454213/ - CC0 1.0 (used in sand_loop_02.ogg)
+  "Howling winter storm ambient sounds" by DBlover - https://freesound.org/s/505999/ - CC0 1.0 (used in snow_loop_02.ogg)
+  "Footsteps or Walking in Hard Crunchy Snow" by mshahen - https://freesound.org/s/559459/ - CC0 1.0 (used in walk_02.ogg, walk_07.ogg, run_05.ogg)
+  "Sand and Wind Atmo" by szegvari - https://freesound.org/s/574537/ - CC0 1.0 (used in sand_loop_03.ogg)
+  "Footsteps on snow (clean)" by xkeril - https://freesound.org/s/611277/ - CC0 1.0 (used in walk_03.ogg, walk_08.ogg)
+  "Footsteps_Mountain_Boots_Snow_Walk_Mono.wav" by Nox_Sound - https://freesound.org/s/613849/ - CC0 1.0 (used in walk_01.ogg, walk_06.ogg)
+  "Snow Footsteps Crunch 1 Mono.wav" by JRWEntertainment - https://freesound.org/s/614137/ - CC0 1.0 (used in walk_05.ogg)
+  "Running on snow" by AudioPapkin - https://freesound.org/s/712022/ - CC0 1.0 (used in run_04.ogg, run_08.ogg)
+  "Footsteps Snow 2 - Walk & run" by Vrymaa - https://freesound.org/s/773740/ - CC0 1.0 (used in run_02.ogg, run_06.ogg)
+  "Storm_Boelo_Heavy_Wind_Gusts_3" by SignatureSoundsOrg - https://freesound.org/s/876000/ - CC0 1.0 (used in gust_03.ogg, gust_06.ogg, gust_08.ogg)
 ================================================================================
 Thunder sound effects (Lightning effect, Data\Sound\fx\NVR\Thunder\) - CC0 1.0
 ================================================================================

@@ -108,14 +108,21 @@ float4 DownsampleFirst(VSOUT IN, uniform sampler2D buffer) : COLOR0 {
     boxes[4] = (j + k + l + m) * 0.25;
 
     [branch] if (TESR_BloomGlowExtra.x > 0.0f) {
-        float weights[5] = { 0.125f, 0.125f, 0.125f, 0.125f, 0.5f };
-        float4 sum = 0.0f;
-        float total = 0.0f;
-        [unroll] for (int n = 0; n < 5; n++) {
-            float w = weights[n] / (1.0f + max(dot(boxes[n].rgb, float3(0.2126f, 0.7152f, 0.0722f)), 0.0f));
-            sum += boxes[n] * w;
-            total += w;
-        }
+        // AntiFlicker: weight every tap by 1 / (1 + luma) inside its box too, so one tiny very bright pixel (a spark,
+        // a sand grain) no longer spreads into a big soft disc through the wider blur levels.
+        const float3 L = float3(0.2126f, 0.7152f, 0.0722f);
+        float wa = 1.0f / (1.0f + max(dot(a.rgb, L), 0.0f)), wb = 1.0f / (1.0f + max(dot(b.rgb, L), 0.0f));
+        float wc = 1.0f / (1.0f + max(dot(c.rgb, L), 0.0f)), wd = 1.0f / (1.0f + max(dot(d.rgb, L), 0.0f));
+        float we = 1.0f / (1.0f + max(dot(e.rgb, L), 0.0f)), wf = 1.0f / (1.0f + max(dot(f.rgb, L), 0.0f));
+        float wg = 1.0f / (1.0f + max(dot(g.rgb, L), 0.0f)), wh = 1.0f / (1.0f + max(dot(h.rgb, L), 0.0f));
+        float wi = 1.0f / (1.0f + max(dot(i.rgb, L), 0.0f)), wj = 1.0f / (1.0f + max(dot(j.rgb, L), 0.0f));
+        float wk = 1.0f / (1.0f + max(dot(k.rgb, L), 0.0f)), wl = 1.0f / (1.0f + max(dot(l.rgb, L), 0.0f));
+        float wm = 1.0f / (1.0f + max(dot(m.rgb, L), 0.0f));
+        float4 sum = (a * wa + b * wb + d * wd + e * we) * 0.125f + (b * wb + c * wc + e * we + f * wf) * 0.125f
+                   + (d * wd + e * we + g * wg + h * wh) * 0.125f + (e * we + f * wf + h * wh + i * wi) * 0.125f
+                   + (j * wj + k * wk + l * wl + m * wm) * 0.5f;
+        float total = (wa + wb + wd + we) * 0.125f + (wb + wc + we + wf) * 0.125f + (wd + we + wg + wh) * 0.125f
+                    + (we + wf + wh + wi) * 0.125f + (wj + wk + wl + wm) * 0.5f;
         return sum / total;
     }
     float2 weights = float2(0.125, 0.5);

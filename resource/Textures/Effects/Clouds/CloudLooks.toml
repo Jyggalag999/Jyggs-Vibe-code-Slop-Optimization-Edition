@@ -10,10 +10,14 @@
 #   Darkness 0..1 darkens the cloud like rain does (storm looks); above 0.4 it also darkens the shaded sides and the sun much further (0.9 = near-black base, lighter top).
 #   A weather that rains (type Rainy, a rain precipitation model, or lightningFrequency > 0) uses the Rainy pool whatever its type. Tint = [r, g, b] multiplier on the cloud colour.
 #   Cirrus       file in Cirrus\ without .dds (wisps | streaks | mackerel | none), CirrusDensity multiplier. Drawn only with CirrusStrength > 0.
+#   MidStrength  the mid-level sheet in this look (0 = none), MidAltitude (m), MidBands 0 clumps .. 1 rolls. Drawn only with
+#                the Main MidStrength > 0.
 #
 # Rule: every look differs from every other in its map AND in at least one of shape set, height (Base / Thickness) or scale (ShapeSize / WeatherTile).
 
 [Look.fair_cumulus]            # scattered puffs, flat bases
+MidStrength = 0.5
+MidBands = 0.4
 WeatherMap = "scattered_cells_a.dds"
 ShapeSet = "billow"
 WeatherTile = 4.0
@@ -32,6 +36,8 @@ Thickness = 1.2
 CumulusShape = 0.3
 
 [Look.sparse_puffs]            # a few small puffs, lots of blue
+MidStrength = 0.8
+MidBands = 0.8
 WeatherMap = "sparse_puffs_a.dds"
 ShapeSet = "billow"
 WeatherTile = 4.0
@@ -42,6 +48,8 @@ Cirrus = "streaks"
 CirrusDensity = 0.8
 
 [Look.lone_clouds]             # widely spaced soft clouds, high
+MidStrength = 0.9
+MidBands = 0.2
 WeatherMap = "sparse_puffs_b.dds"
 ShapeSet = "soft"
 WeatherTile = 3.0
@@ -146,6 +154,9 @@ WeatherTint = 1.3
 Tint = [0.84, 0.9, 1.0]
 
 [Look.mackerel]                # a high rippled deck
+MidStrength = 1.0
+MidAltitude = 6000
+MidBands = 1.0
 WeatherMap = "mackerel_a.dds"
 ShapeSet = "soft"
 WeatherTile = 4.0
@@ -156,6 +167,8 @@ Cirrus = "mackerel"
 CirrusDensity = 0.8
 
 [Look.frontal_edge]            # one side of the sky cloudy, the other clear
+MidStrength = 0.7
+MidBands = 0.6
 WeatherMap = "frontal_edge_a.dds"
 ShapeSet = "billow"
 WeatherTile = 4.0

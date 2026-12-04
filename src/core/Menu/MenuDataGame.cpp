@@ -112,10 +112,10 @@ namespace {
 
 		bool IsPresetOverridden(const char* section, const char* key) override { return TheSettingManager->IsPresetOverridden(section, key); }
 
-		void SetSetting(const MenuNode& node) override { TheSettingManager->Config.MenuWritten.insert(std::string(node.Section) + "|" + node.Key); ConfigNode n = ToConfig(node); TheSettingManager->SetSetting(&n); }
+		void SetSetting(const MenuNode& node) override { TheSettingManager->Config.MenuWritten.insert(std::string(node.Section) + "|" + node.Key); ConfigNode n = ToConfig(node); TheSettingManager->SetSetting(&n); TheLocationManager->NoteMenuEdit(node.Section, node.Key); }
 		void SetPresetSetting(const MenuNode& node) override { ConfigNode n = ToConfig(node); TheSettingManager->SetPresetSetting(&n); }
 		void RemovePresetSetting(const char* section, const char* key) override { TheSettingManager->RemovePresetSetting(section, key); }
-		void SetBool(const char* section, const char* key, bool value) override { TheSettingManager->Config.MenuWritten.insert(std::string(section) + "|" + key); TheSettingManager->SetSetting(section, key, value); }
+		void SetBool(const char* section, const char* key, bool value) override { TheSettingManager->Config.MenuWritten.insert(std::string(section) + "|" + key); TheSettingManager->SetSetting(section, key, value); TheLocationManager->NoteMenuEdit(section, key); }
 
 		void ApplyChanges() override {
 			TheSettingManager->LoadSettings();
@@ -125,20 +125,25 @@ namespace {
 		bool HasUnsaved() override { return TheSettingManager->hasUnsavedChanges; }
 
 		void Save() override {
-			TheSettingManager->SaveSettings();
-			InterfaceManager->ShowMessage("Settings saved.");
+			std::string message;
+			TheLocationManager->SaveMenuEdits(message);
+			InterfaceManager->ShowMessage(message.c_str());
 		}
+
+		std::string SaveDestination() override { return TheLocationManager->SaveDestination(); }
 
 		void Revert(const std::set<std::string>& toggledShaders) override {
 			TheSettingManager->Config.Init();
 			for (const std::string& name : toggledShaders) TheShaderManager->SwitchShaderStatus(name.c_str()); // puts the live effect back
 			TheSettingManager->LoadSettings();
+			TheLocationManager->ForgetMenuEdits();
+			TheLocationManager->Reload();	// the file was read again: put the location's presets back on
 			TheSettingManager->hasUnsavedChanges = false;
 			MenuBackend::RequestStyleRefresh();
 		}
 
 		bool ShaderEnabled(const std::string& name) override { return TheSettingManager->GetMenuShaderEnabled(name.c_str()); }
-		void ToggleShader(const std::string& name) override { TheShaderManager->SwitchShaderStatus(name.c_str()); }
+		void ToggleShader(const std::string& name) override { TheShaderManager->SwitchShaderStatus(name.c_str()); TheLocationManager->NoteMenuEdit(("Shaders." + name + ".Status").c_str(), "Enabled"); }
 
 		void Timings(std::vector<MenuTiming>& rows, float& shadowMaps) override {
 			rows.clear();
@@ -190,7 +195,7 @@ namespace {
 			return out;
 		}
 		std::string LutFile() override { char v[80]; TheSettingManager->GetSettingS("Shaders.Lut.Main", "File", v); return v[0] == '"' ? std::string() : std::string(v); }
-		void SetLutFile(const std::string& file) override { if (file.size() < 80) { TheSettingManager->Config.MenuWritten.insert("Shaders.Lut.Main|File"); std::string c = file; TheSettingManager->SetSettingS("Shaders.Lut.Main", "File", &c[0]); } }
+		void SetLutFile(const std::string& file) override { if (file.size() < 80) { TheSettingManager->Config.MenuWritten.insert("Shaders.Lut.Main|File"); std::string c = file; TheSettingManager->SetSettingS("Shaders.Lut.Main", "File", &c[0]); TheLocationManager->NoteMenuEdit("Shaders.Lut.Main", "File"); } }
 		bool SaveLutToWeatherPreset(std::string& message) override { return TheLocationManager->SaveLutToWeatherPreset(message); }
 		bool BakeLut(const std::string& name, std::string& message) override {
 			if (!TheShaderManager->Effects.Lut) { message = "The Lut effect is not loaded."; return false; }

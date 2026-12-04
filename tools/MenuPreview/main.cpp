@@ -11,7 +11,6 @@
 #include "../../src/core/Menu/MenuData.h"
 #include "../../src/core/Menu/LocationsWindow.h"
 #include "../../src/core/Menu/PresetsPage.h"
-#include "../../src/core/Menu/Fonts.h"
 #include "../../lib/imgui/imgui.h"
 #include "../../lib/imgui/imgui_internal.h"
 #include "../../lib/imgui/backends/imgui_impl_dx9.h"
@@ -41,12 +40,10 @@ void Logger::Log(const char* fmt, ...) {
 
 // ------------------------------------------------------------------ MenuBackend (the game's is tied to the engine)
 namespace {
-	ImFont*	gRegular = nullptr;
-	ImFont*	gSemiBold = nullptr;
 	float	gScale = 1.0f;
 }
-ImFont* MenuBackend::FontRegular() { return gRegular; }
-ImFont* MenuBackend::FontSemiBold() { return gSemiBold; }
+ImFont* MenuBackend::FontRegular() { return MenuTheme::BodyFont(); }
+ImFont* MenuBackend::FontSemiBold() { return MenuTheme::HeadingFont(); }
 float MenuBackend::Scale() { return gScale; }
 void MenuBackend::RequestStyleRefresh() {}
 
@@ -90,13 +87,8 @@ namespace {
 	}
 
 	void BuildFonts(float scale) {
-		ImGuiIO& io = ImGui::GetIO();
-		const float size = floorf(17.0f * scale + 0.5f);
 		ImGui_ImplDX9_InvalidateDeviceObjects();
-		io.Fonts->Clear();
-		gRegular = io.Fonts->AddFontFromMemoryCompressedTTF(InterRegular_compressed_data, InterRegular_compressed_size, size);
-		gSemiBold = io.Fonts->AddFontFromMemoryCompressedTTF(InterSemiBold_compressed_data, InterSemiBold_compressed_size, size);
-		io.FontDefault = gRegular;
+		MenuTheme::LoadFonts(floorf(17.0f * scale + 0.5f));
 		gScale = scale;
 	}
 
@@ -188,9 +180,11 @@ namespace {
 		ImGui_ImplWin32_NewFrame();
 		ImGuiIO& io = ImGui::GetIO();
 		if (offscreen) { io.DisplaySize = ImVec2((float)w, (float)h); io.DeltaTime = 1.0f / 60.0f; }
+		MenuTheme::SetPlainFont(Data().SettingF("Main.Menu.Style", "PlainFont") != 0.0f);
 		ImGui::NewFrame();
 		if (opt.window == "locations") LocationsWindow::Draw();
 		else MenuUI::Draw();
+		MenuTheme::DecorateScrollbars();
 		ImGui::EndFrame();
 		ImGui::Render();
 	}

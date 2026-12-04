@@ -1,6 +1,8 @@
 #pragma once
 #include <string>
 
+struct ImVec2;
+
 // Small widgets shared by the settings window, the Locations window and the preset editor.
 namespace MenuWidgets {
 	// Tooltip for the last item (wrapped, after a short hover delay). Empty text does nothing.
@@ -8,7 +10,15 @@ namespace MenuWidgets {
 	// Muted, wrapped text.
 	void		Muted(const char* text);
 	void		MutedF(const char* fmt, ...);
-	// Semi-bold title, optionally with a muted wrapped subtitle below.
+	// The ImGui widgets of the same name, dressed western (gradient buttons, star check mark, Rye tabs and headers).
+	bool		Button(const char* label);
+	bool		Button(const char* label, const ImVec2& size);
+	bool		SmallButton(const char* label);
+	bool		Checkbox(const char* label, bool* value);
+	bool		BeginTabItem(const char* label);
+	void		TableHeadersRow();
+	bool		SectionHeader(const char* label);	// collapsing header as gold text over a gold line
+	// Western title, optionally with a muted wrapped subtitle below.
 	void		PageHeader(const char* title, const char* subtitle = nullptr);
 	bool		ToggleSwitch(const char* id, bool* value);
 	float		ToggleSwitchWidth();

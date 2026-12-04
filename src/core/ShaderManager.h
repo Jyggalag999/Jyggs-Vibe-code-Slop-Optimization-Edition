@@ -131,6 +131,7 @@ public:
 		LightningEffect*		Lightning;
 		AvgLumaEffect*			AvgLuma;
 		BloodLensEffect*		BloodLens;
+		BloodStainsEffect*		BloodStains;
 		BloomEffect*			Bloom;
 		BloomLegacyEffect*		BloomLegacy;
 		ColoringEffect*			Coloring;
@@ -178,6 +179,9 @@ public:
 		SkinShaders*			Skin;
 		GrassShaders*			Grass;
 		TerrainShaders*			Terrain;
+		HandBloodShaders*		HandBlood;
+		ActorWetnessShaders*		ActorWetness;
+		GrassLightingShaders*		GrassLighting;
 	};
 
 	struct GameStateStruct {

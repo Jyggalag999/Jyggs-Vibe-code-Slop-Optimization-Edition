@@ -38,6 +38,11 @@ public:
 		float	PrintDepth = 1.0f;	// how strongly a print shows
 		float	PrintStride = 45.0f;	// world units walked between prints
 		float	PrintFillHours = 2.0f;	// game hours of snowfall that fill a fresh print
+		float	TrailDepth = 0.0f;	// deep trails: depth of a print in world units (0 = flat prints as before)
+		float	TrailDistance = 1100.0f;	// trails are marched this close to the camera
+		int		TrailSteps = 10;
+		float	TrailRim = 0.3f;	// pushed up snow beside a print, share of the depth
+		bool	TrailDebug = false;
 		int		Debug = 0;		// test only: the overlay shows the map (r depth, g inside the map, b global amount) and the log gets a line every 5 s
 	};
 	DepthSettingsStruct Depth;
@@ -75,6 +80,8 @@ public:
 	static constexpr int	PrintBatch = 16;	// stamps one update can take (must match the shader)
 	struct PrintTrack { float x, y; bool left; };
 	D3DXVECTOR4	PrintParams = {};	// x 1 = the overlay reads prints, y 1 / range, z depth, w 1 = clear
+	D3DXVECTOR4	TrailParams = {};	// x depth (0 = off), y distance, z steps, w rim
+	D3DXVECTOR4	TrailDebugParams = {};
 	D3DXVECTOR4	PrintUpdate = {};	// x fill, y half length, z half width, w stamp count
 	D3DXVECTOR4	PrintStamps[PrintBatch] = {};
 	std::vector<D3DXVECTOR4>	pendingPrints;
@@ -95,6 +102,35 @@ public:
 	D3DXVECTOR4	ActorShapes[ActorSlots] = {};	// x, y, feet z, radius
 	float	objectSnow = 0.0f;
 	void	UpdateObjectSnow();
+
+	// Sand piling up in sandstorms ([Shaders.SandAccumulation.Main]): the same overlay, depth map, footprint map and object
+	// tops with a sand material, plus a coat on walls facing the wind. Whichever of snow and sand covers more is drawn.
+	struct SandSettingsStruct {
+		bool	Enabled = false;
+		float	Increase = 0.5f;	// game hours of full sandstorm until the ground is covered
+		float	Decrease = 24.0f;	// game hours until the cover is gone again
+		float	RainWash = 4.0f;	// goes this many times faster in rain
+		float	Color[3] = { 0.5f, 0.3f, 0.15f };	// linear albedo, worked out in UpdateSettings
+		float	Drift = 0.8f;
+		float	Walls = 1.0f;
+		float	WallHeight = 120.0f;
+		float	WallLee = 0.0f;
+		float	WallNoise = 1.0f;
+		float	ObjectSand = 0.5f;
+		bool	Textures = true;
+		bool	Footprints = true;
+		float	ForceAmount = -1.0f;	// testing: 0..1 holds the cover
+	};
+	SandSettingsStruct Sand;
+	float	sandAmount = 0.0f;
+	bool	sandMode = false;		// the sand is what is drawn now
+	float	Cover() const { return sandMode ? sandAmount : Constants.Data.w; }
+	// what the shader reads: the snow's values, or the sand's while sandMode (Constants stays snow only: step sounds, melt)
+	D3DXVECTOR4	CoverData = {};
+	D3DXVECTOR4	CoverColor = {};
+	D3DXVECTOR4	CoverGround = {};
+	D3DXVECTOR4	SandPileParams = {};	// x 1 = sand, y wall coat strength, z wall height, w share on walls facing away
+	D3DXVECTOR4	SandPileNoise = {};		// x how patchy the wall coat is
 
 	bool	PrintsActive();
 	void	UpdatePrints(float dHours, bool snowing, double frameTime);

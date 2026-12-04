@@ -2,7 +2,27 @@
 #include "VolumetricFog.h"
 #include "../core/GpuProfiler.h"
 
-void VolumetricFogEffect::UpdateConstants() {}
+void VolumetricFogEffect::UpdateConstants() {
+	Constants.Mist.x = 0.0f;
+	if (mistStrength <= 0.0f || !TheShaderManager->GameState.isExterior) return;
+
+	// damp air after rain: full while it rains, gone about six game hours later
+	const float hour = TheShaderManager->ShaderConst.GameTime.y;
+	float passed = mistLastHour < 0.0f ? 0.0f : hour - mistLastHour;
+	if (passed < 0.0f) passed += 24.0f;
+	mistLastHour = hour;
+	mistDamp = TheShaderManager->GameState.isRainy ? 1.0f : (std::max)(0.0f, mistDamp - passed / 6.0f);
+
+	// dawn and dusk: strongest at 6 and 19, still there through the night, gone by midday
+	auto peak = [hour](float centre, float width) { const float d = fabsf(hour - centre) / width; return d < 1.0f ? 1.0f - d * d : 0.0f; };
+	float hours = (std::max)(peak(6.0f, 4.0f), peak(19.0f, 3.0f));
+	if (hour > 20.0f || hour < 5.0f) hours = (std::max)(hours, 0.6f);
+	const float time = 1.0f + (hours - 1.0f) * mistHours;
+
+	Constants.Mist.x = mistStrength * time * (0.7f + 0.3f * mistDamp);
+	if (Constants.Mist.x > 0.0f) TheShaderManager->orthoRequired = true;
+	Constants.Mist2.x = TheShaderManager->Effects.ShadowsExteriors->Settings.OrthoMap.Distance;
+}
 
 void VolumetricFogEffect::UpdateSettings(){
 
@@ -69,6 +89,14 @@ void VolumetricFogEffect::UpdateSettings(){
 		Constants.Scatter2 = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
 	}
 
+	// Mist pockets in low ground (off while MistStrength = 0). Exteriors only.
+	mistStrength = TheShaderManager->GameState.isExterior ? TheSettingManager->GetSettingF(SettingCategory, "MistStrength") : 0.0f;
+	if (TheShaderManager->GameState.isExterior) {
+		Constants.Mist.y = TheSettingManager->GetSettingF(SettingCategory, "MistDepth");
+		mistHours = TheSettingManager->GetSettingF(SettingCategory, "MistHours");
+		Constants.Mist.w = TheSettingManager->GetSettingF(SettingCategory, "MistNearWater");
+	}
+
 	// p84 fog model (UNOFFICIAL, off by default): Modern = true switches the fog pass to the ported p84 model.
 	{
 		const bool ext = TheShaderManager->GameState.isExterior;
@@ -120,6 +148,8 @@ void VolumetricFogEffect::RegisterConstants(){
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogBlend", &Constants.Blend);
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogHeight", &Constants.Height);
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogData", &Constants.Data);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogMist", &Constants.Mist);
+	TheShaderManager->RegisterConstant("TESR_VolumetricFogMist2", &Constants.Mist2);
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogScatter", &Constants.Scatter);
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogScatter2", &Constants.Scatter2);
 	TheShaderManager->RegisterConstant("TESR_VolumetricFogModern", &Constants.Modern[0]);

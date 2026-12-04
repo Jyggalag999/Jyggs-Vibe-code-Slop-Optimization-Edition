@@ -10,7 +10,7 @@ float4 TESR_LightningData;     // x: flash (already x LightStrength), y: number 
 float4 TESR_LightningColour;   // xyz: the flash colour (linear), w: brightness
 float4 TESR_LightningImpact;   // xyz: the ground impact relative to the camera (units), w: its strength (0 = none)
 float4 TESR_LightningSky;      // xyz: world direction to the strike, w: sky flash strength
-float4 TESR_LightningLight;    // x: light radius (units), y: channel length (units), z: bolt thickness (1 = stock)
+float4 TESR_LightningLight;    // x: light radius (units), y: channel length (units), z: bolt thickness (1 = stock), w: how far the bolt's core takes the strike colour
 float4 TESR_LightningPoints[16]; // the channel's points relative to the camera (units), w = 1 when used
 float4 TESR_LightningPhoto2;   // photo bolt: x, y: the texture size in texels, z: halo width (screen pixels), w: halo gain
 float4 TESR_LightningPhoto;    // photo bolt: x, y: the reveal axis start / end (v, or u when w = 1), z: top fade length (share of the axis), w: 1 when the axis is u
@@ -119,8 +119,8 @@ float4 BoltPS(BoltOUT IN, float2 vpos : VPOS) : COLOR0 {
 		colour = tint * (0.7 * exp(-side * side * 3.5) * (1.0 - side * side * side * side));
 	}
 	else {
-		// core: white hot in the middle, the strike's colour toward the edge
-		colour = lerp(tint, float3(1.0, 1.0, 1.0), 0.7) * (9.0 * edge * edge);
+		// core: white hot in the middle, the strike's colour toward the edge (CoreTint takes the white out)
+		colour = lerp(tint, float3(1.0, 1.0, 1.0), 0.7 * (1.0 - TESR_LightningLight.w)) * (9.0 * edge * edge);
 	}
 	return float4(colour * bright * TESR_LightningColour.w, 1.0);
 }
@@ -176,7 +176,7 @@ float4 PhotoPS(PhotoOUT IN, float2 vpos : VPOS) : COLOR0 {
 	float haloPx = min(TESR_LightningPhoto2.z, 12.0 / tpp);
 	float halo = exp(-(dPx * dPx) / (haloPx * haloPx)) * (0.4 + 0.6 * branch);
 	float3 tint = TESR_LightningColour.rgb;
-	float3 coreColour = lerp(tint, float3(0.92, 0.97, 1.0), 0.75);
+	float3 coreColour = lerp(tint, float3(0.92, 0.97, 1.0), 0.75 * (1.0 - TESR_LightningLight.w));
 	float3 colour = coreColour * (core * 10.0 * (1.0 + tip)) * f.r + tint * halo * TESR_LightningPhoto2.w * 0.08 * f.r;
 	return float4(colour * IN.data.z * shown * fade * TESR_LightningColour.w, 1.0);
 }

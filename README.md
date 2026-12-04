@@ -51,6 +51,13 @@ settings" button and proper controls in the preset editor, and fixes metal objec
 set the sky and light colours instead of the weather), puddles and wet surfaces in rain, and location presets for each
 time of day.
 
+3.1 adds a reworked sandstorm with sand piling up and
+storm sounds, blood in snow and on your weapon, a skin shader, rain wetness on people, sunlight through grass, more
+cloud options, mist and deep snow trails. The new looks are off by default, and several haven't been confirmed in game.
+One speed-up (`SkipRedundantConstants`) is now on by default.
+The menu and the shader compile screen also have a new western look you can recolour, and Save now writes preset-controlled
+settings into the preset `.ini` that applies where you are. Neither has been confirmed in game.
+
 <a id="how-to-use-it"></a>
 ![How to use it](docs/images/headers/how-to-use-it.png)
 
@@ -61,6 +68,47 @@ menu, whether it's on by default, and how to make your own location, weather and
 ![Bugs, ideas and questions](docs/images/headers/bugs-ideas-and-questions.png)
 
 Bug reports, feature requests or anything else go to the Discord: https://discord.gg/sThTxBRNxm
+
+<a id="31-against-441-and-boutique"></a>
+![3.1 against 4.4.1 and Boutique](docs/images/headers/readme-31-against-441-and-boutique.png)
+
+I ran the unmodified New Vegas Reloaded 4.4.1, the unmodified Boutique fork and a 3.1 development build overnight on 4
+Dec 2026: same save, settings toml and route, 3 rounds each, on a Ryzen 7 9800X3D and RX 7900 XTX at 2560x1440 with
+native D3D9, A Blue Moon 2.0 and clear weather. Average FPS:
+
+| Spot | Time | Original 4.4.1 | Boutique | 3.1 | 3.1 vs 4.4.1 | 3.1 vs Boutique |
+|---|---|---|---|---|---|---|
+| Mojave Outpost (save spot) | noon | 39.0 | 40.3 | 51.4 | +32% | +28% |
+| Mojave Outpost (save spot) | night | 38.4 | 39.0 | 50.9 | +33% | +31% |
+| Primm | noon | 29.6 | 31.7 | 42.2 | +43% | +33% |
+| Primm | night | 30.5 | 31.4 | 43.1 | +41% | +37% |
+| The Strip | noon | 70.3 | 75.7 | 87.0 | +24% | +15% |
+| The Strip | night | 68.0 | 69.9 | 91.2 | +34% | +31% |
+| Freeside street | noon | 53.9 | 51.9 | 64.4 | +19% | +24% |
+| Freeside street | night | 51.1 | 53.8 | 66.0 | +29% | +23% |
+| Camp Golf | noon | 40.2 | 43.3 | 52.8 | +31% | +22% |
+| Camp Golf | night | 38.8 | 39.6 | 53.8 | +39% | +36% |
+| Tops casino | - | 21.2 | 29.1 | 52.4 | +147% | +80% |
+| Lucky 38 casino floor | - | 35.4 | 60.9 | 83.3 | +135% | +37% |
+
+| Across all 12 tests | Original 4.4.1 | Boutique | 3.1 |
+|---|---|---|---|
+| Average FPS | 43.0 | 47.2 | 61.5 |
+| Average 1% low FPS | 29.5 | 32.6 | 43.4 |
+| NVR effects GPU time | 11.6 ms | 8.7 ms | 6.0 ms |
+| Tests averaging 60 FPS or more | 2 | 3 | 5 |
+
+3.1 was fastest in all 12 tests, about 43% over 4.4.1 and 30% over Boutique on average. Outdoors the main saving is in
+the shadow maps (1.9 ms of GPU time against 5.0 ms in the other two). In the casinos, 4.4.1 spent 14 to 17 ms of CPU time
+in NVR and 3.1 under 2 ms. It still doesn't hold 60 FPS everywhere on this PC: Primm sits around 42 FPS.
+
+**This is not a same-picture comparison.** 3.1 ran with `PerformancePreset` (smaller, shorter sun and lamp shadows) and
+`ParallaxLite` on, and it also ran effects the other two don't have, such as TAA, volumetric clouds and AmbientLight. I
+didn't compare picture quality or measure how much of the lead each setting gives.
+
+Other limits: one PC; no rain, snow or sandstorm; some 4.4.1 and Boutique rounds differ by up to 12.5 FPS at the same
+spot; and the casino tests that switch effects on and off failed their own check, so there are no per-effect costs
+indoors.
 
 <a id="20-against-boutique"></a>
 ![2.0 against Boutique](docs/images/headers/20-against-boutique.png)
@@ -178,7 +226,8 @@ key opens the menu and Delete opens the Locations window; both can be changed on
 **The first launch is slow.** The first time you start the game (and after an update that changes shaders), NVR compiles
 all its shaders, which can take 3 minutes or more before the main menu shows up. The game isn't frozen, so let it
 finish. Later launches load the saved shaders and start at normal speed. Changing a setting that alters shader
-code (PBR mode, Terrain blending or variation, Physical sky) compiles the affected shaders again on the next start.
+code (PBR mode, Terrain blending or variation, Physical sky, Skin shader, Sunlight through grass, Rain wetness on
+people, Blood on your weapon and hands) compiles the affected shaders again on the next start.
 
 Updating from NVR or an older version of this fork? There is nothing to rename. NVGX uses the same
 `NewVegasReloaded.dll.toml` and the same `Data\Shaders\NewVegasReloaded` folder, so your settings, preset mods and shader
@@ -236,8 +285,10 @@ CountessAshe and Winston's Boutique fork, itself a port of
 IDA database made the engine digging possible. [DXVK](https://github.com/doitsujin/dxvk) is by Philip Rebohle and
 contributors (zlib/libpng license, see `DXVK (optional)/LICENSE-DXVK.txt`). Most of the 2.0 looks come from the NVR fork
 NVR Unofficial Optimized (p84) and from Vegas Shaders by adeesababa, the lightning bolts are made from the Resource Boy
-lightning pack, and the thunder is CC0 recordings; the details are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
-Dear ImGui, toml11 and the rest of `lib/` keep their own licenses.
+lightning pack, and the thunder, wind and snow step sounds are CC0 recordings; the details are in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Dear ImGui, toml11 and the rest of `lib/` keep their own licenses.
+
+Thanks to Sneeze for the textures he has provided for NVGX.
 
 Same license as the original: GPL-3.0 with the extra terms in [License.md](License.md), provided as is. Builds have to keep
 a custom name and can't be sold.

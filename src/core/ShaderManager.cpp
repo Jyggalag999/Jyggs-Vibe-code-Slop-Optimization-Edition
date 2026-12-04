@@ -3,6 +3,7 @@
 #include "GpuProfiler.h"
 #include "PortalLights.h"
 #include "SkyColors.h"
+#include "StormAudio.h"
 #include "WeatherClass.h"
 
 /**
@@ -52,6 +53,7 @@ void ShaderManager::Initialize() {
 	TheShaderManager->RegisterEffect<SandstormEffect>(&TheShaderManager->Effects.Sandstorm);
 	TheShaderManager->RegisterEffect<LightningEffect>(&TheShaderManager->Effects.Lightning);
 	TheShaderManager->RegisterEffect<BloodLensEffect>(&TheShaderManager->Effects.BloodLens);
+	TheShaderManager->RegisterEffect<BloodStainsEffect>(&TheShaderManager->Effects.BloodStains);
 	TheShaderManager->RegisterEffect<BloomEffect>(&TheShaderManager->Effects.Bloom);
 	TheShaderManager->RegisterEffect<BloomLegacyEffect>(&TheShaderManager->Effects.BloomLegacy);
 	TheShaderManager->RegisterEffect<ColoringEffect>(&TheShaderManager->Effects.Coloring);
@@ -97,6 +99,9 @@ void ShaderManager::Initialize() {
 	TheShaderManager->RegisterShaderCollection<SkinShaders>(&TheShaderManager->Shaders.Skin);
 	TheShaderManager->RegisterShaderCollection<GrassShaders>(&TheShaderManager->Shaders.Grass);
 	TheShaderManager->RegisterShaderCollection<TerrainShaders>(&TheShaderManager->Shaders.Terrain);
+	TheShaderManager->RegisterShaderCollection<HandBloodShaders>(&TheShaderManager->Shaders.HandBlood);
+	TheShaderManager->RegisterShaderCollection<ActorWetnessShaders>(&TheShaderManager->Shaders.ActorWetness);
+	TheShaderManager->RegisterShaderCollection<GrassLightingShaders>(&TheShaderManager->Shaders.GrassLighting);
 	
 	//setup map of constant names
 	TheShaderManager->RegisterConstant("TESR_WorldTransform", (D3DXVECTOR4*)&TheRenderManager->worldMatrix);
@@ -481,6 +486,7 @@ void ShaderManager::UpdateConstants() {
 		// sky settings are used in several shaders whether the shader is active or not
 		ShaderConst.SunAmount.w = TheSettingManager->GetSettingF("Shaders.Sky.Main", "GlareStrength");
 		SkyColors::UpdateSettings();	// preset-owned sky colours (applied in Sky::UpdateColors, next frame)
+		StormAudio::UpdateSettings();
 		timer.LogTime("ShaderManager::UpdateSettings for shaders & effects");
 		const float updateMs = settingsTimer.LogTime("ShaderManager::UpdateSettings pass");	// Locations blend cost log
 		TheSettingManager->UpdateCount++;
@@ -508,6 +514,8 @@ void ShaderManager::UpdateConstants() {
 	if (Effects.Underwater->Enabled && !Shaders.Water->Enabled) Shaders.Water->UpdateConstants();
 	if (!Effects.ShadowsExteriors->Enabled && Effects.ShadowsInteriors->Enabled) Effects.ShadowsExteriors->UpdateConstants(); // Interior and exterior shadows share settings
 
+	StormAudio::Update();	// after the effects: it reads the sandstorm's strength and gusts
+
 	TheSettingManager->SettingsChanged = false;
 	timer.LogTime("ShaderManager::UpdateConstants");
 }
@@ -532,10 +540,14 @@ ShaderCollection* ShaderManager::GetShaderCollection(const char* Name) {
 ShaderCollection* ShaderManager::MatchShaderCollection(const ShadersStruct& s, const char* Name) {
 
 	if (!memcmp(Name, "WATER", 5)) return s.Water;
-	if (!memcmp(Name, "GRASS", 5)) return s.Grass;
+	if (!memcmp(Name, "GRASS", 5)) {	// grass lighting: pixel shaders only, and only when it was on at load
+		if (s.GrassLighting && s.GrassLighting->Enabled && s.GrassLighting->GetTemplate(Name).Name != NULL) return s.GrassLighting;
+		return s.Grass;
+	}
 	if (!memcmp(Name, "ISHDR", 5) || !memcmp(Name, "HDR", 3)) return s.Tonemapping; // tonemapping shaders have different names between New vegas and Oblivion
 	if (!memcmp(Name, "PAR", 3)) return s.POM;
-	//if (!memcmp(Name, "SKIN", 4)) return s.Skin; // temporarily disabled, the shaders are half broken
+	// skin: replaced only when it was on at load (off loads no replacement; turning it on needs a restart)
+	if (!memcmp(Name, "SKIN", 4)) return s.Skin && s.Skin->Enabled ? s.Skin : NULL;
 	if (!memcmp(Name, "SKY", 3)) return s.Sky;
 	if (strstr(BloodShaders, Name)) return s.Blood;
 
@@ -888,6 +900,7 @@ void ShaderManager::RenderEffectsPreTonemapping(IDirect3DSurface9* RenderTarget)
 	else
 		Effects.ShadowsInteriors->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, true, SourceSurface);
 
+	Effects.BloodStains->UpdateMap(Device, RenderTarget);	// the snow overlay and WetWorld read it
 	Effects.SnowAccumulation->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
 
 	AO->deferCombine = composite && aoApplies;
@@ -936,7 +949,7 @@ void ShaderManager::RenderEffectsPreTonemapping(IDirect3DSurface9* RenderTarget)
 
 	// sandstorm (weather-driven dust), before the god rays
 	if (wouldRender(Effects.Sandstorm))
-		Effects.Sandstorm->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);
+		Effects.Sandstorm->RenderStorm(Device, RenderTarget, SourceSurface);
 
 	// lightning (our own strikes: the bolt and the light it throws), over the finished scene, before the glow effects and the exposure
 	Effects.Lightning->Render(Device, RenderTarget, TheTextureManager->RenderedSurface, 0, false, SourceSurface);

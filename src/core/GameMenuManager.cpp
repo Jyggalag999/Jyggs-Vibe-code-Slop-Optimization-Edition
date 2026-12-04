@@ -2,6 +2,7 @@
 #include "TestRunner.h"
 #endif
 #include "Menu/MenuBackend.h"
+#include "Menu/MenuTheme.h"
 #include "Menu/MenuInput.h"
 #include "Menu/MenuUI.h"
 #include "Menu/LocationsWindow.h"
@@ -61,6 +62,7 @@ void GameMenuManager::MainMenuMessage() {
 
 	if (!MenuBackend::BeginFrame(false)) return;
 
+	ImGui::PushFont(MenuTheme::HeadingFont());
 	const char* message = "NVGX: New Vegas Graphics Extender";
 	const ImVec2 size = ImGui::CalcTextSize(message);
 	const ImGuiIO& io = ImGui::GetIO();
@@ -69,6 +71,7 @@ void GameMenuManager::MainMenuMessage() {
 	const UInt8* accent = TheSettingManager->SettingsMain.Menu.AccentColor;	// the menu's accent colour
 	dl->AddText(ImVec2(pos.x + 1.0f, pos.y + 1.0f), IM_COL32(0, 0, 0, 200), message);
 	dl->AddText(pos, IM_COL32(accent[0], accent[1], accent[2], 255), message);
+	ImGui::PopFont();
 
 	MenuBackend::EndFrame();
 }

@@ -1,6 +1,10 @@
 #include "CompileSplash.h"
+#include "Menu/RyeFont.h"
 #include <d3dx9core.h>
 #include <set>
+#include <algorithm>
+#include <vector>
+#include <cmath>
 
 namespace {
 	bool Finished = false;
@@ -28,7 +32,8 @@ namespace {
 		WaterShaders water; TonemappingShaders tonemapping; POMShaders pom; PBRShaders pbr; SkyShaders sky;
 		SkinShaders skin; GrassShaders grass; TerrainShaders terrain;
 		ShaderManager::ShadersStruct s{ &water, &tonemapping, &pom, &pbr, NULL, &sky, &skin, &grass, &terrain };
-		ShaderCollection* collections[] = { s.Water, s.Tonemapping, s.POM, s.PBR, s.Sky, s.Skin, s.Grass, s.Terrain };
+		GrassLightingShaders grassLighting; s.GrassLighting = &grassLighting;
+		ShaderCollection* collections[] = { s.Water, s.Tonemapping, s.POM, s.PBR, s.Sky, s.Skin, s.Grass, s.Terrain, s.GrassLighting };
 
 		for (ShaderCollection* c : collections) {
 			for (auto& [name, temp] : c->Templates()) {
@@ -83,51 +88,124 @@ namespace {
 		return (unsigned)names.size() + effects;
 	}
 
+	// The menu's five colors (Main.Menu.Style) and the shades derived from them, as MenuTheme does.
+	D3DCOLOR Rgb(const UInt8 c[3]) { return D3DCOLOR_XRGB(c[0], c[1], c[2]); }
+	D3DCOLOR Mix(D3DCOLOR a, D3DCOLOR b, float t) {
+		auto channel = [&](int shift) { const int x = (a >> shift) & 0xFF, y = (b >> shift) & 0xFF; return (DWORD)(x + (y - x) * t) << shift; };
+		return 0xFF000000 | channel(16) | channel(8) | channel(0);
+	}
+
+	// Flat fills are Clear calls: no render states to set or restore.
+	void Fill(IDirect3DDevice9* device, LONG x0, LONG y0, LONG x1, LONG y1, D3DCOLOR color) {
+		if (x1 <= x0 || y1 <= y0) return;
+		D3DRECT r = { x0, y0, x1, y1 };
+		device->Clear(1, &r, D3DCLEAR_TARGET, color, 1.0f, 0);
+	}
+
+	void Frame(IDirect3DDevice9* device, LONG x0, LONG y0, LONG x1, LONG y1, LONG t, D3DCOLOR color) {
+		Fill(device, x0, y0, x1, y0 + t, color);
+		Fill(device, x0, y1 - t, x1, y1, color);
+		Fill(device, x0, y0, x0 + t, y1, color);
+		Fill(device, x1 - t, y0, x1, y1, color);
+	}
+
+	void Star(IDirect3DDevice9* device, float cx, float cy, float radius, D3DCOLOR color) {
+		float px[10], py[10];
+		for (int i = 0; i < 10; i++) {
+			const float k = (i % 2) ? radius * 0.42f : radius;
+			const float a = -1.5708f + i * 0.628319f;
+			px[i] = cx + k * cosf(a);
+			py[i] = cy + k * sinf(a);
+		}
+		for (LONG y = (LONG)(cy - radius); y <= (LONG)(cy + radius); y++) {	// one pixel row at a time
+			std::vector<float> hits;
+			const float row = y + 0.5f;
+			for (int i = 0, j = 9; i < 10; j = i++)
+				if ((py[i] > row) != (py[j] > row)) hits.push_back(px[i] + (row - py[i]) * (px[j] - px[i]) / (py[j] - py[i]));
+			std::sort(hits.begin(), hits.end());
+			for (size_t i = 0; i + 1 < hits.size(); i += 2) Fill(device, (LONG)(hits[i] + 0.5f), y, (LONG)(hits[i + 1] + 0.5f), y + 1, color);
+		}
+	}
+
+	void Text(ID3DXFont* font, const char* text, LONG w, LONG top, LONG bottom, D3DCOLOR color, LONG dx = 0, LONG dy = 0) {
+		RECT r = { dx, top + dy, w + dx, bottom + dy };
+		font->DrawTextA(NULL, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP, color);
+	}
+
 	void Draw(IDirect3DDevice9* device) {
 		if (FontFailed) return;
-		if (!TitleFont || !TextFont) {
-			if (FAILED(D3DXCreateFontA(device, 34, 0, FW_BOLD, 1, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI", &TitleFont)) ||
-				FAILED(D3DXCreateFontA(device, 22, 0, FW_NORMAL, 1, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI", &TextFont))) {
-				Logger::Log("CompileSplash: could not create the font, no compile screen");
-				FontFailed = true;
-				return;
-			}
-		}
 
 		// Draw to the back buffer, then put back whatever render target and viewport were bound.
 		IDirect3DSurface9* backBuffer = NULL;
 		IDirect3DSurface9* oldTarget = NULL;
 		D3DVIEWPORT9 oldViewport;
 		if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer))) return;
+		D3DSURFACE_DESC desc;
+		backBuffer->GetDesc(&desc);
+		const LONG w = (LONG)desc.Width, mid = (LONG)desc.Height / 2;
+		float scale = desc.Height / 1080.0f;
+		if (scale < 0.7f) scale = 0.7f;
+		if (scale > 3.0f) scale = 3.0f;
+		auto px = [scale](int v) { return (LONG)(v * scale + 0.5f); };
+
+		const auto& menu = TheSettingManager->SettingsMain.Menu;
+		if (!TitleFont || !TextFont) {
+			// Rye straight from the DLL; the registration lasts as long as the game.
+			static HANDLE rye = NULL;
+			DWORD fonts = 0;
+			if (!rye) rye = AddFontMemResourceEx((void*)RyeTtf, RyeTtfSize, NULL, &fonts);
+			const char* body = menu.PlainFont ? "Segoe UI" : "Rye";
+			if (FAILED(D3DXCreateFontA(device, px(52), 0, FW_NORMAL, 1, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Rye", &TitleFont)) ||
+				FAILED(D3DXCreateFontA(device, px(29), 0, FW_NORMAL, 1, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, body, &TextFont))) {
+				Logger::Log("CompileSplash: could not create the font, no compile screen");
+				FontFailed = true;
+				backBuffer->Release();
+				return;
+			}
+		}
+
+		const D3DCOLOR accent = Rgb(menu.AccentColor), background = Rgb(menu.BackgroundColor), panel = Rgb(menu.PanelColor),
+			frame = Rgb(menu.FrameColor), text = Rgb(menu.TextColor);
+		const D3DCOLOR saddle = Mix(frame, accent, 0.18f), outline = Mix(frame, 0xFF000000, 0.35f), amber = Mix(accent, frame, 0.18f),
+			muted = Mix(text, background, 0.42f);
+
 		device->GetRenderTarget(0, &oldTarget);
 		device->GetViewport(&oldViewport);
 		device->SetRenderTarget(0, backBuffer);
 
-		D3DSURFACE_DESC desc;
-		backBuffer->GetDesc(&desc);
-		const LONG w = (LONG)desc.Width, mid = (LONG)desc.Height / 2;
 		const unsigned total = Total > Processed ? Total : Processed;
 		const float done = total ? (float)Processed / total : 0.0f;
+		device->Clear(0, NULL, D3DCLEAR_TARGET, background, 1.0f, 0);
 
-		// Bar: grey frame, dark inside, blue fill.
-		const LONG barW = w / 2, barH = 22, x0 = (w - barW) / 2, y0 = mid + 4;
-		D3DRECT frame = { x0 - 2, y0 - 2, x0 + barW + 2, y0 + barH + 2 };
-		D3DRECT inside = { x0, y0, x0 + barW, y0 + barH };
-		D3DRECT fill = { x0, y0, x0 + (LONG)(barW * done), y0 + barH };
-		device->Clear(0, NULL, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0, 0, 0), 1.0f, 0);
-		device->Clear(1, &frame, D3DCLEAR_TARGET, D3DCOLOR_XRGB(110, 110, 110), 1.0f, 0);
-		device->Clear(1, &inside, D3DCLEAR_TARGET, D3DCOLOR_XRGB(20, 20, 20), 1.0f, 0);
-		if (fill.x2 > fill.x1) device->Clear(1, &fill, D3DCLEAR_TARGET, D3DCOLOR_XRGB(60, 140, 255), 1.0f, 0);
+		// Title board with a gold inner line and a star under the title.
+		const LONG boardW = min(px(1180), w - px(40)), bx0 = (w - boardW) / 2, by0 = mid - px(230), by1 = mid - px(30);
+		Fill(device, bx0, by0, bx0 + boardW, by1, panel);
+		Frame(device, bx0, by0, bx0 + boardW, by1, px(4), saddle);
+		Frame(device, bx0 + px(10), by0 + px(10), bx0 + boardW - px(10), by1 - px(10), max(1L, px(2)), accent);
+		const LONG ruleY = by0 + px(140), cx = w / 2;
+		Fill(device, cx - px(190), ruleY, cx - px(20), ruleY + max(1L, px(2)), accent);
+		Fill(device, cx + px(20), ruleY, cx + px(190), ruleY + max(1L, px(2)), accent);
+		Star(device, (float)cx, (float)ruleY, 12.0f * scale, accent);
+
+		// Progress bar: gold frame, panel inside, gradient fill.
+		const LONG barW = w / 2, barH = px(40), x0 = (w - barW) / 2, y0 = mid + px(55), inset = px(5);
+		Fill(device, x0, y0, x0 + barW, y0 + barH, panel);
+		Frame(device, x0, y0, x0 + barW, y0 + barH, max(1L, px(2)), accent);
+		const LONG fx0 = x0 + inset, fx1 = fx0 + (LONG)((barW - inset * 2) * done), fy0 = y0 + inset, fh = barH - inset * 2;
+		for (LONG band = 0; band < 8; band++)
+			Fill(device, fx0, fy0 + fh * band / 8, fx1, fy0 + fh * (band + 1) / 8, Mix(accent, saddle, band / 8.0f));
 
 		if (SUCCEEDED(device->BeginScene())) {
-			RECT title = { 0, mid - 80, w, mid - 40 };
-			RECT status = { 0, mid - 36, w, mid - 6 };
-			RECT note = { 0, y0 + barH + 12, w, y0 + barH + 42 };
-			char text[160];
-			sprintf_s(text, "Compiling shaders...  %u / %u  (%d%%)", Processed, total, (int)(done * 100.0f));
-			TitleFont->DrawTextA(NULL, "NVGX: New Vegas Graphics Extender", -1, &title, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP, D3DCOLOR_XRGB(90, 170, 255));
-			TextFont->DrawTextA(NULL, text, -1, &status, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP, D3DCOLOR_XRGB(230, 230, 230));
-			TextFont->DrawTextA(NULL, "Only on the first start or after an update or settings change. The game has not frozen.", -1, &note, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP, D3DCOLOR_XRGB(150, 150, 150));
+			char status[160];
+			sprintf_s(status, "Compiling shaders...  %u / %u  (%d%%)", Processed, total, (int)(done * 100.0f));
+			const char* name = "NVGX: New Vegas Graphics Extender";
+			const LONG o = max(1L, px(3));
+			for (LONG x = -1; x <= 1; x++)
+				for (LONG y = -1; y <= 1; y++)
+					if (x || y) Text(TitleFont, name, w, by0 + px(40), by0 + px(110), outline, x * o, y * o);
+			Text(TitleFont, name, w, by0 + px(40), by0 + px(110), Mix(text, amber, 0.5f));
+			Text(TextFont, status, w, mid, mid + px(44), text);
+			Text(TextFont, "Only on the first start or after an update or settings change. The game has not frozen.", w, y0 + barH + px(18), y0 + barH + px(62), muted);
 			device->EndScene();
 		}
 		device->Present(NULL, NULL, NULL, NULL);

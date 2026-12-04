@@ -55,6 +55,13 @@ public:
 		float	CirrusStrength;				// the thin high cirrus layer's strength, 0 = off (no cost beyond two taps)
 		float	CirrusAltitude;				// metres above sea level
 		float	CirrusSize;					// metres per tile of the cirrus texture
+		float	MidStrength;				// the mid-level sheet's strength, 0 = off (a look's MidStrength multiplies it)
+		float	MidAltitude;				// metres above sea level
+		float	MidSize;					// metres per tile of its pattern
+		float	MidBands;					// 0 uniform clumps .. 1 rolls
+		float	MidShadow;					// its share in the cloud shadows
+		bool	MidDebug;					// the mid layer (and cirrus) alone
+		float	MarchSpacing;				// 0: even march steps; higher: finer near side, coarser behind
 	};
 	SettingsStruct	Settings = {};
 
@@ -77,6 +84,8 @@ public:
 		D3DXVECTOR4	ReflectData;		// x: strength, yz: the reflection target's size (texels), w: the far plane's depth
 		D3DXVECTOR4	Tint;		// xyz: the weather's cloud colour now (linear, brightness 1), w: WeatherTint
 		D3DXVECTOR4	Blend;		// x: look fade 0..1 (0 = only slot A is sampled), y: 1 when the two looks' shape sets differ
+		D3DXVECTOR4	Mid;		// x: mid layer strength, y: altitude (m), z: tile (m), w: bands
+		D3DXVECTOR4	Mid2;		// x: share in the cloud shadows, y: debug
 		D3DXVECTOR4	Cirrus;		// x: cirrus density of look A (0 = none), y: of look B, z: altitude (m), w: texture tile (m)
 	};
 	ConstantsStruct	Constants = {};
@@ -145,6 +154,9 @@ public:
 		float ShapeSmoothing = 0, CumulusShape = 0, TypeBias = 0, DetailMix = 0, Darkness = 0;
 		float CirrusDensity = 1;	// multiplies the cirrus layer's density for this look (the Cirrus key names the texture)
 		float Tint[3] = { 1, 1, 1 };
+		float MidStrength = 0;	// mid-level sheet in this look (multiplies the Main MidStrength; 0 = this look has none)
+		float MidAltitude = 0;	// its height in metres, 0 = the Main MidAltitude
+		float MidBands = -1;	// 0 clumps .. 1 rolls, -1 = the Main MidBands
 		int Storminess = -1;	// lightning (LIGHTNING_PLAN): 0 none, 1 rare far, 2 normal, 3 heavy; -1 = not set (the weather decides)
 	};
 	struct Look {

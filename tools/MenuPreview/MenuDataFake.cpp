@@ -160,6 +160,7 @@ namespace {
 		void ApplyChanges() override {}
 		bool HasUnsaved() override { return Unsaved; }
 		void Save() override { Unsaved = false; }
+		std::string SaveDestination() override { return ""; }
 		void Revert(const std::set<std::string>&) override { User.clear(); PresetUser.clear(); Unsaved = false; }
 
 		// ---- shaders
@@ -219,6 +220,8 @@ namespace {
 			int r, g, b;
 			if (sscanf(n.Value, "%d,%d,%d", &r, &g, &b) == 3) { out[0] = (unsigned char)r; out[1] = (unsigned char)g; out[2] = (unsigned char)b; }
 		}
+		bool ForceRain(bool, std::string& message) override { message = "Not in the preview."; return false; }
+		bool ForceSnow(bool, std::string& message) override { message = "Not in the preview."; return false; }
 		bool CursorMatchesAccent() override {
 			MenuNode n;
 			return !FillNode(n, "Main.Menu.Style", "CursorMatchesAccent") || atoi(n.Value) != 0;
@@ -356,3 +359,8 @@ namespace Preview {
 
 // The game checks for another mod's SKYTEX shader (VolumetricClouds.cpp); the preview has none.
 bool VolumetricCloudsSkyTexConflict() { return false; }
+
+// The Lightning page's test tools live in the effect; the preview has none.
+std::vector<std::string> LightningKindNames() { return {}; }
+void LightningStrikeNow(const std::string&, float) {}
+bool LightningInfo(std::string&) { return false; }

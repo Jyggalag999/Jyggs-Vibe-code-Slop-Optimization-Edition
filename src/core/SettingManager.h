@@ -172,6 +172,7 @@ struct SettingsMainStruct {
 		UInt8	TextColor[3];
 		UInt8	CursorColor[3];
 		bool	CursorMatchesAccent;
+		bool	PlainFont;			// body text in Inter instead of Rye
 	};
 
 	struct PurgerStruct {

@@ -68,6 +68,13 @@ void VolumetricCloudsEffect::UpdateSettings() {
 	Settings.CirrusStrength = std::clamp(TheSettingManager->GetSettingF(section, "CirrusStrength"), 0.0f, 2.0f);
 	Settings.CirrusAltitude = std::clamp(TheSettingManager->GetSettingF(section, "CirrusAltitude"), 3000.0f, 20000.0f);
 	Settings.CirrusSize = std::clamp(TheSettingManager->GetSettingF(section, "CirrusSize"), 10000.0f, 400000.0f);
+	Settings.MidStrength = std::clamp(TheSettingManager->GetSettingF(section, "MidStrength"), 0.0f, 2.0f);
+	Settings.MidAltitude = std::clamp(TheSettingManager->GetSettingF(section, "MidAltitude"), 2000.0f, 15000.0f);
+	Settings.MidSize = std::clamp(TheSettingManager->GetSettingF(section, "MidSize"), 2000.0f, 100000.0f);
+	Settings.MidBands = std::clamp(TheSettingManager->GetSettingF(section, "MidBands"), 0.0f, 1.0f);
+	Settings.MidShadow = std::clamp(TheSettingManager->GetSettingF(section, "MidShadow"), 0.0f, 1.0f);
+	Settings.MidDebug = TheSettingManager->GetSettingI(section, "MidDebug") != 0;
+	Settings.MarchSpacing = std::clamp(TheSettingManager->GetSettingF(section, "MarchSpacing"), 0.0f, 0.9f);
 	// A change of the settings the coverage comes from shows at once (not eased in over a minute like a weather change).
 	// Kept cheap: this runs on every fast setting write (preset blends).
 	if (memcmp(before.Coverage, Settings.Coverage, sizeof(Settings.Coverage)) || before.FromWeatherTextures != Settings.FromWeatherTextures)
@@ -91,6 +98,8 @@ void VolumetricCloudsEffect::RegisterConstants() {
 	TheShaderManager->RegisterConstant("TESR_CloudsShadow", &Constants.Shadow);
 	TheShaderManager->RegisterConstant("TESR_CloudsBlend", &Constants.Blend);
 	TheShaderManager->RegisterConstant("TESR_CloudsCirrus", &Constants.Cirrus);
+	TheShaderManager->RegisterConstant("TESR_CloudsMid", &Constants.Mid);
+	TheShaderManager->RegisterConstant("TESR_CloudsMid2", &Constants.Mid2);
 	TheShaderManager->RegisterConstant("TESR_CloudsReflectInvVP", (D3DXVECTOR4*)&Constants.ReflectInvVP);
 	TheShaderManager->RegisterConstant("TESR_CloudsHistoryViewProj", (D3DXVECTOR4*)&Constants.HistoryViewProj);
 	TheShaderManager->RegisterConstant("TESR_CloudsReflectData", &Constants.ReflectData);
@@ -380,6 +389,7 @@ void VolumetricCloudsEffect::LoadLooks() {
 				number(t, "Turbulence", p.Turbulence); number(t, "WindSpeed", p.WindSpeed); number(t, "WeatherTint", p.WeatherTint);
 				number(t, "ShapeSmoothing", p.ShapeSmoothing); number(t, "CumulusShape", p.CumulusShape); number(t, "TypeBias", p.TypeBias);
 				number(t, "DetailMix", p.DetailMix); number(t, "Darkness", p.Darkness); number(t, "CirrusDensity", p.CirrusDensity);
+				number(t, "MidStrength", p.MidStrength); number(t, "MidAltitude", p.MidAltitude); number(t, "MidBands", p.MidBands);
 				text(t, "Cirrus", look.cirrusName);
 				{ float storm = -1.0f; number(t, "Storminess", storm); p.Storminess = (int)std::lround(storm); }
 				auto tint = t.find("Tint");
@@ -698,6 +708,17 @@ void VolumetricCloudsEffect::UpdateLooks(Sky* sky, float dt) {
 		const Look* cb = fadeT >= 0.0f && lookB ? lookB : lookA;
 		Constants.Cirrus = D3DXVECTOR4(lookA->cirrus ? lookA->params.CirrusDensity * Settings.CirrusStrength : 0.0f,
 			cb->cirrus ? cb->params.CirrusDensity * Settings.CirrusStrength : 0.0f, Settings.CirrusAltitude, Settings.CirrusSize);
+	}
+	// mid layer: each look's own strength, height and banding, blended by the fade
+	{
+		auto altitude = [&](const LookParams& p) { return p.MidAltitude > 0.0f ? p.MidAltitude : Settings.MidAltitude; };
+		auto bands = [&](const LookParams& p) { return p.MidBands >= 0.0f ? p.MidBands : Settings.MidBands; };
+		const float strength = LerpF(a.MidStrength, b.MidStrength, k) * Settings.MidStrength;
+		// a look without the layer keeps the other's height and banding while fading
+		const LookParams& from = a.MidStrength > 0.0f ? a : b;
+		const LookParams& to = b.MidStrength > 0.0f ? b : from;
+		Constants.Mid = D3DXVECTOR4(strength, LerpF(altitude(from), altitude(to), k), Settings.MidSize, LerpF(bands(from), bands(to), k));
+		Constants.Mid2 = D3DXVECTOR4(Settings.MidShadow, Settings.MidDebug ? 1.0f : 0.0f, Settings.MarchSpacing, 0.0f);
 	}
 }
 
@@ -1154,9 +1175,10 @@ void VolumetricCloudsEffect::RenderClouds(IDirect3DDevice9* Device, IDirect3DSur
 	resetHistory = false;
 	Constants.Blocks.z = order[frame % 4][0];
 	Constants.Blocks.w = order[frame % 4][1];
-	// The march jitter is frac(noise + March.z * 0.618) in 32-bit floats: wrapped at 4096 (a multiple of 4, so the 2 x 2
-	// order stays in step) so it keeps fine offsets however long the session runs.
-	Constants.March.z = (float)(frame % 4096);
+	// The march jitter is frac(noise + March.z * 0.618) in 32-bit floats. March.z counts a pixel's own updates (one frame in
+	// four), so its offsets walk the golden-ratio sequence; counting frames moved them 0.47 each time and they landed in pairs.
+	// Wrapped so it keeps fine offsets however long the session runs.
+	Constants.March.z = (float)((frame / 4) % 1024);
 
 	Textures.HistoryRead = Textures.HistoryTexture[read];
 	ProbeLayer(Device);

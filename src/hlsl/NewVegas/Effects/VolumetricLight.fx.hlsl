@@ -6,6 +6,10 @@ float4 TESR_ShadowFade;
 float4 TESR_VolumetricLightData;
 float4 TESR_VolumetricLightData2;
 float4 TESR_VolumetricLightData3;
+float4 TESR_VolumetricLightClouds; // x cloud shafts (0 = off), y their range (m)
+float4 TESR_CloudsShadow; // y: cloud shadow map range (m), z: map size
+float4 TESR_CloudsShape; // x: cloud base (m)
+float4 TESR_SunDirection;
 float4 TESR_VolumetricLightLayout;
 float4x4 TESR_VolumetricLightReproject;
 float4x4 TESR_ShadowCameraToLightTransformNear;
@@ -26,6 +30,7 @@ sampler2D TESR_VolumetricLightMarch : register(s3) = sampler_state { ADDRESSU = 
 sampler2D TESR_VolumetricLightBuffer : register(s4) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_VolumetricLightTemp : register(s5) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_VolumetricLightHistory : register(s6) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+sampler2D TESR_CloudShadow : register(s7) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 texture NoTexture;
 
 static const float Strength = TESR_VolumetricLightData.x;
@@ -86,6 +91,23 @@ float MarchShadow(float3 position) {
 	return GetLightAmountValueEVSM4(moments, lightSpace.z, bias, bleed, TESR_ShadowFormatData.y);
 }
 
+// Sunlight the volumetric clouds let through at a point (absolute metres): the same lookup into their shadow map as
+// SunShadows' CloudShadowAt. 1 outside the map and above the cloud base.
+float CloudSunAt(float3 world) {
+	float range = max(TESR_CloudsShadow.y, 1000.0);
+	float texel = range / max(TESR_CloudsShadow.z, 256.0);
+	float2 centre = floor(TESR_CameraPosition.xy / 70.0 / texel) * texel;
+	float3 light = normalize(TESR_SunDirection.xyz);
+	light.z = max(light.z, 0.25);
+	light = normalize(light);
+	float2 q = world.xy + light.xy * ((TESR_CloudsShape.x - world.z) / light.z);
+	float2 suv = (q - centre) / range + 0.5;
+	float2 edge = min(suv, 1.0 - suv);
+	float inside = saturate(min(edge.x, edge.y) * 10.0) * saturate((TESR_CloudsShape.x - world.z) / 50.0);
+	return lerp(1.0, tex2Dlod(TESR_CloudShadow, float4(suv, 0, 0)).r, inside);
+}
+
+#define CLOUDSTEPS 20
 float4 MarchPS(VSOUT IN, float2 vpos : VPOS) : COLOR0 {
 	float2 uv = (vpos + 0.5) * LowTexel;
 	float depth = readDepthLod(uv - 0.5 * (LowTexel - TESR_ReciprocalResolution.xy));
@@ -105,7 +127,26 @@ float4 MarchPS(VSOUT IN, float2 vpos : VPOS) : COLOR0 {
 		all += transmittance;
 	}
 	float scattered = sigma * dt;
-	return float4(lit * scattered, all * scattered, depth / farZ, 1.0);
+	float2 air = float2(lit, all) * scattered;
+	// Cloud shafts: the clouds' shadows on the air, near and kilometres out. The sun shadow maps end long before the
+	// clouds' shadows show any shape, so past MarchDistance only the cloud shadow map is read.
+	[branch] if (TESR_VolumetricLightClouds.x > 0.0) {
+		float3 camera = TESR_CameraPosition.xyz / 70.0;
+		float3 dir = normalize(ray);
+		float toMetres = length(ray) / 70.0;
+		// the near air is too small to hold a cloud's shadow edge: one tap for all of it
+		air.r *= lerp(1.0, CloudSunAt(camera + dir * (0.5 * planar * toMetres)), saturate(TESR_VolumetricLightClouds.x));
+		float range = TESR_VolumetricLightClouds.y;
+		float end = isSky > 0.0 ? range : min(depth * toMetres, range);
+		if (dir.z > 0.001) end = min(end, max(TESR_CloudsShape.x - camera.z, 0.0) / dir.z);   // nothing above the cloud base
+		float start = min(planar * toMetres, end);
+		float through = 0.0;
+		[loop] for (float k = 0.0; k < CLOUDSTEPS; k += 1.0)
+			through += CloudSunAt(camera + dir * lerp(start, end, (k + offset) / CLOUDSTEPS));
+		float amount = 0.3 * TESR_VolumetricLightClouds.x * saturate((end - start) / range);
+		air += float2(through / CLOUDSTEPS, 1.0) * amount;
+	}
+	return float4(air, depth / farZ, 1.0);
 }
 
 float HistoryAt(float2 position, float expected01, out float2 history) {

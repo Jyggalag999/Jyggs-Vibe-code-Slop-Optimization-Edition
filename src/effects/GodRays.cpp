@@ -4,6 +4,9 @@
 void GodRaysEffect::UpdateConstants() {
 	Constants.Data.z = std::lerp(nightMult, dayMult, TheShaderManager->GameState.transitionCurve);
 	Constants.Ray.w = rayVisibility * sunGlareEnabled ? TheShaderManager->ShaderConst.sunGlare : 1.0;
+	// the cloud buffer is only current while the volumetric clouds are drawn
+	VolumetricCloudsEffect* clouds = TheShaderManager->Effects.VolumetricClouds;
+	Constants.Cloud.x = clouds && clouds->Enabled && clouds->Effect && clouds->ShouldRender() ? cloudMask : 0.0f;
 }
 
 void GodRaysEffect::UpdateSettings(){
@@ -22,12 +25,15 @@ void GodRaysEffect::UpdateSettings(){
 	Constants.Data.x = TheSettingManager->GetSettingF("Shaders.GodRays.Main", "LightShaftPasses");
 	Constants.Data.y = TheSettingManager->GetSettingF("Shaders.GodRays.Main", "Luminance");
 	Constants.Data.w = TheSettingManager->GetSettingF("Shaders.GodRays.Main", "TimeEnabled");
+	cloudMask = std::clamp(TheSettingManager->GetSettingF("Shaders.GodRays.Main", "CloudMask"), 0.0f, 1.0f);
+	Constants.Cloud.y = TheSettingManager->GetSettingI("Shaders.GodRays.Main", "Dither") != 0 ? 1.0f : 0.0f;
 }
 
 void GodRaysEffect::RegisterConstants() {
 	TheShaderManager->RegisterConstant("TESR_GodRaysRay", &Constants.Ray);
 	TheShaderManager->RegisterConstant("TESR_GodRaysRayColor", &Constants.RayColor);
 	TheShaderManager->RegisterConstant("TESR_GodRaysData", &Constants.Data);
+	TheShaderManager->RegisterConstant("TESR_GodRaysCloud", &Constants.Cloud);
 }
 
 void GodRaysEffect::RegisterTextures() {

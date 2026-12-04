@@ -17,6 +17,8 @@ void VolumetricLightEffect::UpdateSettings() {
 	Settings.Temporal = std::clamp(TheSettingManager->GetSettingF(section, "Temporal"), 0.0f, 0.97f);
 	Settings.BlurRadius = std::clamp(TheSettingManager->GetSettingF(section, "BlurRadius"), 0.0f, 8.0f);
 	Settings.RainStrength = std::clamp(TheSettingManager->GetSettingF(section, "RainStrength"), 0.0f, 1.0f);
+	Settings.CloudShafts = std::clamp(TheSettingManager->GetSettingF(section, "CloudShafts"), 0.0f, 2.0f);
+	Settings.CloudShaftRange = std::clamp(TheSettingManager->GetSettingF(section, "CloudShaftRange"), 1000.0f, 15000.0f);
 }
 
 void VolumetricLightEffect::RegisterConstants() {
@@ -24,6 +26,7 @@ void VolumetricLightEffect::RegisterConstants() {
 	TheShaderManager->RegisterConstant("TESR_VolumetricLightData2", &Constants.Data2);
 	TheShaderManager->RegisterConstant("TESR_VolumetricLightData3", &Constants.Data3);
 	TheShaderManager->RegisterConstant("TESR_VolumetricLightLayout", &Constants.Layout);
+	TheShaderManager->RegisterConstant("TESR_VolumetricLightClouds", &Constants.Clouds);
 	TheShaderManager->RegisterConstant("TESR_VolumetricLightReproject", (D3DXVECTOR4*)&Constants.Reproject);
 }
 
@@ -54,6 +57,10 @@ void VolumetricLightEffect::UpdateConstants() {
 	Constants.Data2.y = std::lerp(n.Anisotropy, d.Anisotropy, day);
 	Constants.Data2.z = fade;
 	Constants.Data3.y = Settings.BlurRadius;
+	// the cloud shadow map is only drawn while the volumetric clouds cast shadows
+	const VolumetricCloudsEffect* clouds = TheShaderManager->Effects.VolumetricClouds;
+	Constants.Clouds.x = clouds && clouds->Constants.Shadow.x > 0.0f ? Settings.CloudShafts : 0.0f;
+	Constants.Clouds.y = Settings.CloudShaftRange;
 }
 
 bool VolumetricLightEffect::ShouldRender() {

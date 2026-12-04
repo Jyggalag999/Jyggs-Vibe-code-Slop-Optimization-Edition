@@ -37,7 +37,7 @@ namespace {
 		ImGui::TableNextColumn();
 		const bool canOpen = Data().PresetEditor();
 		ImGui::BeginDisabled(!canOpen);
-		if (ImGui::SmallButton("Open")) {
+		if (MenuWidgets::SmallButton("Open")) {
 			PresetsPage::OpenFile(path, label, feature, preset);
 			gTab = 0;
 		}
@@ -106,7 +106,7 @@ namespace {
 				}
 			}
 			static std::string dumpMsg;
-			if (ImGui::Button("Dump weathers")) { Data().DumpWeathers(dumpMsg); }
+			if (MenuWidgets::Button("Dump weathers")) { Data().DumpWeathers(dumpMsg); }
 			Tip("Write every weather of the load order to Data\\KEYWORDS\\NVR_Weathers.ini, grouped by the plugin that created it (WeatherID=Weather_WeatherID). Edit the right side to point many weathers at one NVR preset. A re-dump keeps every line and only adds new weathers.");
 			if (!dumpMsg.empty()) { ImGui::PushTextWrapPos(0.0f); Muted(dumpMsg.c_str()); ImGui::PopTextWrapPos(); }
 			ImGui::Spacing();
@@ -142,7 +142,7 @@ namespace {
 				const std::string fileName = top + "_" + pick;
 				ImGui::SameLine();
 				ImGui::BeginDisabled(!isSlot);
-				if (ImGui::Button(isSlot ? ("Save slot preset for " + top).c_str() : "Save slot preset")) {
+				if (MenuWidgets::Button(isSlot ? ("Save slot preset for " + top).c_str() : "Save slot preset")) {
 					std::string msg;
 					slotMsgError = !Data().SaveLocationSlotPreset(pick, msg);
 					slotMsg = msg;
@@ -211,7 +211,7 @@ namespace {
 			ImGui::Spacing();
 		}
 
-		ImGui::Checkbox("Show values from the default preset too", &gShowAll);
+		MenuWidgets::Checkbox("Show values from the default preset too", &gShowAll);
 
 		for (int f = 0; f < Locations::FeatureCount; f++) {
 			const Locations::Resolution& r = st.Features[f];
@@ -237,7 +237,7 @@ namespace {
 						ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch, 2.2f);
 						ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.2f);
 						ImGui::TableSetupColumn("From preset", ImGuiTableColumnFlags_WidthStretch, 1.6f);
-						ImGui::TableHeadersRow();
+						MenuWidgets::TableHeadersRow();
 						int shown = 0;
 						for (const Locations::ResolvedValue& v : r.values) {
 							if (!gShowAll && v.source == r.defaultPreset) continue;
@@ -294,7 +294,7 @@ namespace {
 			Tip("Edited preset files that are not saved yet. They are kept while the game runs.");
 			ImGui::SameLine(0, style.ItemSpacing.x * 2.0f);
 		}
-		if (ImGui::Button("Reload", ImVec2(bw, 0))) Data().LocReload();
+		if (MenuWidgets::Button("Reload", ImVec2(bw, 0))) Data().LocReload();
 		Tip("Re-reads Data\\Config\\Cartographer and Data\\KEYWORDS and re-applies them to where you are now (blends if BlendSeconds > 0).");
 		ImGui::EndChild();
 	}

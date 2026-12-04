@@ -585,6 +585,7 @@ void LocationManager::ApplyNVR(const Target& aTarget, bool abInstant) {
 	std::vector<SettingChange> changes;
 	unsigned strings = 0;
 	for (const ResolvedValue& v : values) {
+		NotePresetKey(v.section, v.key);
 		if (IsStringSetting(v.section, v.key)) { strings += ApplyStringSetting(v.section, v.key, v.value); continue; }
 		float value;
 		if (!ParseValue(v.value, value)) continue;
@@ -1027,6 +1028,7 @@ void LocationManager::FillSlotCache(int aiSlot, int aiWhich, std::vector<Setting
 	else { Status.SlotPresetsB = slotNames; Status.LocationSlotPresetsB = r.locationSlotPresets; }
 	if (!r.valid) return;
 	for (const ResolvedValue& v : WithRestores(r)) {	// extra keys this slot doesn't set: the user's own value
+		NotePresetKey(v.section, v.key);
 		if (IsStringSetting(v.section, v.key)) { if (apDiscrete) ApplyStringSetting(v.section, v.key, v.value); continue; }	// text: switches with slot A
 		float value;
 		if (!ParseValue(v.value, value)) continue;
@@ -1378,8 +1380,134 @@ bool LocationManager::WritePresetValues(const std::string& fileName, const Resol
 		if (switches.size() > 4) list += ", ...";
 		arMessage += " Note: on/off switches saved (" + list + "). They flip at the start of a blend; turning an effect on can hitch once while it loads. Fade its strength instead if you see one.";
 	}
+	PendingSavedElsewhere();
 	Reload();	// pick up the new file; the values are already live, so nothing visible changes
 	TakeEditBaseline();
+	return true;
+}
+
+/* ---------------------------------------------------------------- the menu's Save */
+
+void LocationManager::NotePresetKey(const std::string& asSection, const std::string& asKey) {
+	PresetKeys.emplace(Lower(asSection + ":" + asKey), std::make_pair(asSection, asKey));
+}
+
+void LocationManager::PendingSavedElsewhere() {
+	for (auto it = PendingEdits.begin(); it != PendingEdits.end();) {
+		if (_strnicmp(it->second.Section.c_str(), "Shaders.", 8)) { ++it; continue; }
+		NotePresetKey(it->second.Section, it->second.Key);
+		it = PendingEdits.erase(it);
+	}
+}
+
+std::string LocationManager::LiveText(const std::string& asSection, const std::string& asKey, int aiType) const {
+	if (aiType == SettingManager::Configuration::NodeType::String) return GetStringSetting(asSection, asKey);
+	const float live = TheSettingManager->GetSettingF(asSection.c_str(), asKey.c_str());
+	char text[64];
+	if (aiType == SettingManager::Configuration::NodeType::Boolean) snprintf(text, sizeof(text), "%s", live != 0.0f ? "true" : "false");
+	else if (aiType == SettingManager::Configuration::NodeType::Integer) snprintf(text, sizeof(text), "%d", (int)live);
+	else snprintf(text, sizeof(text), "%.6g", live);
+	return text;
+}
+
+std::string LocationManager::EditTarget(const char* asSection, const char* asKey) {
+	if (!Active() || !CurrentTarget.Form || !Config.Features[FeatureNVR].Active()) return std::string();
+	if (_strnicmp(asSection, "Shaders.", 8)) return std::string();
+	const Resolution& stack = Status.Features[FeatureNVR];
+	if (!stack.valid) return std::string();
+	// A time slot is picked on the weather page: the values on screen are that slot's, so its preset gets them.
+	if (!SlotPreview.empty() && _stricmp(SlotPreview.c_str(), "Plain")) {
+		const bool weather = !CurrentTarget.Interior && Status.WeatherLayerOn && !Status.Weather.empty();
+		const std::string ofWeather = weather ? WeatherFileName(Status.Weather, SlotPreview, false) : std::string();
+		const std::string ofPlace = Status.LocationTopPreset.empty() ? std::string() : Status.LocationTopPreset + "_" + SlotPreview;
+		const auto& presets = Config.Features[FeatureNVR].Presets;
+		if (!ofWeather.empty() && presets.count(Lower(ofWeather))) return ofWeather;
+		if (!ofPlace.empty() && presets.count(Lower(ofPlace))) return ofPlace;
+		return !ofWeather.empty() ? ofWeather : ofPlace;
+	}
+	return SaveTargetFor(stack, Status.LocationTopPreset, asSection, asKey);
+}
+
+void LocationManager::NoteMenuEdit(const char* asSection, const char* asKey) {
+	const int type = TheSettingManager->GetSettingType(asSection, asKey);
+	if (type < 0 || TheSettingManager->IsPresetOverridden(asSection, asKey)) return;	// Performance preset values have their own place in the toml
+	PendingEdit e;
+	e.Section = asSection;
+	e.Key = asKey;
+	e.Type = type;
+	e.Value = LiveText(e.Section, e.Key, type);
+	e.Target = EditTarget(asSection, asKey);
+	PendingEdits[Lower(e.Target + "|" + e.Section + ":" + e.Key)] = e;
+}
+
+std::string LocationManager::SaveDestination() const {
+	std::vector<std::string> files;
+	bool toml = false;
+	for (const auto& item : PendingEdits) {
+		if (item.second.Target.empty()) { toml = true; continue; }
+		const std::string name = item.second.Target + ".ini";
+		bool seen = false;
+		for (const std::string& f : files) if (!_stricmp(f.c_str(), name.c_str())) seen = true;
+		if (!seen) files.push_back(name);
+	}
+	if (files.empty()) return std::string();
+	std::string out;
+	for (const std::string& f : files) out += (out.empty() ? "" : ", ") + f;
+	return toml ? out + " + settings file" : out;
+}
+
+bool LocationManager::SaveMenuEdits(std::string& arMessage) {
+	std::unordered_map<std::string, std::vector<std::string>> byFile;	// target -> PendingEdits ids
+	for (const auto& item : PendingEdits) if (!item.second.Target.empty()) byFile[item.second.Target].push_back(item.first);
+
+	const FeatureConfig& fc = Config.Features[FeatureNVR];
+	std::unordered_set<std::string> inDefault;
+	for (const ResolvedValue& v : Status.Features[FeatureNVR].values) if (!v.extra) inDefault.insert(Lower(v.section + ":" + v.key));
+	std::string saved, failed;
+	std::vector<std::string> done;
+	for (const auto& file : byFile) {
+		const std::string path = Config.Root + "\\" + fc.PresetFolder + "\\" + file.first + ".ini";
+		IniDocument doc;
+		if (!doc.Load(path)) {
+			// only a time slot's preset may be new; an existing preset that cannot be read is not replaced
+			if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES) { failed += " " + file.first + ".ini could not be read."; continue; }
+			doc.Parse("");
+		}
+		for (const std::string& id : file.second) {
+			const PendingEdit& e = PendingEdits[id];
+			const std::string key = Lower(e.Section + ":" + e.Key);
+			// a key only presets of this place set: remember the user's own value for everywhere else
+			if (!inDefault.count(key) && !PresetKeys.count(key) && !ExtraOwned.count(key) && EditBaselineValid && EditBaseline.count(key))
+				ExtraOwned[key] = EditBaseline[key];
+			NotePresetKey(e.Section, e.Key);
+			doc.Set(e.Section, e.Key, e.Value);
+		}
+		std::string err;
+		if (!doc.Save(path, &err)) { failed += " " + file.first + ".ini: " + err + "."; continue; }
+		Logger::Log("[Locations] menu save: %zu value(s) to %s", file.second.size(), path.c_str());
+		saved += (saved.empty() ? "" : ", ") + file.first + ".ini (" + std::to_string(file.second.size()) + ")";
+		done.insert(done.end(), file.second.begin(), file.second.end());
+	}
+	// keys of a file that failed stay out of the toml too
+	for (const auto& file : byFile) for (const std::string& id : file.second) NotePresetKey(PendingEdits[id].Section, PendingEdits[id].Key);
+
+	TheSettingManager->SaveSettings();
+	for (const std::string& id : done) PendingEdits.erase(id);
+	for (auto it = PendingEdits.begin(); it != PendingEdits.end();) {
+		if (it->second.Target.empty()) it = PendingEdits.erase(it);
+		else ++it;
+	}
+	if (!byFile.empty()) {
+		Reload();	// pick up the new files; the values are already live
+		TakeEditBaseline();
+		TheSettingManager->hasUnsavedChanges = false;	// re-applying the presets is not an edit
+	}
+	if (!failed.empty()) {
+		TheSettingManager->hasUnsavedChanges = true;
+		arMessage = "Not everything was saved:" + failed;
+		return false;
+	}
+	arMessage = saved.empty() ? std::string("Settings saved.") : "Saved to " + saved + " and your settings file.";
 	return true;
 }
 

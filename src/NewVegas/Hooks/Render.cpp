@@ -448,6 +448,17 @@ void __fastcall SetShadersHook(BSShader* This, UInt32 edx, UInt32 PassIndex) {
 		Logger::Log("Error getting pixel shader for pass %s", Pointers::Functions::GetPassDescription(PassIndex));
 	}
 
+#ifdef NVR_DEV
+	// skin shader inventory: which of the game's skin shaders draw what (each pair logged once)
+	if (PixelShader && PixelShader->Name && !strncmp(PixelShader->Name, "SKIN", 4)) {
+		static std::unordered_set<std::string> seen;
+		const char* vs = VertexShader && VertexShader->Name ? VertexShader->Name : "?";
+		if (seen.size() < 64 && seen.insert(std::string(PixelShader->Name) + vs).second)
+			Logger::Log("[Skin] first bind: %s + %s, geometry '%s', %s", PixelShader->Name, vs, Geometry && Geometry->m_pcName ? Geometry->m_pcName : "?",
+				PixelShader->ShaderHandle == PixelShader->ShaderHandleBackup ? "game's pixel shader" : "ours");
+	}
+#endif
+
 	// trace pipeline active shaders
 	if (TheSettingManager->SettingsMain.Develop.DebugMode && !InterfaceManager->IsActive(Menu::MenuType::kMenuType_Console) && Global->OnKeyDown(TheSettingManager->SettingsMain.Develop.TraceShaders)) {
 		char Name[256];
@@ -467,10 +478,15 @@ void __fastcall SetShadersHook(BSShader* This, UInt32 edx, UInt32 PassIndex) {
 		afterWater = clouds->ReflectionCopyPending() && !VolumetricCloudsEffect::InReflections && PixelShader && PixelShader->Name && !strncmp(PixelShader->Name, "WATER", 5);
 	}
 	HiddenObjectCulling::OnBind(PixelShader);	// Vegas Shaders port: only lamp-only passes may be skipped
+	if (TheShaderManager->Shaders.HandBlood)	// first-person draws only (does nothing otherwise)
+		TheShaderManager->Shaders.HandBlood->OnBind(TheRenderManager->device, PixelShader ? PixelShader->Name : nullptr,
+			VertexShader ? VertexShader->Name : nullptr, Geometry ? Geometry->m_pcName : nullptr);
 	if (GpuProfiler::PreOn) GpuProfiler::PreStack(PixelShader ? PixelShader->Name : (VertexShader ? VertexShader->Name : NULL));
 	if (GpuProfiler::PreOn) GpuProfiler::PreBind(TheRenderManager->device, PreShaderId(PixelShader, VertexShader));
 	MaterialRulesDraw::Current[0] = -1.0f;	// new pass: NVR's SetupShader or another plugin may have written c197-c199, upload again
 	MaterialRulesDraw::ForObject(Geometry);
+	if (TheShaderManager->Shaders.ActorWetness)	// this draw's wetness (zero for anything that is not a wet actor)
+		TheShaderManager->Shaders.ActorWetness->OnBind(TheRenderManager->device, PixelShader ? PixelShader->Name : nullptr, Geometry);
 	if (GpuProfiler::WorldOn) GpuProfiler::WorldBind(TheRenderManager->device, ClassifyWorldPass(PixelShader));
 
 }
@@ -520,10 +536,13 @@ void __fastcall RenderFirstPersonHook(Main* This, UInt32 edx, NiDX9Renderer* Ren
 	// Clear the depth buffer before rendering first person model to prevent clipping with world objects & other artefacts
 	TheRenderManager->Clear(NULL, NiRenderer::kClear_ZBUFFER);
 	//ThisCall(0x00874C10, Global);
+	HandBloodShaders* hands = TheShaderManager->Shaders.HandBlood;
+	if (hands) hands->BeginFirstPerson(TheRenderManager->device);	// c218-c219: blood on the weapon and gloves
 	{
 		HiddenObjectCulling::Suspend notWorld;	// the weapon is not the world view
 		(*RenderFirstPerson)(This, Renderer, Geo, SkySun, RenderedTexture);
 	}
+	if (hands) hands->EndFirstPerson(TheRenderManager->device);
 	TheRenderManager->ResolveDepthBuffer(TheTextureManager->DepthTextureViewModel);
 	// 0xA0: TESMain::sp1stPersonAdjustedCamera, the camera whose frustum the call at 0x8752F2 (JohnnyGuitar's hook) sets
 	if (CombineDepthEffect* depth = TheShaderManager->Effects.CombineDepth) depth->OnFirstPersonRendered(*(NiCamera**)((UInt8*)This + 0xA0));
@@ -533,12 +552,14 @@ void __fastcall RenderFirstPersonHook(Main* This, UInt32 edx, NiDX9Renderer* Ren
 // (0xB98E80) and _Skinned (0xB99110). Before() may skip a later lamp-only pass of an object judged hidden; otherwise the original runs and After()
 // ends the occlusion query. The same detours upload the material rules per object (MaterialRulesDraw). Installed at deferred init, only when
 // culling or material rules/metal is on at start.
+static bool ActorWetPerObject = false;	// actor wetness: the detours also set each draw's wetness
 static void(__cdecl* RenderPassStandard)(void*, UInt32, UInt32, UInt32) = (void(__cdecl*)(void*, UInt32, UInt32, UInt32))0x00B98E80;
 static void(__cdecl* RenderPassSkinned)(void*, UInt32, UInt32, UInt32) = (void(__cdecl*)(void*, UInt32, UInt32, UInt32))0x00B99110;
 
 static void __cdecl RenderPassStandardHook(void* Pass, UInt32 Arg2, UInt32 Arg3, UInt32 Arg4) {
 	if (HiddenObjectCulling::Before(Pass, true)) return;
 	if (MaterialRulesDraw::PerObject && Pass) MaterialRulesDraw::ForObject(*(NiGeometry**)Pass);
+	if (ActorWetPerObject && Pass) TheShaderManager->Shaders.ActorWetness->ForObject(TheRenderManager->device, *(NiGeometry**)Pass);
 	RenderPassStandard(Pass, Arg2, Arg3, Arg4);
 	HiddenObjectCulling::After();
 }
@@ -546,18 +567,20 @@ static void __cdecl RenderPassStandardHook(void* Pass, UInt32 Arg2, UInt32 Arg3,
 static void __cdecl RenderPassSkinnedHook(void* Pass, UInt32 Arg2, UInt32 Arg3, UInt32 Arg4) {
 	if (HiddenObjectCulling::Before(Pass, true)) return;
 	if (MaterialRulesDraw::PerObject && Pass) MaterialRulesDraw::ForObject(*(NiGeometry**)Pass);
+	if (ActorWetPerObject && Pass) TheShaderManager->Shaders.ActorWetness->ForObject(TheRenderManager->device, *(NiGeometry**)Pass);
 	RenderPassSkinned(Pass, Arg2, Arg3, Arg4);
 	HiddenObjectCulling::After();
 }
 
 void InstallRenderPassDetours() {
-	if (HiddenObjectCulling::Installed || MaterialRulesDraw::PerObject) return;
+	if (HiddenObjectCulling::Installed || MaterialRulesDraw::PerObject || ActorWetPerObject) return;
 	const bool culling = TheSettingManager->SettingsMain.Main.HiddenObjectCulling;
 	const bool materials = !TheSettingManager->Original() && (TheSettingManager->GetSettingI("Shaders.PBR.Main", "Mode") == 2
 		|| TheSettingManager->GetSettingI("Shaders.PBR.MaterialRules", "Enabled") != 0 || TheSettingManager->GetSettingI("Shaders.PBR.Metal", "MetalOn") != 0);
 	if (!culling) Logger::Log("[HiddenObjectCulling] off (switch it on in the Performance page or the toml and restart)");
-	if (!culling && !materials) {
-		Logger::Log("[HiddenObjectCulling] no RenderPassImmediately detours installed (culling and material rules/metal off at start)");
+	const bool wetness = TheShaderManager->Shaders.ActorWetness && ActorWetnessShaders::CompiledIn();
+	if (!culling && !materials && !wetness) {
+		Logger::Log("[HiddenObjectCulling] no RenderPassImmediately detours installed (culling, material rules/metal and actor wetness off at start)");
 		return;
 	}
 	// Each entry: a jump there already means another plugin detoured it (Detours stacks on top; its code still runs through the trampoline).
@@ -572,6 +595,7 @@ void InstallRenderPassDetours() {
 	const LONG result = DetourTransactionCommit();
 	HiddenObjectCulling::Installed = culling && result == NO_ERROR;
 	MaterialRulesDraw::PerObject = materials && result == NO_ERROR;
+	ActorWetPerObject = wetness && result == NO_ERROR;
 	Logger::Log("[HiddenObjectCulling] RenderPassImmediately_Standard 0xB98E80 and _Skinned 0xB99110 detoured: %s (error %ld)", result == NO_ERROR ? "installed" : "FAILED, nothing changed", result);
 	if (MaterialRulesDraw::PerObject) Logger::Log("[PBR] material rules: per-object upload via RenderPassImmediately_Standard/_Skinned");
 }

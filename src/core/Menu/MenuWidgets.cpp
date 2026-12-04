@@ -40,9 +40,7 @@ void MutedF(const char* fmt, ...) {
 }
 
 void PageHeader(const char* title, const char* subtitle) {
-	ImGui::PushFont(MenuBackend::FontSemiBold());
-	ImGui::TextUnformatted(title);
-	ImGui::PopFont();
+	MenuTheme::Heading(title);
 	if (subtitle && *subtitle) Muted(subtitle);
 }
 
@@ -60,13 +58,15 @@ bool ToggleSwitch(const char* id, bool* value) {
 	const ImVec2 p1(p0.x + w, p0.y + h);
 	ImDrawList* dl = ImGui::GetWindowDrawList();
 	const bool hov = ImGui::IsItemHovered();
-	ImVec4 off = hov ? ImVec4(0.26f, 0.29f, 0.35f, 1.0f) : ImVec4(0.21f, 0.23f, 0.28f, 1.0f);
-	ImVec4 on = MenuTheme::Accent();
+	ImVec4 off = MenuTheme::Outline();
+	if (hov) { off.x += 0.05f; off.y += 0.05f; off.z += 0.05f; }
+	ImVec4 on = MenuTheme::Amber();
 	if (hov) { on.x = std::min(on.x + 0.06f, 1.0f); on.y = std::min(on.y + 0.06f, 1.0f); on.z = std::min(on.z + 0.06f, 1.0f); }
 	dl->AddRectFilled(p0, p1, ImGui::GetColorU32(*value ? on : off), h * 0.5f);
 	const float r = h * 0.5f - 3.0f;
 	const float cx = *value ? p1.x - h * 0.5f : p0.x + h * 0.5f;
-	dl->AddCircleFilled(ImVec2(cx, p0.y + h * 0.5f), r, IM_COL32(236, 238, 242, 255));
+	dl->AddRect(p0, p1, ImGui::GetColorU32(*value ? MenuTheme::Accent() : MenuTheme::Saddle()), h * 0.5f);
+	dl->AddCircleFilled(ImVec2(cx, p0.y + h * 0.5f), r, ImGui::GetColorU32(*value ? MenuTheme::Text() : MenuTheme::Muted()));
 	return pressed;
 }
 
@@ -99,10 +99,10 @@ int ToolbarButtons(const char* const* labels, int n, const bool* enabled, int pr
 		if (off) ImGui::BeginDisabled();
 		if (i == primary) {
 			ImGui::PushStyleColor(ImGuiCol_Button, MenuTheme::AccentDim());
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::Accent());
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, MenuTheme::AccentHover());
 			ImGui::PushStyleColor(ImGuiCol_ButtonActive, MenuTheme::Accent());
 		}
-		if (ImGui::Button(labels[i], ImVec2(std::max(each, minW), 0))) clicked = i;
+		if (Button(labels[i], ImVec2(std::max(each, minW), 0))) clicked = i;
 		if (i == primary) ImGui::PopStyleColor(3);
 		if (off) ImGui::EndDisabled();
 	}
@@ -127,7 +127,7 @@ bool SplitterV(const char* id, float* width, float minW, float maxW, float heigh
 	const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
 	const float x = (a.x + b.x) * 0.5f;
 	ImGui::GetWindowDrawList()->AddLine(ImVec2(x, a.y + 2.0f), ImVec2(x, b.y - 2.0f),
-		ImGui::GetColorU32(active ? MenuTheme::Accent() : hov ? MenuTheme::Muted() : ImGui::GetStyleColorVec4(ImGuiCol_Border)), 1.0f);
+		ImGui::GetColorU32(active ? MenuTheme::Accent() : hov ? MenuTheme::Muted() : ImVec4(0.0f, 0.0f, 0.0f, 0.0f)), 1.0f);
 	ImGui::SameLine(0, 0);
 	return active;
 }
@@ -136,13 +136,92 @@ bool TabButton(const char* label, bool active) {
 	const ImGuiStyle& style = ImGui::GetStyle();
 	const float w = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f + 14.0f * MenuBackend::Scale();
 	ImGui::PushStyleColor(ImGuiCol_Button, active ? MenuTheme::AccentDim() : ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-	const bool clicked = ImGui::Button(label, ImVec2(w, 0));
+	const bool clicked = Button(label, ImVec2(w, 0));
 	ImGui::PopStyleColor();
 	if (active) {
 		const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
 		ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, b.y), ImGui::GetColorU32(MenuTheme::Accent()), 2.0f);
 	}
 	return clicked;
+}
+
+// ImGui draws the button with a clear face; the gradient and gold edge go under its text from the colors in force,
+// so call sites that push their own button colors keep working.
+static bool WesternButton(const char* label, ImVec2 size, bool compact) {
+	ImGui::PushFont(MenuTheme::HeadingFont());
+	const ImGuiStyle& style = ImGui::GetStyle();
+	// Callers size buttons with the body font; Rye is wider.
+	if (size.x > 0.0f) size.x = std::max(size.x, ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 2.0f);
+	const ImVec4 face[3] = { style.Colors[ImGuiCol_Button], style.Colors[ImGuiCol_ButtonHovered], style.Colors[ImGuiCol_ButtonActive] };
+	const ImVec4 clear(0.0f, 0.0f, 0.0f, 0.0f);
+	static ImDrawListSplitter layers;
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	layers.Split(list, 2);
+	layers.SetCurrentChannel(list, 1);
+	ImGui::PushStyleColor(ImGuiCol_Button, clear);
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, clear);
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, clear);
+	ImGui::PushStyleColor(ImGuiCol_Border, clear);
+	const bool clicked = compact ? ImGui::SmallButton(label) : ImGui::Button(label, size);
+	ImGui::PopStyleColor(4);
+	const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
+	const ImVec4 base = face[active && hovered ? 2 : hovered ? 1 : 0];
+	layers.SetCurrentChannel(list, 0);
+	if (base.w > 0.0f && ImGui::IsItemVisible()) {
+		const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+		const ImVec4 top(std::min(base.x * 1.18f, 1.0f), std::min(base.y * 1.18f, 1.0f), std::min(base.z * 1.18f, 1.0f), base.w);
+		const ImVec4 bottom(base.x * 0.68f, base.y * 0.68f, base.z * 0.68f, base.w);
+		MenuTheme::Gradient(list, a, b, style.FrameRounding, ImGui::GetColorU32(active ? bottom : top), ImGui::GetColorU32(active ? top : bottom));
+		list->AddRect(a, b, ImGui::GetColorU32(MenuTheme::Accent()), style.FrameRounding);
+	}
+	layers.Merge(list);
+	ImGui::PopFont();
+	return clicked;
+}
+
+bool Button(const char* label, const ImVec2& size) { return WesternButton(label, size, false); }
+bool Button(const char* label) { return WesternButton(label, ImVec2(0.0f, 0.0f), false); }
+bool SmallButton(const char* label) { return WesternButton(label, ImVec2(0.0f, 0.0f), true); }
+
+bool Checkbox(const char* label, bool* value) {
+	ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+	const bool clicked = ImGui::Checkbox(label, value);
+	ImGui::PopStyleColor();
+	if (*value && ImGui::IsItemVisible()) {
+		const ImVec2 p = ImGui::GetItemRectMin();
+		const float side = ImGui::GetFrameHeight();
+		MenuTheme::Star(ImGui::GetWindowDrawList(), ImVec2(p.x + side * 0.5f, p.y + side * 0.53f), side * 0.38f, ImGui::GetColorU32(MenuTheme::Accent()));
+	}
+	return clicked;
+}
+
+bool BeginTabItem(const char* label) {
+	ImGui::PushFont(MenuTheme::HeadingFont());
+	const bool open = ImGui::BeginTabItem(label);
+	ImGui::PopFont();
+	return open;
+}
+
+void TableHeadersRow() {
+	ImGui::PushFont(MenuTheme::HeadingFont());
+	ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Accent());
+	ImGui::TableHeadersRow();
+	ImGui::PopStyleColor();
+	ImGui::PopFont();
+}
+
+bool SectionHeader(const char* label) {
+	const ImVec4 clear(0.0f, 0.0f, 0.0f, 0.0f);
+	ImGui::PushFont(MenuTheme::HeadingFont());
+	ImGui::PushStyleColor(ImGuiCol_Text, MenuTheme::Accent());
+	ImGui::PushStyleColor(ImGuiCol_Header, clear);
+	ImGui::PushStyleColor(ImGuiCol_Border, clear);
+	const bool open = ImGui::CollapsingHeader(label);
+	ImGui::PopStyleColor(3);
+	ImGui::PopFont();
+	const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+	ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, b.y), ImGui::GetColorU32(MenuTheme::Accent()));
+	return open;
 }
 
 bool Ellipsized(const std::string& text, float width) {

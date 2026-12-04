@@ -1,106 +1,80 @@
-float HalfLambert(float3 Vector1, float3 Vector2) {
-	
-	float product = dot(Vector1, Vector2);
-	product *= 0.5;
-	product += 0.5;
-	return product;
-	
+// Skin lighting for the game's SKIN pixel shaders (SkinTemplate.hlsl). Profile ps_2_a: the vertex shaders stay the
+// game's (or LOD Flicker Fix's) vs_2_0, so only c0-c31 and no dynamic branching.
+//
+// Dual lobe GGX specular and the gaussian transmittance profile are ported from Community Shaders
+// (features/Skin/Shaders/Skin/Skin.hlsli @ 5a75356, GPL-3.0 with exceptions); the profile itself is from
+// J. Jimenez, D. Gutierrez, "Separable Subsurface Scattering". The point light response is the game's own.
+//
+// Vanilla light units: diffuse = lightColor * N.L (no divide by pi), so the specular is multiplied by pi to match,
+// which removes the pi from the GGX distribution.
+
+float4 TESR_SkinData : register(c28);		// x back light strength, y specular strength, z roughness scale, w rim strength
+float4 TESR_SkinColor : register(c29);		// rgb how far light wraps past the shadow line, per channel
+float4 TESR_SkinTransmit : register(c30);	// rgb colour of light coming through (profile at the set thickness, from the CPU)
+
+static const float SKIN_F0 = 0.028;
+#ifdef ACTOR_WET
+static float skinWetDrop = 0.0;		// 1 inside a rain drop (set by the template before the lights)
+#endif
+
+float3 SkinExpand(float3 v) {
+	return 2.0 * (v - 0.5);
 }
 
-float BlinnPhongSpecular(float3 Normal, float3 LightDir) {
-	
-	float3 halfAngle = Normal + LightDir;
-	return pow(saturate(dot(Normal, halfAngle)), TESR_SkinData.y);
-	
+// One roughness lobe: distribution only, the two share the visibility term.
+float SkinLobe(float roughness, float NdotH) {
+	float a = roughness * roughness;
+	float a2 = max(a * a, 0.002);
+	float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+	return a2 / (d * d);
 }
 
-float3 Skin(float3 SkinColor, float3 LightColor, float3 CameraDir, float3 LightDir, float3 Normal) {
+// Specular reflection of one light, to be multiplied by the light's colour. gloss = normal map alpha.
+float SkinSpecular(float3 N, float3 E, float3 L, float gloss) {
+	float3 H = normalize(L + E);
+	float NdotL = saturate(dot(N, L));
+	float NdotV = saturate(dot(N, E)) + 1e-4;
+	float NdotH = saturate(dot(N, H));
+	float VdotH = saturate(dot(E, H));
 
-	float4 dotLN = HalfLambert(LightDir, Normal) * TESR_SkinData.x;
-	float3 indirectLightComponent  = TESR_SkinData.z * max(0, dot(-Normal, LightDir));
-	
-	indirectLightComponent += TESR_SkinData.z * HalfLambert(-CameraDir, LightDir);
-	indirectLightComponent *= TESR_SkinData.x;
-	indirectLightComponent *= pow(SkinColor, 2);
+	float rough = clamp(lerp(0.65, 0.4, gloss) * TESR_SkinData.z, 0.08, 1.0);
+#ifdef ACTOR_WET
+	rough = ActorWetRoughness(rough, skinWetDrop);
+#endif
+	float D = lerp(SkinLobe(rough, NdotH), SkinLobe(rough * 0.6, NdotH), 0.35);
 
-	float3 rim = (float3)(1.0f - max(0.0f, dot(Normal, CameraDir)));
-	rim = pow(rim, 3);
-	rim *= max(0.0f, dot(Normal, LightDir)) * LightColor;
-	rim *= TESR_SkinData.w;
+	float a = rough * rough * 0.74;	// the two lobes' average
+	float vis = 0.5 / (NdotL * (NdotV * (1.0 - a) + a) + NdotV * (NdotL * (1.0 - a) + a) + 1e-4);
 
-	float4 finalCol = dotLN * 0.5 + float4(indirectLightComponent, 1.0f);
+	float f = 1.0 - VdotH;
+	float f2 = f * f;
+	float F = SKIN_F0 + (1.0 - SKIN_F0) * f2 * f2 * f;
 
-	finalCol.rgb += finalCol.a * TESR_SkinData.x * rim;
-	finalCol.rgb += finalCol.a * TESR_SkinData.x * BlinnPhongSpecular(Normal, LightDir) * TESR_SkinColor.rgb * 0.05f;
-	finalCol.rgb *= LightColor;
-	
-	return finalCol.rgb;
-	
-};
-
-
-float3 GetLighting(float3 lightDirection, float3 eyeDirection, float3 normal, float3 lightColor){
-    float fresnel = sqr(1 - shades(normal, eyeDirection)) * shades(lightDirection, -eyeDirection) * 0.5; // vanilla fresnel that shows when light is behind
-
-    // float fresnelCoeff = pows(1 - shades(normal, eyeDir), 5);
-    float diffuse = shades(normal, lightDirection);
-    // float3 fresnel = fresnelCoeff * lightColor * 0.5 * pow(diffuse, TESR_DebugVar.w);
-    float3 lighting = diffuse * lightColor + fresnel * lightColor;
-    return max(lighting, 0);
+	return min(D * vis * F * NdotL * gloss * TESR_SkinData.y, 1.0);
 }
 
-float GetSpecular(float3 lightDirection, float3 eyeDirection, float3 normal, float3 lightColor){
-    return  pow(shades(normal, normalize(lightDirection + eyeDirection)), TESR_DebugVar.z) * luma(lightColor) * TESR_DebugVar.y;
+// The directional light: wrapped diffuse, rim and light coming through thin edges when looking toward the light.
+float3 SkinSun(float3 N, float3 E, float3 L, float3 color) {
+	float NdotL = dot(N, L);
+	float edge = 1.0 - saturate(dot(N, E));
+	float toward = saturate(dot(E, -L));
+
+	float3 diffuse = saturate((NdotL + TESR_SkinColor.rgb) / (1.0 + TESR_SkinColor.rgb));
+	float rim = edge * edge * toward * TESR_SkinData.w;
+	float3 through = TESR_SkinTransmit.rgb * (saturate((0.3 - NdotL) / 1.3) * toward * edge * TESR_SkinData.x);
+
+	return color * (diffuse + rim + through);
 }
 
-float GetSSS(float3 lightDirection, float3 normal){
-    return (1 - shades(normal, lightDirection)) * 0.5;//TESR_DebugVar.x;
-}
+// A point light, as the game lights skin: wrapped red/tint scatter at the shadow line plus a rim from behind.
+float3 SkinPoint(float3 N, float3 E, float3 L, float3 color, float3 tint) {
+	float d = dot(N, L);
+	float a = saturate(d);
+	float b = saturate((d + 0.3) * 0.769230783);
+	float sss = saturate(b * b * (3.0 - 2.0 * b) - a * a * (3.0 - 2.0 * a));
 
-float3 getNormal(float2 uv){
-    return (expand(tex2D(NormalMap, uv).xyz));
-}
+	float edge = 1.0 - saturate(dot(N, E));
+	float rim = edge * edge * saturate(dot(E, -L));
 
-// float2 getScreenpos(VS_INPUT IN){
-//     return IN.position.xy * TESR_ReciprocalResolution.xy;
-// };
-
-
-float3 ApplyVertexColor(float3 baseColor, float3 vertexColor, float4 toggles){
-   return toggles.x <= 0.0 ? baseColor : (baseColor.rgb * vertexColor); // apply vertex color
-}
-
-float3 ApplyFog(float3 baseColor, float4 fogColor, float4 toggles){
-    return toggles.y <= 0.0 ? baseColor : ((fogColor.a * (fogColor.rgb - baseColor)) + baseColor);
-}
-
-float4 getBaseColor(float2 uv, sampler2D FaceGenMap0Buffer, sampler2D FaceGenMap1Buffer, sampler2D BaseColorBuffer){
-    // sample color textures
-    float3 faceGenMap0 = tex2D(FaceGenMap0Buffer, uv).rgb;
-    float3 faceGenMap1 = tex2D(FaceGenMap1Buffer, uv).rgb;
-    float4 baseTexture = tex2D(BaseColorBuffer, uv);
-    float4 baseColor = float4(2 * ((expand(faceGenMap0) + baseTexture.rgb) * (2 * faceGenMap1)), baseTexture.a);
-
-	baseColor = lerp(baseTexture, baseColor, saturate(TESR_DebugVar.w));
-    return baseColor;
-}
-
-
-float3 getPointLight(float3 LightDirection, float3 eyeDirection, float3 LightColor, float3 glowTexture, float3 normal, float Attenuation1, float Attenuation2){
-    float4 SSScolor;
-    SSScolor.rgb = lerp(LightColor, glowTexture, 0.5);
-
-    float fresnel = sqr(1 - shades(normal, eyeDirection));
-    //SSScolor.a = (AmbientColor.a >= 1 ? 0 : (baseColor.a - Toggles.w)); // alpha flag?
-
-    float diffuse = dot(normal, LightDirection);
-    float diffuse2 = saturate((diffuse + 0.3) * 0.769230783); // ?
-    diffuse = saturate(diffuse);
-
-    float3 pointLightContribution = saturate(((3 - diffuse2 * 2) * sqr(diffuse2)) - ((3 - (diffuse * 2)) * sqr(diffuse))) * glowTexture;
-    pointLightContribution += diffuse * LightColor;
-    pointLightContribution += fresnel * shades(eyeDirection, -LightDirection) * SSScolor.rgb;
-    // clip(normal);
-
-    return saturate((1 - Attenuation1) - Attenuation2) * pointLightContribution;
+	return color * a + lerp(color, tint, 0.5) * rim + sss * tint;
 }

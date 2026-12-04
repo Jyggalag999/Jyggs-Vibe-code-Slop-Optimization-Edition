@@ -400,6 +400,20 @@ void RegisterLocationTests() {
 		m = a[0] + " " + a[1] + " = " + v;
 		return true;
 	});
+	// menuedit <Section> <Key> <number>: a change as the menu makes it, remembered for the menu's Save
+	TestRunner::Register("menuedit", [](const Args& a, std::string& m) {
+		if (a.size() < 3) { m = "usage: menuedit <Section> <Key> <number>"; return false; }
+		if (TheSettingManager->GetSettingType(a[0].c_str(), a[1].c_str()) < 0) { m = "no setting " + a[0] + " " + a[1]; return false; }
+		TheSettingManager->SetSettingF(a[0].c_str(), a[1].c_str(), (float)atof(a[2].c_str()));
+		TheLocationManager->NoteMenuEdit(a[0].c_str(), a[1].c_str());
+		const std::string target = TheLocationManager->EditTarget(a[0].c_str(), a[1].c_str());
+		m = a[0] + " " + a[1] + " = " + a[2] + ", saves to " + (target.empty() ? "the settings toml" : target + ".ini");
+		return true;
+	});
+	// menusave: the menu's Save button
+	TestRunner::Register("menusave", [](const Args& a, std::string& m) {
+		return TheLocationManager->SaveMenuEdits(m);
+	});
 	// writefile <path under Data> <text, \n = new line> / deletefile <path>: test presets and KEYWORDS files
 	TestRunner::Register("writefile", [](const Args& a, std::string& m) {
 		if (a.size() < 2 || !SafePath(a[0])) { m = "usage: writefile Config\\Cartographer\\... or KEYWORDS\\... <text>"; return false; }

@@ -55,6 +55,19 @@ robocopy /mir .\src\hlsl\%GAME%\Effects .\build\%PROJECT%\Shaders\%PROJECT%\Effe
 @REM Copy Textures
 robocopy /mir .\resource\Textures\ .\build\%PROJECT%\Textures\
 
+if "%PROJECT%" == "NewVegasReloaded" (
+    @REM Snow footstep sounds (Data\Sound\fx\NVR\...)
+    robocopy /mir .\resource\Sound\ .\build\%PROJECT%\Sound\
+    @REM Lightning bolt textures and tables (Data\Lightning\)
+    robocopy /mir .\resource\Lightning\ .\build\%PROJECT%\Lightning\
+    @REM Licence of the embedded Rye font
+    echo F|xcopy "lib\fonts\Rye-OFL.txt" "build\%PROJECT%\OFL.txt" /y /d
+    @REM Material list, read next to the DLL
+    xcopy "resource\%PROJECT%.dll.materials.txt" "build\%PROJECT%\%FOLDER%\Plugins\" /y /d
+    @REM Optional presets: not loaded from here, the user copies one into their presets folder
+    robocopy /mir .\resource\Presets\ ".\build\%PROJECT%\NVGX Optional Presets\"
+)
+
 @REM Copy to deploy if 2nd arg was passed
 if "%DEPLOY_LOCATION%" NEQ "" (
     echo deploying to "%DEPLOY_LOCATION%"

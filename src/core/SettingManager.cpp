@@ -1,6 +1,7 @@
 #define TOML11_PRESERVE_COMMENTS_BY_DEFAULT
 #include "CellProfiler.h"
 #include "Occlusion/Occlusion.h"
+#include "Locations/LocationApply.h"
 
 /*
 * The Config Class holds, accesses and maintains the current instance of config document and its keys.
@@ -713,7 +714,7 @@ void SettingManager::LoadSettings() {
 		static const char* newKeys[] = { "BackgroundColor", "PanelColor", "FrameColor", "TextColor", "CursorColor", "CursorMatchesAccent" };
 		bool anyNew = false;
 		for (const char* k : newKeys) anyNew = anyNew || userHas(k);
-		if (!strcmp(accent, "212,166,94") && !anyNew) strcpy(accent, "40,140,255"); // keep in sync with the defaults toml
+		if (!strcmp(accent, "212,166,94") && !anyNew) strcpy(accent, "240,188,100"); // keep in sync with the defaults toml
 		FillFromString(accent, ",", SettingsMain.Menu.AccentColor);
 		FillFromString(GetSettingS("Main.Menu.Style", "BackgroundColor", Value), ",", SettingsMain.Menu.BackgroundColor);
 		FillFromString(GetSettingS("Main.Menu.Style", "PanelColor", Value), ",", SettingsMain.Menu.PanelColor);
@@ -721,6 +722,17 @@ void SettingManager::LoadSettings() {
 		FillFromString(GetSettingS("Main.Menu.Style", "TextColor", Value), ",", SettingsMain.Menu.TextColor);
 		FillFromString(GetSettingS("Main.Menu.Style", "CursorColor", Value), ",", SettingsMain.Menu.CursorColor);
 		SettingsMain.Menu.CursorMatchesAccent = GetSettingI("Main.Menu.Style", "CursorMatchesAccent");
+		SettingsMain.Menu.PlainFont = GetSettingI("Main.Menu.Style", "PlainFont");
+
+		// A user toml that holds exactly the old black and blue colors, and was never saved by the western Style page
+		// (which writes Palette), had them written by the old defaults: show the western colors instead. Memory only.
+		UInt8* colors[5] = { SettingsMain.Menu.AccentColor, SettingsMain.Menu.BackgroundColor, SettingsMain.Menu.PanelColor, SettingsMain.Menu.FrameColor, SettingsMain.Menu.TextColor };
+		static const UInt8 blackBlue[5][3] = { { 40, 140, 255 }, { 8, 9, 12 }, { 14, 17, 24 }, { 22, 28, 40 }, { 226, 232, 242 } };
+		static const UInt8 western[5][3] = { { 240, 188, 100 }, { 28, 14, 8 }, { 45, 24, 14 }, { 74, 43, 22 }, { 255, 244, 214 } };	// keep in sync with the defaults toml
+		bool oldDefaults = !userHas("Palette");
+		// keys the user's file lacks already read as the western defaults, so those count too
+		for (int i = 0; i < 5; i++) oldDefaults = oldDefaults && (!memcmp(colors[i], blackBlue[i], 3) || !memcmp(colors[i], western[i], 3));
+		if (oldDefaults) for (int i = 0; i < 5; i++) memcpy(colors[i], western[i], 3);
 	}
 
 	SettingsMain.Purger.Enabled = GetSettingI("Main.Purger.Main", "Enabled");
@@ -896,6 +908,16 @@ void SettingManager::SaveSettings() {
 
 	GetCurrentDirectoryA(MAX_PATH, Filename);
 	strcat(Filename, TomlSettingsFile);
+
+	// Location presets write into the live config; what they supplied must not end up in the user's file.
+	auto out = Config.TomlConfig;
+	if (TheLocationManager) {
+		auto disk = Config.UserSnapshot;
+		try { disk = toml::parse<toml::discard_comments, std::map>((std::string_view)Filename).as_table(); }
+		catch (const std::exception& e) { Logger::Log("save: could not re-read the toml (%s), using it as it was loaded", e.what()); }
+		TheLocationManager->PrepareToml(out, disk);
+	}
+
 	std::ofstream ConfigurationFile(Filename, std::ios::trunc | std::ios::binary);
 
 	// log config file contents
@@ -903,7 +925,7 @@ void SettingManager::SaveSettings() {
 	//buffer << Config.TomlConfig << std::endl;
 	//Logger::Log("%s", buffer.str().c_str());
 
-	ConfigurationFile << Config.TomlConfig << std::endl;
+	ConfigurationFile << out << std::endl;
 	ConfigurationFile.close();
 
 	hasUnsavedChanges = false;

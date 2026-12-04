@@ -3,13 +3,14 @@
 
 #include "SnowAccumulation.h"
 #include "../core/GpuProfiler.h"
+#include "../core/OurFeatures.h"
 
 bool SnowAccumulationEffect::DepthActive() {
 	return Depth.Enabled && DepthSurface[0] && DepthSurface[1] && !TheSettingManager->Original();
 }
 
 bool SnowAccumulationEffect::PrintsActive() {
-	return Depth.Footprints && DepthActive() && PrintSurface[0] && PrintSurface[1];
+	return (sandMode ? Sand.Footprints : Depth.Footprints) && DepthActive() && PrintSurface[0] && PrintSurface[1];
 }
 
 // One actor's position: a print each time it has walked a stride, left and right of its path in turn.
@@ -58,7 +59,7 @@ void SnowAccumulationEffect::UpdatePrints(float dHours, bool snowing, double fra
 	}
 	if (snowing) printFill += dHours / Depth.PrintFillHours;
 
-	const bool snowLies = Constants.Data.w > 0.05f || cpuMax > 0.1f;
+	const bool snowLies = Cover() > 0.05f || cpuMax > 0.1f;
 	if (snowLies && frameTime - lastPrintWalk >= 0.05 && Player && Tes && Tes->gridCellArray) {
 		lastPrintWalk = frameTime;
 		if (printTracks.size() > 512) printTracks.clear();
@@ -86,7 +87,10 @@ void SnowAccumulationEffect::UpdatePrints(float dHours, bool snowing, double fra
 // Object-top snow: the nearest actors, as upright cylinders the shader leaves bare.
 void SnowAccumulationEffect::UpdateObjectSnow() {
 	ObjectParams = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
-	if (objectSnow <= 0.0f || TheSettingManager->Original() || !TheShaderManager->GameState.isExterior || Constants.Data.w <= 0.0f && cpuMax <= 0.0f) return;
+	// (sand: the wall coat needs the actors too, even with no sand on object tops)
+	const float strength = sandMode ? Sand.ObjectSand : objectSnow;
+	if (strength <= 0.0f && SandPileParams.y <= 0.0f) return;
+	if (TheSettingManager->Original() || !TheShaderManager->GameState.isExterior || Cover() <= 0.0f && cpuMax <= 0.0f) return;
 	if (!Player || !Tes || !Tes->gridCellArray) return;
 
 	std::vector<std::pair<float, D3DXVECTOR4>> shapes;
@@ -115,12 +119,14 @@ void SnowAccumulationEffect::UpdateObjectSnow() {
 	std::sort(shapes.begin(), shapes.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 	const int used = (int)(std::min)(shapes.size(), (size_t)ActorSlots);
 	for (int i = 0; i < ActorSlots; i++) ActorShapes[i] = i < used ? shapes[i].second : D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
-	ObjectParams = D3DXVECTOR4(objectSnow, (float)used, 0.0f, 0.0f);
+	ObjectParams = D3DXVECTOR4(strength, (float)used, 0.0f, 0.0f);
 }
 
 void SnowAccumulationEffect::UpdateConstants() {
 	const bool snow = TheShaderManager->GameState.isSnow;
 	const float hours = TimeGlobals::Get()->GameDaysPassed->data * 24.0f;
+	SandstormEffect* sandstorm = TheShaderManager->Effects.Sandstorm;
+	const float storm = (Sand.Enabled && sandstorm) ? sandstorm->StormAmount() : 0.0f;	// -1 indoors
 
 	// A game-time jump (a load, a wait, fast travel): no fade from where it was, the cover is where it would be by now.
 	// Forwards: built up over the skipped hours at the Increase rate (snowing) or melted at the Decrease rate (not snowing).
@@ -139,6 +145,11 @@ void SnowAccumulationEffect::UpdateConstants() {
 		if (!snow && level > 0.0f) Constants.SnowAccumulationAnimator.Start(decreaseRate * level, 0);	// the rest keeps melting
 		else if (snow && level < 1.0f) Constants.SnowAccumulationAnimator.Start(increaseRate * (1.0f - level), 1);	// and keeps building
 		Logger::Log("SnowAccumulation: game time jump (%s %.2f h), cover set to %.2f (%s)", TimeJump.forward > 0.0f ? "forwards" : "backwards or first frame", TimeJump.forward, level, snow ? "snowing" : "not snowing");
+		if (Sand.Enabled) {	// the sand likewise (a sandstorm now: piled up over the skipped hours)
+			if (TimeJump.forward > 0.0f) sandAmount += storm > 0.0f ? TimeJump.forward / Sand.Increase : -TimeJump.forward / Sand.Decrease;
+			else sandAmount = storm > 0.0f ? 1.0f : 0.0f;
+			sandAmount = std::clamp(sandAmount, 0.0f, 1.0f);
+		}
 		// tier B: every texel of the depth map starts again from the global amount
 		refillNext = true;
 		cpuMax = level;
@@ -167,41 +178,85 @@ void SnowAccumulationEffect::UpdateConstants() {
 	const float dHours = (newFrame && lastHours >= 0.0f) ? std::clamp(hours - lastHours, 0.0f, 1.0f) : 0.0f;
 	lastHours = hours;
 
+	// ---- sand: its own amount, from the weather's sandstorm share
+	const bool rain = TheShaderManager->GameState.isRainy;
+	if (!Sand.Enabled || TheSettingManager->Original()) sandAmount = 0.0f;
+	else if (Sand.ForceAmount >= 0.0f) sandAmount = (std::min)(Sand.ForceAmount, 1.0f);
+	else if (storm > 0.0f) sandAmount += dHours * storm / Sand.Increase;
+	else if (storm == 0.0f) sandAmount -= dHours * (rain ? Sand.RainWash : 1.0f) / Sand.Decrease;	// indoors: kept as it is
+	sandAmount = std::clamp(sandAmount, 0.0f, 1.0f);
+	const bool sandNow = sandAmount > 0.0f && sandAmount > Constants.Data.w;
+	if (sandNow != sandMode) {	// the other material takes over: its own depths and no old footprints
+		sandMode = sandNow;
+		refillNext = true;
+		printWorld = nullptr;
+		cpuMax = Cover();
+		Logger::Log("SnowAccumulation: now drawing %s (snow %.2f, sand %.2f)", sandMode ? "sand" : "snow", Constants.Data.w, sandAmount);
+	}
+	const float cover = Cover();
+	const bool piling = sandMode ? storm > 0.0f && Sand.ForceAmount < 0.0f : snow;
+
+	Sky* sky = Tes ? Tes->sky : nullptr;
+	float windDirection = sky ? sky->windDirection : 0.0f;
+	if (windDirection > 6.3f) windDirection *= 0.0174532925f;
+	// ortho map: depth 0..1 spans 2 x the cascade radius (see ShadowsExteriorEffect::GetCascadeViewProj)
+	ShadowsExteriorEffect* shadows = TheShaderManager->Effects.ShadowsExteriors;
+	const float orthoRadius = shadows ? shadows->ShadowMaps[ShadowsExteriorEffect::MapOrtho].ShadowMapCascadeCenterRadius.w : 0.0f;
+	const float zScale = orthoRadius > 1.0f ? orthoRadius * 2.0f : 6000.0f;
+	// ASSUMPTION as in SnowLens: (sin, cos) of Sky::windDirection is where the wind blows to.
+	const D3DXVECTOR4 wind(sinf(windDirection), cosf(windDirection), sky ? std::clamp(sky->windSpeed, 0.0f, 1.0f) : 0.0f, (float)Depth.Debug);
+
 	const bool depth = DepthActive();
 	if (depth) {
-		const float inc = (std::max)(increaseRate, 0.01f), dec = (std::max)(decreaseRate, 0.01f);
-		const float maxFactor = 1.0f + Depth.Drift * 1.0f;	// the most a texel can gain per hour (upper bound for cpuMax)
-		if (snow) cpuMax = (std::min)(Depth.MaxDepth, cpuMax + dHours / inc * Depth.Rate * maxFactor);
-		else cpuMax = (std::max)(0.0f, cpuMax - dHours / dec);
-		cpuMax = (std::max)(cpuMax, Constants.Data.w);	// never below the global cover
+		const float inc = sandMode ? Sand.Increase : (std::max)(increaseRate, 0.01f);
+		const float dec = sandMode ? Sand.Decrease / (rain ? (std::max)(Sand.RainWash, 0.01f) : 1.0f) : (std::max)(decreaseRate, 0.01f);
+		const float drift = sandMode ? Sand.Drift : Depth.Drift;
+		const float maxFactor = 1.0f + drift * 1.0f;	// the most a texel can gain per hour (upper bound for cpuMax)
+		if (piling) cpuMax = (std::min)(Depth.MaxDepth, cpuMax + dHours / inc * Depth.Rate * maxFactor);
+		else if (!sandMode || storm >= 0.0f) cpuMax = (std::max)(0.0f, cpuMax - dHours / dec);
+		cpuMax = (std::max)(cpuMax, cover);	// never below the global cover
 
-		Sky* sky = Tes ? Tes->sky : nullptr;
-		float windDirection = sky ? sky->windDirection : 0.0f;
-		if (windDirection > 6.3f) windDirection *= 0.0174532925f;
-		// ortho map: depth 0..1 spans 2 x the cascade radius (see ShadowsExteriorEffect::GetCascadeViewProj)
-		ShadowsExteriorEffect* shadows = TheShaderManager->Effects.ShadowsExteriors;
-		const float orthoRadius = shadows ? shadows->ShadowMaps[ShadowsExteriorEffect::MapOrtho].ShadowMapCascadeCenterRadius.w : 0.0f;
 		DepthConst.Params = D3DXVECTOR4(1.0f / DepthRange, DepthRange * 0.5f, Depth.Parallax, 1.0f);
 		// UpdateConstants runs twice a frame (RenderHook and again before the effects); the second call sees dHours = 0, so the
 		// hours are kept until the map update uses them, or the map would never build up or melt.
 		const bool refill = refillNext || TheFrameRateManager->Time - lastMapTime > 0.5;
 		pendingHours = refill ? 0.0f : (std::min)(pendingHours + dHours, 1.0f);	// a refill starts from the global amount, which already has them
-		DepthConst.Rate = D3DXVECTOR4(snow ? pendingHours / inc * Depth.Rate : 0.0f, pendingHours / dec, Depth.MaxDepth, Depth.Drift);
-		DepthConst.Flags = D3DXVECTOR4(refill ? 1.0f : 0.0f, Depth.SunMelt, Depth.LightMelt,
-			orthoRadius > 1.0f ? orthoRadius * 2.0f : 6000.0f);
-		// ASSUMPTION as in SnowLens: (sin, cos) of Sky::windDirection is where the wind blows to.
-		DepthConst.Wind = D3DXVECTOR4(sinf(windDirection), cosf(windDirection), sky ? std::clamp(sky->windSpeed, 0.0f, 1.0f) : 0.0f, (float)Depth.Debug);
+		DepthConst.Rate = D3DXVECTOR4(piling ? pendingHours / inc * Depth.Rate : 0.0f, pendingHours / dec, Depth.MaxDepth, drift);
+		DepthConst.Flags = D3DXVECTOR4(refill ? 1.0f : 0.0f, sandMode ? 0.0f : Depth.SunMelt, sandMode ? 0.0f : Depth.LightMelt, zScale);	// sand does not melt
 		static double lastLog = 0.0;
-		if (Depth.Debug > 0 && frameTime - lastLog > 5.0) { lastLog = frameTime; Logger::Log("SnowDepth: snow %d G %.3f cpuMax %.3f dH %.5f rate.x %.5f rate.y %.6f refill %.0f ortho2R %.0f", snow ? 1 : 0, Constants.Data.w, cpuMax, dHours, DepthConst.Rate.x, DepthConst.Rate.y, DepthConst.Flags.x, DepthConst.Flags.w); }
+		if (Depth.Debug > 0 && frameTime - lastLog > 5.0) { lastLog = frameTime; Logger::Log("SnowDepth: snow %d G %.3f sand %.3f cpuMax %.3f dH %.5f rate.x %.5f rate.y %.6f refill %.0f ortho2R %.0f", snow ? 1 : 0, Constants.Data.w, sandAmount, cpuMax, dHours, DepthConst.Rate.x, DepthConst.Rate.y, DepthConst.Flags.x, DepthConst.Flags.w); }
 	}
 	else {
 		DepthConst.Params = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);	// w = 0: the overlay does not read the map
-		cpuMax = Constants.Data.w;
+		DepthConst.Flags = D3DXVECTOR4(0.0f, 0.0f, 0.0f, zScale);
+		cpuMax = cover;
 	}
+	DepthConst.Wind = wind;	// also read by the sand's wall coat
+
+	// what the overlay reads
+	CoverData = Constants.Data;
+	CoverData.w = cover;
+	CoverColor = sandMode ? D3DXVECTOR4(Sand.Color[0], Sand.Color[1], Sand.Color[2], 1.0f) : Constants.Color;
+	CoverGround = GroundParams;
+	if (sandMode) CoverGround = D3DXVECTOR4(Sand.Textures ? 1.0f : 0.0f, GroundParams.y, 1.0f, 0.0f);	// no sparkle
+	SandPileParams = D3DXVECTOR4(sandMode ? 1.0f : 0.0f, sandMode ? Sand.Walls * std::clamp(cover * 1.4f, 0.0f, 1.0f) : 0.0f, Sand.WallHeight, Sand.WallLee);
+	SandPileNoise = D3DXVECTOR4(Sand.WallNoise, 0.0f, 0.0f, 0.0f);
+	TrailParams = D3DXVECTOR4(sandMode ? 0.0f : Depth.TrailDepth, Depth.TrailDistance, (float)Depth.TrailSteps, Depth.TrailRim);
+	TrailDebugParams = D3DXVECTOR4(Depth.TrailDebug ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 
 	if (newFrame) {
-		UpdatePrints(dHours, snow, frameTime);
+		UpdatePrints(dHours, piling, frameTime);
 		UpdateObjectSnow();
+	}
+
+	// blood on the snow (BloodStains): strength and colour go in the object params' free slots (this shader has no room to spare)
+	{
+		BloodStainsEffect* blood = TheShaderManager->Effects.BloodStains;
+		const float strength = blood ? blood->Strength() : 0.0f;
+		const D3DXVECTOR4 c = blood ? blood->Constants.Color : D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
+		ObjectParams.z = strength;
+		ObjectParams.w = strength > 0.0f ? floorf(c.x * 255.0f) + floorf(c.y * 255.0f) * 256.0f + floorf(c.z * 255.0f) * 65536.0f : 0.0f;
+		PrintParams.y = 1.0f / PrintRange;	// the stain map has the same range; footprints are read only when x says so
 	}
 
 	// Melt to wet (B6): while the snow melts after a storm the ground is wet: quick rise, steady, then it follows the cover down
@@ -212,7 +267,7 @@ void SnowAccumulationEffect::UpdateConstants() {
 		meltWet = (depth && melting && Depth.MeltToWet > 0.0f) ? Depth.MeltToWet * std::clamp((1.0f - g) / 0.15f, 0.0f, 1.0f) * std::clamp(g / 0.25f, 0.0f, 1.0f) : 0.0f;
 	}
 
-	if (Constants.Data.w || (depth && cpuMax > 0.0f)) TheShaderManager->orthoRequired = true; // mark ortho map calculation as necessary
+	if (Cover() > 0.0f || (depth && cpuMax > 0.0f)) TheShaderManager->orthoRequired = true; // mark ortho map calculation as necessary
 
 }
 
@@ -257,20 +312,62 @@ void SnowAccumulationEffect::UpdateSettings(){
 	Depth.PrintDepth = std::clamp(TheSettingManager->GetSettingF(depth, "PrintDepth"), 0.0f, 2.0f);
 	Depth.PrintStride = std::clamp(TheSettingManager->GetSettingF(depth, "PrintStride"), 20.0f, 150.0f);
 	Depth.PrintFillHours = std::clamp(TheSettingManager->GetSettingF(depth, "PrintFillHours"), 0.05f, 48.0f);
+	Depth.TrailDepth = std::clamp(TheSettingManager->GetSettingF(depth, "TrailDepth"), 0.0f, 40.0f);
+	Depth.TrailDistance = std::clamp(TheSettingManager->GetSettingF(depth, "TrailDistance"), 200.0f, 3000.0f);
+	Depth.TrailSteps = std::clamp(TheSettingManager->GetSettingI(depth, "TrailSteps"), 4, 16);
+	Depth.TrailRim = std::clamp(TheSettingManager->GetSettingF(depth, "TrailRim"), 0.0f, 1.0f);
+	Depth.TrailDebug = TheSettingManager->GetSettingI(depth, "TrailDebug") != 0;
 	Depth.Debug = std::clamp(TheSettingManager->GetSettingI(depth, "Debug"), 0, 2);
 	if (Depth.Enabled && !wasOn) refillNext = true;	// switched on: start from the global amount
+
+	const char* sand = "Shaders.SandAccumulation.Main";
+	Sand.Enabled = OurFeatures::Active(OurFeatures::SandPile);	// [Shaders.SandAccumulation.Main] Enabled
+	Sand.Increase = std::clamp(TheSettingManager->GetSettingF(sand, "Increase"), 0.01f, 240.0f);
+	Sand.Decrease = std::clamp(TheSettingManager->GetSettingF(sand, "Decrease"), 0.01f, 2400.0f);
+	Sand.RainWash = std::clamp(TheSettingManager->GetSettingF(sand, "RainWash"), 0.0f, 100.0f);
+	// the albedo (linear): the sandstorm's dust colour made a little darker and browner, or the section's own colour
+	{
+		const bool fromDust = TheSettingManager->GetSettingI(sand, "ColorFromDust") != 0;
+		static const char* const dust[3] = { "DustColorR", "DustColorG", "DustColorB" };
+		static const char* const own[3] = { "ColorR", "ColorG", "ColorB" };
+		const float darken = std::clamp(TheSettingManager->GetSettingF(sand, "Darken"), 0.0f, 1.0f);
+		float c[3];
+		for (int i = 0; i < 3; i++) c[i] = powf(std::clamp(fromDust ? TheSettingManager->GetSettingF("Shaders.Sandstorm.Main", dust[i]) : TheSettingManager->GetSettingF(sand, own[i]), 0.0f, 1.0f), 1.8f);
+		const float lum = c[0] * 0.3f + c[1] * 0.59f + c[2] * 0.11f;
+		for (int i = 0; i < 3; i++) Sand.Color[i] = (fromDust ? c[i] + (lum - c[i]) * 0.15f : c[i]) * (1.0f - darken);
+	}
+	Sand.Drift = std::clamp(TheSettingManager->GetSettingF(sand, "Drift"), 0.0f, 2.0f);
+	Sand.Walls = std::clamp(TheSettingManager->GetSettingF(sand, "Walls"), 0.0f, 2.0f);
+	Sand.WallHeight = std::clamp(TheSettingManager->GetSettingF(sand, "WallHeight"), 10.0f, 1000.0f);
+	Sand.WallLee = std::clamp(TheSettingManager->GetSettingF(sand, "WallLee"), 0.0f, 1.0f);
+	Sand.WallNoise = std::clamp(TheSettingManager->GetSettingF(sand, "WallNoise"), 0.0f, 2.0f);
+	Sand.ObjectSand = std::clamp(TheSettingManager->GetSettingF(sand, "ObjectSand"), 0.0f, 1.0f);
+	Sand.Footprints = TheSettingManager->GetSettingI(sand, "Footprints") != 0;
+	Sand.Textures = TheSettingManager->GetSettingI(sand, "Textures") != 0;
+	if (Sand.Enabled && Sand.Textures && (GetFileAttributesA("Data\\Textures\\Effects\\SandGround\\sand_ground.dds") == INVALID_FILE_ATTRIBUTES ||
+		GetFileAttributesA("Data\\Textures\\Effects\\SandGround\\sand_ground_n.dds") == INVALID_FILE_ATTRIBUTES)) {
+		Logger::Log("SandAccumulation: Textures is on but Textures\\Effects\\SandGround is missing: using plain sand");
+		Sand.Textures = false;
+	}
+	const float force = std::clamp(TheSettingManager->GetSettingF(sand, "ForceAmount"), -1.0f, 1.0f);
+	if (force != Sand.ForceAmount) refillNext = true;	// the depth map takes the new amount at once
+	Sand.ForceAmount = force;
 }
 
 void SnowAccumulationEffect::RegisterConstants() {
-	TheShaderManager->RegisterConstant("TESR_SnowAccumulationParams", &Constants.Data);
-	TheShaderManager->RegisterConstant("TESR_SnowAccumulationColor", &Constants.Color);
+	TheShaderManager->RegisterConstant("TESR_SnowAccumulationParams", &CoverData);
+	TheShaderManager->RegisterConstant("TESR_SnowAccumulationColor", &CoverColor);
 	TheShaderManager->RegisterConstant("TESR_SnowObjectParams", &ObjectParams);
 	TheShaderManager->RegisterConstant("TESR_SnowActors", &ActorShapes[0]);
 	TheShaderManager->RegisterConstant("TESR_SnowPrintParams", &PrintParams);
+	TheShaderManager->RegisterConstant("TESR_SnowTrail", &TrailParams);
+	TheShaderManager->RegisterConstant("TESR_SnowTrailDebug", &TrailDebugParams);
 	TheShaderManager->RegisterConstant("TESR_SnowPrintUpdate", &PrintUpdate);
 	TheShaderManager->RegisterConstant("TESR_SnowPrintStamps", &PrintStamps[0]);
 	TheShaderManager->RegisterConstant("TESR_SnowNightParams", &NightParams);
-	TheShaderManager->RegisterConstant("TESR_SnowGroundParams", &GroundParams);
+	TheShaderManager->RegisterConstant("TESR_SnowGroundParams", &CoverGround);
+	TheShaderManager->RegisterConstant("TESR_SandPileParams", &SandPileParams);
+	TheShaderManager->RegisterConstant("TESR_SandPileNoise", &SandPileNoise);
 	TheShaderManager->RegisterConstant("TESR_SnowDepthParams", &DepthConst.Params);
 	TheShaderManager->RegisterConstant("TESR_SnowDepthRate", &DepthConst.Rate);
 	TheShaderManager->RegisterConstant("TESR_SnowDepthFlags", &DepthConst.Flags);
@@ -292,7 +389,7 @@ void SnowAccumulationEffect::RegisterTextures() {
 }
 
 bool SnowAccumulationEffect::ShouldRender() {
-	return (Constants.Data.w > 0.0f || (DepthActive() && cpuMax > 0.0f)) && TheShaderManager->GameState.isExterior && !TheShaderManager->GameState.isUnderwater;
+	return (Cover() > 0.0f || (DepthActive() && cpuMax > 0.0f)) && TheShaderManager->GameState.isExterior && !TheShaderManager->GameState.isUnderwater;
 }
 
 void SnowAccumulationEffect::Render(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget, IDirect3DSurface9* RenderedSurface, UINT techniqueIndex, bool ClearRenderTarget, IDirect3DSurface9* SourceBuffer) {

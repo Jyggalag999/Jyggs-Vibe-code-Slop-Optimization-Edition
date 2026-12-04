@@ -49,6 +49,8 @@ float4 TESR_CloudsReflectData;       // x: strength in the reflection, yz: its s
 float4 TESR_CloudsTint;        // xyz: the weather's cloud colour now (linear, brightness 1), w: WeatherTint 0..1
 float4 TESR_CloudsBlend;       // x: cloud look fade 0..1 (0: only look A's textures are sampled), y: 1 when the two looks' shape sets differ
 float4 TESR_CloudsCirrus;      // x: cirrus density of look A (0 = no cirrus), y: of look B, z: altitude (m), w: texture tile (m)
+float4 TESR_CloudsMid;         // mid layer: x strength (0 = none), y altitude (m), z tile (m), w bands 0..1
+float4 TESR_CloudsMid2;        // x: share of the mid layer in the cloud shadows, y: 1 = debug (the mid layer alone), z: MarchSpacing
 float4 TESR_CloudsGlow;        // lightning glow: xyz: the spot in the cloud layer (m, world), w: its radius (m)
 float4 TESR_CloudsGlowColor;   // rgb: the glow's light (linear, scaled), a: share that lights every cloud evenly
 
@@ -179,6 +181,18 @@ float Phase(float cosT, float g) {
 	return (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosT, 1e-4), 1.5);
 }
 
+// Mid-level sheet (altocumulus / altostratus): clumps from the look's shape noise, broken into patches and, by
+// MidBands, into rolls. The rolls' banding idea follows Community Shaders' MidCloudBands (our own, simpler maths).
+float MidDensity(float2 p, float lod) {
+	float tile = max(TESR_CloudsMid.z, 1000.0);
+	float2 uv = p / tile;
+	float patches = tex3Dlod(TESR_CloudShape, float4(uv * 0.21, 0.67, lod)).r;
+	float cells = tex3Dlod(TESR_CloudShape, float4(uv * 3.0, 0.31, lod)).r;
+	float roll = 0.5 + 0.5 * cos(6.2831853 * (dot(p, float2(0.8, 0.6)) / (tile * 0.16) + patches * 3.0));
+	float cover = saturate((patches - 0.3) * 2.5);
+	return saturate((cells * lerp(1.0, 0.35 + 0.9 * roll, TESR_CloudsMid.w) - 0.6 * (1.0 - cover) - 0.12) * 2.2) * cover;
+}
+
 // ---- 1: March, low resolution ----
 // The clouds along one world direction from the camera: rgb the light they send toward it (linear), a how much of the sky
 // behind still shows.
@@ -206,6 +220,7 @@ float4 MarchRay(float3 dir, float jitter, bool fixedExit) {
 	float lightRise = max(light.z, 0.1);                     // a low sun still climbs out of the layer
 
 	float3 wind = float3(TESR_CloudsWind.xy, 0.0);
+	float spacing = saturate(TESR_CloudsMid2.z);
 	float3 scattered = 0.0;
 	float transmittance = 1.0;
 	float depthSum = 0.0, depthWeight = 0.0;
@@ -213,11 +228,16 @@ float4 MarchRay(float3 dir, float jitter, bool fixedExit) {
 	// never-taken branch, so every ray ran all 64 steps; the same test as the loop's condition compiles to a real exit.
 	[loop] for (float i = 0.0; i < 64.0 && (!fixedExit || !(i >= steps || transmittance < 0.01)); i += 1.0) {
 		if (!fixedExit && (i >= steps || transmittance < 0.01)) break;
-		float t = tStart + (i + jitter) * dt;
+		// MarchSpacing: samples bunch at the near side of the layer and spread out behind it (0: even, dt unchanged)
+		float u = (i + jitter) / steps;
+		float t = tStart + (tEnd - tStart) * u * lerp(1.0, u, spacing);
+		float stepSize = dt * (1.0 - spacing + 2.0 * spacing * saturate(u));
 		float altitude = camera.z + t * dir.z + t * t / (2.0 * EarthRadius);
 		float h = (altitude - Base) / Thickness;
 		float3 p = float3(camera.xy + dir.xy * t, altitude) + wind;
 		float lod = saturate(t / 40000.0) * 2.0 * (1.0 - 0.5 * saturate(Sharpness));   // far away, smoother noise: less shimmer
+		// with spacing on, long steps read smoother noise too, so they do not slice through detail they cannot follow
+		lod += saturate(spacing * 2.0) * clamp(log2(max(stepSize, 1.0) / 120.0), 0.0, 2.0);
 		float density = CloudDensity(p, h, lod, false);
 		[branch] if (density > 0.0) {
 			// light reaching this point: six samples toward the light, each twice as far as the last
@@ -245,7 +265,7 @@ float4 MarchRay(float3 dir, float jitter, bool fixedExit) {
 			float lowLight = lerp(1.0, lerp(0.75, 1.0, smoothstep(0.0, 0.2, h)), Cumulus);
 			float3 radiance = (sun * sunLight * lerp(0.5, 1.0, powder) + ambient) * lowLight;
 			float sigma = Extinction * density;
-			float stepTransmittance = exp(-sigma * dt);
+			float stepTransmittance = exp(-sigma * stepSize);
 			scattered += transmittance * radiance * (1.0 - stepTransmittance);   // energy-conserving step (Hillaire)
 			depthSum += t * transmittance * (1.0 - stepTransmittance);
 			depthWeight += transmittance * (1.0 - stepTransmittance);
@@ -259,6 +279,28 @@ float4 MarchRay(float3 dir, float jitter, bool fixedExit) {
 	float haze = exp(-(distance * distance) / (HazeDistance * HazeDistance)) * saturate((MaxDistance - distance) / (0.4 * MaxDistance));
 	scattered *= haze;
 	transmittance = lerp(1.0, transmittance, haze);
+	// MidDebug: the mid layer and cirrus alone
+	if (TESR_CloudsMid2.y > 0.5) { scattered = 0.0; transmittance = 1.0; }
+	// Mid layer: between the cloud layer and the cirrus (drawn first: it lies in front of the cirrus). One plane hit and a
+	// short march toward the sun inside the sheet. Strength 0 leaves scattered / transmittance untouched.
+	float midOn = TESR_CloudsMid.x * smoothstep(0.02, 0.3, dir.z);   // varies per ray: the branch needs no boolean register
+	[branch] if (midOn > 0.0) {
+		float midAbove = max(TESR_CloudsMid.y - camera.z, 500.0);
+		float midT = ShellDistance(max(dir.z, 0.02), midAbove);
+		float2 midP = camera.xy + dir.xy * midT + wind.xy * 0.7;
+		float midLod = saturate(midT / 100000.0) * 3.0;
+		float d = MidDensity(midP, midLod);
+		float2 toSun = light.xy / max(light.z, 0.2) * 90.0;      // 4 steps across a sheet about 350 m deep
+		float tau = 0.0;
+		[unroll] for (int m = 1; m <= 4; m++) tau += MidDensity(midP + toSun * m, midLod + 0.5);
+		float sunThrough = exp(-0.7 * tau);
+		float forward = pow(saturate(cosT * 0.5 + 0.5), 6.0);
+		float3 midLight = (sun * (0.2 + 0.55 * sunThrough + 1.2 * forward * sunThrough) + lerp(ambientBottom, ambientTop, 0.6))
+			* lerp(1.0, TESR_CloudsTint.rgb, TESR_CloudsTint.w);
+		float midAlpha = saturate(d * midOn * 0.8);
+		scattered += transmittance * midLight * midAlpha;
+		transmittance *= 1.0 - midAlpha;
+	}
 	// Cirrus: a thin sheet far above the clouds (one plane hit, two taps, no light march). It lies behind the cloud layer, so what
 	// the layer let through (transmittance) is what shows of it. Density 0 (the default) leaves scattered / transmittance untouched.
 	{
@@ -447,7 +489,14 @@ float4 ShadowMapPS(VSOUT IN, float2 vpos : VPOS) : COLOR0 {
 		float3 p = float3(at, Base) + light * ((i + 0.5) * stepLength);
 		opticalDepth += CloudDensity(p + wind, (p.z - Base) / Thickness, 1.0, false) * stepLength;   // the full shape, as the clouds seen
 	}
-	return float4(exp(-Extinction * opticalDepth), 0.0, 0.0, 1.0);
+	float through = exp(-Extinction * opticalDepth);
+	// the mid layer's shadow, at a low weight (MidShadow, 0 off)
+	float midShadow = TESR_CloudsMid2.x * saturate(TESR_CloudsMid.x);
+	[branch] if (midShadow * saturate(at.x * at.x + 1.0) > 0.0) {
+		float2 midP = at + light.xy / light.z * (TESR_CloudsMid.y - Base) + wind.xy * 0.7;
+		through *= 1.0 - saturate(MidDensity(midP, 1.0) * midShadow);
+	}
+	return float4(through, 0.0, 0.0, 1.0);
 }
 
 // ---- 6: Reflection ----

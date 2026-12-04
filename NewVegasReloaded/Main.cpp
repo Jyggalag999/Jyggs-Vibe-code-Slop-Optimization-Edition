@@ -5,6 +5,7 @@
 #include "../src/core/Device/Hook.h"
 #include "../src/core/Occlusion/Occlusion.h"
 #include "../src/core/Menu/MenuInput.h"
+#include "../src/core/StormAudio.h"
 #include "../src/base/NVGXVersion.h"
 
 // NVGX's compatibility stub carries the old plugin file name.
@@ -108,11 +109,18 @@ extern "C" {
 			break;
 		case NVSEMessagingInterface::kMessage_PreLoadGame:
 			TheSettingManager->GameLoading = true;
+			StormAudio::Reset("loading a save");
 			break;
 		case NVSEMessagingInterface::kMessage_PostLoadGame:
 			StartupTrace::Stage("PostLoadGame (save loaded)");
 			TheSettingManager->GameLoading = false;
 			TheShaderManager->InitializeConstants();
+			break;
+		case NVSEMessagingInterface::kMessage_ExitToMainMenu:
+			StormAudio::Reset("exit to main menu");
+			break;
+		case NVSEMessagingInterface::kMessage_NewGame:
+			StormAudio::Reset("new game");
 			break;
 		case NVSEMessagingInterface::kMessage_DeferredInit:
 			StartupTrace::Stage("DeferredInit (game data loaded, main menu next)");

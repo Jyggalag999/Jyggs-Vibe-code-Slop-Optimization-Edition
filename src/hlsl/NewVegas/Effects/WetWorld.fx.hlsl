@@ -51,6 +51,11 @@ sampler2D TESR_PointShadowBuffer : register(s6) = sampler_state { ADDRESSU = CLA
 sampler2D TESR_DepthBufferViewModel : register(s7) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 sampler2D TESR_WetMaskBuffer : register(s8) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; }; // puddle mask in ortho UV space (s0 stays the blur source of the mask passes, so all samplers stay used and keep their register order)
 sampler2D TESR_WaterNormalSampler : register(s9) < string ResourceName = "Water\watercalm_NRM.dds"; > = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; }; // the game's own calm water normal map (same path the water shaders use, so a water texture mod applies)
+// blood stain map (BloodStains): r amount, g world tile, b age, a ground height
+sampler2D TESR_BloodStainMap : register(s10) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+float4 TESR_BloodParams; // x: strength (0 = none), y: 1 / map range, z: 1 while it rains
+float4 TESR_BloodColor;  // rgb: blood colour
+static const float BloodRes = 1024.0f; // must equal BloodStainsEffect::MapRes
 
 
 //------------------------------------------------------
@@ -285,6 +290,22 @@ float PuddleNoise(float2 p)
 }
 
 
+// blood in the water at a world position: the strongest of a few taps around it, so it spreads wider than on land
+float BloodInWater(float3 world)
+{
+	const float2 offs[9] = { float2(0, 0), float2(14, 0), float2(-14, 0), float2(0, 14), float2(0, -14), float2(20, 20), float2(-20, 20), float2(20, -20), float2(-20, -20) };
+	float found = 0.0f;
+	[loop] for (int i = 0; i < 9; i++) {
+		float2 texel = floor((world.xy + offs[i]) * TESR_BloodParams.y * BloodRes);
+		float4 v = tex2Dlod(TESR_BloodStainMap, float4((texel + 0.5f) / BloodRes, 0.0f, 0.0f));
+		float2 k = floor((texel + 0.5f) / BloodRes);
+		float share = i == 0 ? 1.0f : i < 5 ? 0.7f : 0.45f;
+		if (v.g == (k.x + 512.0f) * 1024.0f + (k.y + 512.0f) && abs(v.a - world.z) < 70.0f) found += v.r * share / 5.8f * 2.2f;
+	}
+	return saturate(found);
+}
+
+
 float4 Wet( VSOUT IN ) : COLOR0
 {
 	float4 baseColor = tex2D(TESR_SourceBuffer, IN.UVCoord);
@@ -465,6 +486,13 @@ float4 Wet( VSOUT IN ) : COLOR0
 
 	// float4 color = float4(lerp(puddleColor, fresnelColor, fresnel * specularMask), 1.0);
 	// float4 color = float4(lerp(puddleColor, fresnelColor, fresnel * specularMask), 1.0);
+	// blood in the puddle: the water turns dark red, pinker and thinner while the rain dilutes it
+	[branch] if (TESR_BloodParams.x > 0.0f && waterMask > 0.01) {
+		float blood = saturate(BloodInWater(worldPos.xyz) * TESR_BloodParams.x * (1.0 - 0.45 * TESR_BloodParams.z)) * waterMask;
+		float3 stain = linearize(float4(sqrt(TESR_BloodColor.rgb), 1)).rgb;
+		puddleColor = lerp(puddleColor, puddleColor * float3(0.8, 0.12, 0.1) + stain * 0.12 * dot(linearize(TESR_SunAmbient).rgb + linearize(TESR_SunColor).rgb, 0.333), blood * 0.9);
+	}
+
 	// sky reflection (Schlick Fresnel, water F0 0.02): strong at grazing angles, faint looking straight down.
 	// Deep puddles reflect fully, wet ground a little; ripples bend the reflected ray. TESR_WetWorldCoeffs.z = Reflection setting (0 = a DLL that does not send it: full reflection).
 	float3 reflDir = reflect(eyeDirection, puddleNormal);

@@ -1,20 +1,37 @@
-# NVGX: New Vegas Graphics Extender - requirements and compatibility
+<a id="nvgx-new-vegas-graphics-extender---requirements-and-compatibility"></a>
+![NVGX: New Vegas Graphics Extender - requirements and compatibility](images/headers/requirements-nvgx-new-vegas-graphics-extender--requirements-and-compatibility.png)
 
-Covers the build with the new menu and the built-in Cartographer ("Locations"). Status: planned, not
-built or tested in game yet. "Checked" below means checked against the plugins' source code, not tested in
-game.
+What NVGX needs, what it replaces and what it clashes with. "Checked" below means checked against the other plugin's
+source code, which is not the same as tested in game.
 
-## Required
+<a id="required"></a>
+![Required](images/headers/requirements-required.png)
 
 | Mod | Why |
 |---|---|
 | Fallout: New Vegas 1.4.0.525 (the standard Steam/GOG exe, 4GB-patched as usual) | All engine hooks use addresses from this exe |
-| xNVSE | NVR is an xNVSE plugin. xNVSE also switches the game's keyboard/mouse to shared mode, which the new menu relies on for normal mouse input |
+| xNVSE | NVGX is an xNVSE plugin. xNVSE also switches the game's keyboard/mouse to shared mode, which the menu relies on for normal mouse input |
 | Everything NVR already needs | Same as the official NVR install guide (xNVSE, LOD Flicker Fix, etc.) |
 
-Nothing else is needed for the new features.
+Nothing else is needed for the new features. NVGX's release zip brings its own shaders and textures, so you don't need
+the official NVR files.
 
-## No longer needed for location presets
+<a id="optional"></a>
+![Optional](images/headers/requirements-optional.png)
+
+| Mod or tool | When it matters |
+|---|---|
+| B42 Optics | Only if you want its picture-in-picture scopes. NVGX recognises the scope render |
+| JohnnyGuitar NVSE's viewmodel near plane | NVGX takes it into account for weapon depth when it is set |
+| Weather mods that bring their own lightning (Nevada Skies and similar) | Set the lightning's `YieldToWeatherMods` to 1 so you don't get both |
+| LOD Flicker Fix | Sunlight through grass replaces only the grass pixel shaders, so the fix should keep working (not yet confirmed in game) |
+| DXVK | Never required. Releases offer it as an extra download |
+
+Some features need another NVGX switch. Terrain variation and blending need the Terrain shader. The PBR modes, rain
+wetness on people and blood on your weapon need PBR. The [user guide](USER_GUIDE.md) lists these per feature.
+
+<a id="no-longer-needed-for-location-presets"></a>
+![No longer needed for location presets](images/headers/requirements-no-longer-needed-for-location-presets.png)
 
 These were only needed because Cartographer is a script mod. The built-in version does the work inside the
 DLL:
@@ -27,7 +44,8 @@ DLL:
 | ShowOff NVSE | Cartographer's file/INI helpers | Not needed for presets |
 | KEYWORDS framework | Assigned keywords to cells | Not needed for presets: the DLL reads `Data\KEYWORDS\*.ini` itself. Keep it if other mods use keywords |
 
-## Works with (reads the same files)
+<a id="works-with-reads-the-same-files"></a>
+![Works with (reads the same files)](images/headers/requirements-works-with-reads-the-same-files.png)
 
 - Any Cartographer preset mod: everything in `Data\Config\Cartographer\` (`Settings.ini`, `NVR.ini`,
   `Lighting.ini`, `Fog.ini`, `GameSettings.ini` and the `*Presets` folders), e.g. Mojave Nights NVR and Mojave
@@ -37,27 +55,30 @@ DLL:
   `NVR.ini` there are just no location presets yet; weather presets and the Presets page still work and create the
   folders and files on the first save.
 
-## Conflicts
+<a id="conflicts"></a>
+![Conflicts](images/headers/requirements-conflicts.png)
 
 | Mod | Why | What happens |
 |---|---|---|
 | Cartographer.esp | Does the same job; both would fight | If the DLL sees `Cartographer.esp` loaded, the built-in Locations stays off and shows a warning in the log and menu. Disable the ESP to use the built-in version (preset mods keep working) |
 | Atlas | Also swaps NVR settings per location | Use one or the other |
-| Other NVR builds (official NVR, Unofficial Optimized/Boutique) | Same DLL name | Replace them |
+| Other NVR builds (official NVR, Unofficial Optimized/Boutique) | Do the same job | Disable or remove them. NVGX ships a small `NewVegasReloaded.dll` of its own so mods that check for NVR still find it; if a real one is installed instead, NVGX shows a message and closes the game |
+| Standalone OcclusionCulling.dll | NVGX has occlusion culling built in | The built-in one is skipped (and logged) while the standalone DLL is loaded. Use one |
 
 Interior lighting mods (ALT, SILO, GLO, Natural Interiors...): the built-in version only changes the lighting
 of the cell you're in, and only when a lighting preset applies there. They coexist better than with
 Cartographer, which rewired every interior at startup.
 
-## Plugins checked for code conflicts (source review, 2026-11-21)
+<a id="plugins-checked-for-code-conflicts-source-review-2026-11-21"></a>
+![Plugins checked for code conflicts (source review, 2026-11-21)](images/headers/requirements-plugins-checked-for-code-conflicts-source-review-2026-11-21.png)
 
 No byte-level overlap and no conflicting behaviour found with: xNVSE, JIP LN NVSE, JohnnyGuitar NVSE, ShowOff
 NVSE, kNVSE, yUI (CrashLogger etc.), New Vegas Tick Fix, Heap Replacer, Better Transitions, Dynamic
 Reflections, Real-Time Menus, HDR Patch, Shader Loader, High-Res Bloom / Water Fog, LOD Fixes, Moonlight NVSE,
 Mobile PipBoy Light, Alpha Rendering Tweaks, DoF Fix, External Emittance Fix, Muzzle Flash Fix, Viewmodel
 fixes, Audio Region Fix, OneTweak, Mod Limit Fix, NVUnloaded, Base Object Swapper NV, fnv-depth-resolve,
-vanilla-plus particles, zlib update, dxvk. Details: the "Compatibility with other DLLs" section of
-`GUI_AND_CARTOGRAPHER_PLAN.md`.
+vanilla-plus particles, zlib update, dxvk. This review covered the menu and the built-in Locations; features added
+later are not part of it.
 
-Known limitation: a mod's script hotkey can still fire while you type in the NVR menu (xNVSE gives scripts
-their own copy of the keyboard).
+While the NVGX menu is open, script hotkeys are blocked, and keys that a script has disabled still work in the menu
+(not yet confirmed in game).
