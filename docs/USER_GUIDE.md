@@ -143,7 +143,7 @@ explaining it.
 ### Your settings file
 
 Your settings live in `NewVegasReloaded.dll.toml` (in `Data\nvse\plugins`). The game creates it on first start
-from `NewVegasReloaded.dll.defaults.toml`. The file keeps NVR's name, so a toml from NVR, an older version of this fork or a preset mod works as it is. When you update the build, keep your own toml: new settings get their
+from `NewVegasReloaded.dll.defaults.toml`. The file keeps NVR's name, so a toml from NVR, an older version of NVGX or a preset mod works as it is. When you update the build, keep your own toml: new settings get their
 default automatically, and nothing you set gets overwritten.
 
 **Where Save writes.** When location presets apply where you are, a change to a shader setting is saved into a

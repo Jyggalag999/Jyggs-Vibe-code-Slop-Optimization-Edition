@@ -1,19 +1,11 @@
 ![NVGX: New Vegas Graphics Extender](docs/images/headers/title.png)
 
-NVGX is my own fork of the New Vegas Reloaded graphics extender for Fallout: New Vegas. By default it
-puts performance first: it cuts overhead, and you may see a slight drop in visual quality in exchange. That trade is
-configurable. It also adds new looks and tools. Most of them stay off until you switch them on; the snow
-effects are on by default and only show while it snows. Up to 2.1 it was
-called "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)".
+NVGX (New Vegas Graphics Extender) is a graphics extender for Fallout: New Vegas. It puts performance first and
+adds new looks and tools.
 
-> **Unofficial build.** NVGX is based on New Vegas Reloaded / TESReloaded by Alessio Tamburini (Alenet), Llde, the NVR
-> team and contributors (see [Credits](#credits-and-license)). It is not made, endorsed or supported by them, so please
-> don't ask for help with it in the official NVR channels (Discord, Nexus, wiki or the upstream issue trackers). Open an
-> issue here instead.
-
-I love how NVR looks, I just didn't love how it ran on my modlist. Every door into a lamp-lit interior froze the game for
-over a second, and outside I was stuck in the 50s on a card that should do a lot better. So NVGX goes after the cost: the
-stalls and the per-frame overhead. It also has a settings menu you can actually use with a mouse.
+I love how NVR looks, I just didn't love what it cost on my modlist. In the casinos it spent 14 to 17 ms of CPU time on
+its own work every frame, and outdoors its shadow maps alone took about 5 ms of GPU time. So NVGX goes after that
+per-frame overhead. It also has a settings menu you can actually use with a mouse.
 
 **The defaults trade a little visual quality for performance.** `PerformancePreset` is on and trims the sun and lamp
 shadows (shorter range, a bit softer, fewer tiny objects casting them) for roughly 2 ms back per frame. Since 1.2 two small
@@ -24,7 +16,7 @@ terrain shortcuts (`IsoHeightTaps`, `ParallaxLite`) are on too and change the pi
 
 Full credit goes to everyone who has worked on NVR and pushed it as far as it has gone. NVGX wouldn't exist without them.
 
-I started it because the other forks weren't after what I wanted. They tend to pile features in without much profiling, or
+I started it because the forks out there weren't after what I wanted. They tend to pile features in without much profiling, or
 without asking whether a feature is worth what it costs. With an aging renderer and an engine this old, I'd rather measure
 first.
 
@@ -221,7 +213,7 @@ so the launcher saw your real card and could pick different settings.
 
 Grab the zip from [Releases](https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition/releases). It's
 the whole thing, DLL, shaders and textures, so you don't need the official NVR files. Install it like any other mod with
-your mod manager (or unzip it into `Data`), and disable or remove any other NVR, including older versions of this fork. The zip has `NVGX.dll` and a small
+your mod manager (or unzip it into `Data`), and disable or remove any other NVR, including older versions of NVGX. The zip has `NVGX.dll` and a small
 `NewVegasReloaded.dll` of its own, so installing over an old NVR replaces its DLL. If a real NVR DLL still wins, NVGX
 shows a message and closes the game. The End
 key opens the menu and Delete opens the Locations window; both can be changed on the menu's Keybinds page.
@@ -232,7 +224,7 @@ finish. Later launches load the saved shaders and start at normal speed. Changin
 code (PBR mode, Terrain blending or variation, Physical sky, Skin shader, Sunlight through grass, Rain wetness on
 people, Blood on your weapon and hands) compiles the affected shaders again on the next start.
 
-Updating from NVR or an older version of this fork? There is nothing to rename. NVGX uses the same
+Updating from NVR or an older version of NVGX? There is nothing to rename. NVGX uses the same
 `NewVegasReloaded.dll.toml` and the same `Data\Shaders\NewVegasReloaded` folder, so your settings, preset mods and shader
 addons keep working. The zip doesn't include a toml; on a fresh install the settings come from the defaults.
 
@@ -247,7 +239,7 @@ check both.
 
 For DXVK, grab the separate DXVK zip from the same release and copy `d3d9.dll` and `dxvk.conf` next to `FalloutNV.exe`.
 
-**Preset not kicking in?** If you ran an earlier build of this fork, your toml might already say
+**Preset not kicking in?** If you ran an earlier build of NVGX, your toml might already say
 `PerformancePreset = false`. Flip it on in the menu and it sticks.
 
 **Can I use it with the official NVR or the Boutique build?** Not at the same time. NVGX replaces them.
@@ -278,8 +270,16 @@ upstream name). The defaults file is `resource\NewVegasReloaded.dll.defaults.tom
 <a id="credits-and-license"></a>
 ![Credits and license](docs/images/headers/credits-and-license.png)
 
-This is **not** an official NVR build, and the NVR / TESReloaded team has nothing to do with it. Please don't ask them for
-help with it, open an issue here instead!
+NVGX started as a fork of the New Vegas Reloaded graphics extender and has since grown into its own thing. By default it
+puts performance first: it cuts overhead, and you may see a slight drop in visual quality in exchange. That trade is
+configurable. It also adds new looks and tools. Most of them stay off until you switch them on; the snow
+effects are on by default and only show while it snows. Up to 2.1 it was
+called "Jyggs NVR Unofficial Vibecode Slop (Optimization Edition)".
+
+> **Unofficial build.** NVGX is based on New Vegas Reloaded / TESReloaded by Alessio Tamburini (Alenet), Llde, the NVR
+> team and contributors. It is not made, endorsed or supported by them, so please
+> don't ask for help with it in the official NVR channels (Discord, Nexus, wiki or the upstream issue trackers). Open an
+> issue here instead.
 
 All the real heavy lifting is theirs: New Vegas Reloaded / TESReloaded by Alessio Tamburini (Alenet), maintained by Llde,
 with the NVR team and everyone in [License.md](License.md), and the 4.4.1 release by pr0bability. The performance base is
