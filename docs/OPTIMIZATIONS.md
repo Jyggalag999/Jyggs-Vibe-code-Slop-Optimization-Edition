@@ -52,10 +52,10 @@ There's tooling too, none of which changes FPS: a GPU profiler that writes `[GPU
 `[Locations]` timings, and `AutoBenchmark`, which flips the preset on and off on a timer and writes
 `NewVegasReloaded.benchmark.csv`. All of it is off by default, with switches on the menu's Performance page.
 
-<a id="overnight-three-way-benchmark-31"></a>
-![Overnight three-way benchmark (3.1)](images/headers/optimizations-overnight-three-way-benchmark-31.png)
+<a id="three-way-benchmark-31"></a>
+![Three-way benchmark (3.1)](images/headers/optimizations-three-way-benchmark-31.png)
 
-I ran the unmodified New Vegas Reloaded 4.4.1, the unmodified Boutique fork and a 3.1 development build overnight on 4
+I ran the unmodified New Vegas Reloaded 4.4.1, the unmodified Boutique fork and a 3.1 development build on 4
 Dec 2026: same save, settings toml and route, 3 rounds each, on a Ryzen 7 9800X3D and RX 7900 XTX at 2560x1440 with
 native D3D9, A Blue Moon 2.0 and clear weather. Average FPS:
 

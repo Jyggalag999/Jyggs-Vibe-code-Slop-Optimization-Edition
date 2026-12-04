@@ -68,7 +68,7 @@ Bug reports, feature requests or anything else go to the Discord: https://discor
 <a id="31-against-441-and-boutique"></a>
 ![3.1 against 4.4.1 and Boutique](docs/images/headers/readme-31-against-441-and-boutique.png)
 
-I ran the unmodified New Vegas Reloaded 4.4.1, the unmodified Boutique fork and a 3.1 development build overnight on 4
+I ran the unmodified New Vegas Reloaded 4.4.1, the unmodified Boutique fork and a 3.1 development build on 4
 Dec 2026: same save, settings toml and route, 3 rounds each, on a Ryzen 7 9800X3D and RX 7900 XTX at 2560x1440 with
 native D3D9, A Blue Moon 2.0 and clear weather. Average FPS:
 
