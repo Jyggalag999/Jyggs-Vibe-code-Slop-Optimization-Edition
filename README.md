@@ -212,13 +212,13 @@ so the launcher saw your real card and could pick different settings.
 ![Install](docs/images/headers/install.png)
 
 Grab the zip from [Releases](https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition/releases). It's
-the whole thing, DLL, shaders and textures, so you don't need the official NVR files. Install it like any other mod with
-your mod manager (or unzip it into `Data`), and disable or remove any other NVR, including older versions of NVGX. The zip has `NVGX.dll` and a small
+the whole thing: DLL, shaders and textures. Install it like any other mod with
+your mod manager (or unzip it into `Data`), and disable or remove New Vegas Reloaded and any older version of NVGX. The zip has `NVGX.dll` and a small
 `NewVegasReloaded.dll` of its own, so installing over an old NVR replaces its DLL. If a real NVR DLL still wins, NVGX
 shows a message and closes the game. The End
 key opens the menu and Delete opens the Locations window; both can be changed on the menu's Keybinds page.
 
-**The first launch is slow.** The first time you start the game (and after an update that changes shaders), NVR compiles
+**The first launch is slow.** The first time you start the game (and after an update that changes shaders), NVGX compiles
 all its shaders, which can take 3 minutes or more before the main menu shows up. The game isn't frozen, so let it
 finish. Later launches load the saved shaders and start at normal speed. Changing a setting that alters shader
 code (PBR mode, Terrain blending or variation, Physical sky, Skin shader, Sunlight through grass, Rain wetness on
@@ -234,7 +234,7 @@ for NVR see NVGX, so keep it.
 **The shader cache clears itself after an update.** On the first launch with a new version, the DLL deletes the old
 compiled shaders and builds them again, so that launch is slow once. If the picture still looks wrong after an update,
 you can delete the two `Cache` folders by hand: `Data\Shaders\NewVegasReloaded\Shaders\Cache` and
-`Data\Shaders\NewVegasReloaded\Effects\Cache`. On MO2 they usually sit in Overwrite or inside the NVR mod folder, so
+`Data\Shaders\NewVegasReloaded\Effects\Cache`. On MO2 they usually sit in Overwrite or inside the NVGX mod folder, so
 check both.
 
 For DXVK, grab the separate DXVK zip from the same release and copy `d3d9.dll` and `dxvk.conf` next to `FalloutNV.exe`.

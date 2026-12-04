@@ -97,7 +97,7 @@ looks are off until you switch them on.
 
 ### First launch
 
-**The first launch is slow.** The first time you start the game (and after an update that changes shaders), NVR compiles
+**The first launch is slow.** The first time you start the game (and after an update that changes shaders), NVGX compiles
 all its shaders, which can take 3 minutes or more before the main menu shows up. The game isn't frozen, so let it
 finish. A black screen with a progress bar and a shader count shows how far it is. Later launches load the saved
 shaders and start at normal speed. Changing a setting that alters shader
@@ -111,7 +111,7 @@ DLL deletes the old compiled shaders and compiles them again, so that launch is 
 clearing is not yet confirmed in game). If
 something still looks off after an update, deleting the two `Cache` folders by hand still works:
 `Data\Shaders\NewVegasReloaded\Shaders\Cache` and `Data\Shaders\NewVegasReloaded\Effects\Cache`. On MO2 they
-usually sit in Overwrite or inside the NVR mod folder, so check both. Keep your own `NewVegasReloaded.dll.toml` when you update (see Your settings file).
+usually sit in Overwrite or inside the NVGX mod folder, so check both. Keep your own `NewVegasReloaded.dll.toml` when you update (see Your settings file).
 
 ### Opening the menu and saving
 

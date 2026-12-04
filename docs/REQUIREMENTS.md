@@ -13,8 +13,7 @@ source code, which is not the same as tested in game.
 | xNVSE | NVGX is an xNVSE plugin. xNVSE also switches the game's keyboard/mouse to shared mode, which the menu relies on for normal mouse input |
 | Everything NVR already needs | Same as the official NVR install guide (xNVSE, LOD Flicker Fix, etc.) |
 
-Nothing else is needed for the new features. NVGX's release zip brings its own shaders and textures, so you don't need
-the official NVR files.
+Nothing else is needed for the new features. NVGX's release zip brings its own shaders and textures.
 
 <a id="optional"></a>
 ![Optional](images/headers/requirements-optional.png)
