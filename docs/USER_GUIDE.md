@@ -374,7 +374,7 @@ highlighted), and tools for the picked one on the right. **Settings** tab: the w
 - **Force this weather**: switches the sky to that weather right now, so you see what you're editing.
 - **Save NVR preset for this weather**: writes `Weather_<weather ID>.ini` with the NVR values that differ from the
   presets below it.
-- **Only in <worldspace>**: saves `Weather_<ID>@<worldspace>` instead, used only in that worldspace (rain in Zion
+- **Only in `<worldspace>`**: saves `Weather_<ID>@<worldspace>` instead, used only in that worldspace (rain in Zion
   can look different from rain in the Mojave).
 - **Open preset**: opens the file in the preset editor.
 - **Show current weather**: jumps to the weather you're standing in.
@@ -580,8 +580,14 @@ Use it for green strikes in a radiation storm, or different colours per weather 
 
 **Where:** New features > Effects. **Default: off.** Only draws during a storm.
 
-**Being reworked.** A full-screen sandstorm effect in sandstorm weathers. Its look and settings are still changing, so
-details will follow here once the rework is done.
+**Being reworked.** A full-screen sandstorm effect in sandstorm weathers: drifting plumes of dust, a dimmed sun, gusts, and a wall of dust that rolls in when the storm starts. Its look and settings are still changing.
+
+- `Visibility`: how far you can see in the full storm.
+- `Plumes`, `PlumeScale`: how strongly the dust gathers into clumps, and how wide they are.
+- `WindSpeed`, `Stretch`: how fast the dust moves and how far it is drawn out along the wind.
+- `DustColorR/G/B`, `Warmth`: the colour of the dust. The page also has ready colours.
+- `GustStrength`, `Front`: the gusts and the arriving wall of dust.
+- `ForceStorm`: for testing, shows the full storm outdoors in any weather.
 
 ### Sand piling up
 
@@ -595,7 +601,8 @@ so Shaders > SnowAccumulation has to be on (it is by default). Footprints and dr
 - `Increase`, `Decrease`: game hours to build the full cover (0.5) and to lose it (24).
 - `Walls`, `WallHeight`: how heavy the coat on walls is and how high it reaches.
 - `Drift`: how much sand heaps up behind walls and rocks.
-- `ColorFromDust` (on): the sand takes the sandstorm's dust colour. Turn it off to use `ColorR/G/B`.
+- `Coverage`, `DuneScale`: how much open ground gets sand, and how long the low ridges are.
+- `ColorR/G/B`: a tint over the sand's own colour. 1 leaves it as photographed.
 - `ForceAmount`: for testing, holds that much sand in any weather. -1 is normal.
 
 So far the sand tends to lie as an even blanket, with little visible drifting.

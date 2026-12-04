@@ -3,7 +3,7 @@
 NVGX (New Vegas Graphics Extender) is a graphics extender for Fallout: New Vegas. It puts performance first and
 adds new looks and tools.
 
-**Website:** https://jyggalag999.github.io/Jyggs-Vibe-code-Slop-Optimization-Edition/
+**Website:** https://jyggalag999.github.io/NVGX/
 
 I love how NVR looks, I just didn't love what it cost on my modlist. In the casinos it spent 14 to 17 ms of CPU time on
 its own work every frame, and outdoors its shadow maps alone took about 5 ms of GPU time. So NVGX goes after that
@@ -213,7 +213,7 @@ so the launcher saw your real card and could pick different settings.
 <a id="install"></a>
 ![Install](docs/images/headers/install.png)
 
-Grab the zip from [Releases](https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition/releases). It's
+Grab the zip from [Releases](https://github.com/Jyggalag999/NVGX/releases). It's
 the whole thing: DLL, shaders and textures. Install it like any other mod with
 your mod manager (or unzip it into `Data`), and disable or remove New Vegas Reloaded and any older version of NVGX. The zip has `NVGX.dll` and a small
 `NewVegasReloaded.dll` of its own, so installing over an old NVR replaces its DLL. If a real NVR DLL still wins, NVGX
@@ -258,8 +258,8 @@ You'll want Windows, Visual Studio 2019 (Build Tools is fine) with the C++ x86 t
 from a "Developer Command Prompt for VS 2019":
 
 ```powershell
-git clone --recurse-submodules https://github.com/Jyggalag999/Jyggs-Vibe-code-Slop-Optimization-Edition.git
-cd Jyggs-Vibe-code-Slop-Optimization-Edition
+git clone --recurse-submodules https://github.com/Jyggalag999/NVGX.git
+cd NVGX
 msbuild TESReloaded.sln -t:Restore -p:RestorePackagesConfig=true
 msbuild TESReloaded.sln -target:NewVegasReloaded /property:Configuration=Release /property:Platform=x86 -m
 ```

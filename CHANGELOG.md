@@ -7,6 +7,7 @@ NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 ## 3.1.1 (2026-12-04)
 
 - Clouds: the volumetric clouds drift slowly now. `WindSpeed` under Volumetric clouds defaults to 0.3 instead of 2.0, so they move at about 5 to 18 m/s with the weather's wind, down from 30 to 120 m/s. Presets that set their own `WindSpeed` keep it.
+- Sandstorm: reworked again and still not final. The dust has a new colour model (`Warmth`, `FogTint`, `MaxSaturation`) and new plume settings (`Plumes`, `PlumeScale`), and piled sand uses photographed textures with `Coverage` and `DuneScale`. Older sandstorm settings such as `SheetStrength`, `RibbonStrength` and `ColorFromDust` are no longer used.
 
 <a id="31-2026-12-04"></a>
 ![3.1 (2026-12-04)](docs/images/headers/changelog-31-2026-12-04.png)
@@ -24,7 +25,7 @@ NVGX: New Vegas Graphics Extender, newest first. Dates are YYYY-MM-DD.
 
 **Western menu.** The settings menu, the Locations window, the main menu load line and the shader compile screen have a new western look: the Rye font, gold-edged buttons, star check marks and themed scroll bars. The five menu colours still recolour all of it. On the Style page, Plain body font swaps body text back to a plain font, Reset to western restores the new colours and Black & blue brings back the old ones. If your settings file holds the old black and blue defaults, you now see western; colours you changed yourself are kept.
 
-**Sandstorm, reworked.** The dust is now drawn at half resolution, with billows stretched and rolling along the wind, shadows inside it and a sun that shrinks to a dim disc. Thin sheets of sand race past you, ribbons snake over flat ground, and the wind comes in gusts. When the weather turns into a sandstorm a wall of dust rolls in from upwind, and it rolls away again when the storm ends. The Sandstorm page is split into wall, inside, sheets and ground settings and has ready dust colours. `StreakStrength` is gone; `SheetStrength` and `RibbonStrength` replace it. The effect is still off by default.
+**Sandstorm (off by default, still being reworked).** Dust is drawn at half resolution in plumes stretched along the wind, with shadows inside it, a sun that dims in the storm, and wind that comes in gusts. When the weather turns into a sandstorm a wall of dust rolls in from upwind, and it rolls away when the storm ends. The Sandstorm page has ready dust colours. Its look is not final. `StreakStrength` is gone.
 
 **Sand piles up (new, off by default).** During sandstorms sand collects on the ground and on object tops and coats walls that face the wind. It drifts behind obstacles, takes footprints, thins out over a day of game time and washes away faster in rain. It is drawn by the Snow accumulation effect, which has to be on. Settings are under `[_Shaders.SandAccumulation.Main]`.
 
