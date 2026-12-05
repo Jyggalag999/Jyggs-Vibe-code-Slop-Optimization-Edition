@@ -93,6 +93,9 @@ Other limits: one PC; no rain, snow or sandstorm; some 4.4.1 and Boutique rounds
 spot; and the casino tests that switch effects on and off failed their own check, so there are no per-effect costs
 indoors.
 
+Every test, the frame breakdown and the per-effect costs are in the
+[full benchmark sheet](https://docs.google.com/spreadsheets/d/1X1kpVNz7KsSDh5Qf9mscBJKJKhfQyhp85KJ4GzU_1-o/edit).
+
 GPU time of the biggest effects, from switching each one off outdoors (Outpost noon / Strip night, one launch each, so
 treat a few tenths of a millisecond as noise):
 
